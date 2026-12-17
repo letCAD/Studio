@@ -1,0 +1,12 @@
+{
+  "title": "Box with lid",
+  "layers": [
+    { "label": "Box", "color": "#5b8ec4", "code": ["Model.swift", "struct Size"], "parts": ["box"] },
+    { "label": "Lid", "color": "#e8994a", "code": ["Model.swift", "struct Lid"], "parts": ["lid"] },
+    { "label": "Contents", "color": "#d9c65a", "printed": false, "parts": ["contents"] }
+  ],
+  "parts": [
+    { "match": "lid", "explode": [0, 0, 30] },
+    { "match": "contents", "explode": [0, 0, 10] }
+  ]
+}

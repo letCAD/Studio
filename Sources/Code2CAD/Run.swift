@@ -1,0 +1,48 @@
+import Code2CADCore
+import Foundation
+import OCCTSwift
+
+// The generated runner: `build <folder> [--params file] [--draft] [--defaults file]` or `view [port]`, in the project folder
+public func run<D: Design>(_ design: D.Type, project: String, sources: String, code2cad: String) -> Never {
+    var arguments = Array(CommandLine.arguments.dropFirst())
+    func take(_ flag: String) -> Bool {
+        guard let i = arguments.firstIndex(of: flag) else { return false }
+        arguments.remove(at: i)
+        return true
+    }
+    func value(_ flag: String) -> URL? {
+        guard let i = arguments.firstIndex(of: flag), i + 1 < arguments.count else { return nil }
+        defer { arguments.removeSubrange(i...i + 1) }
+        return URL(fileURLWithPath: arguments[i + 1])
+    }
+
+    do {
+        let draft = take("--draft")
+        let file = value("--params")
+        let defaults = value("--defaults")  // sizes in newer code than this program
+        let open = !take("--no-open")
+        let root = URL(fileURLWithPath: project)
+        switch arguments.first {
+        case "view":
+            let place = Project(root: root, sources: URL(fileURLWithPath: sources))
+            try Server<D>(project: place, code2cad: URL(fileURLWithPath: code2cad), open: open, port: arguments.dropFirst().first.flatMap(UInt16.init) ?? 8787).run()
+        case "build":
+            Messenger.setDefaultTraceLevel(.warning)
+            let out = URL(fileURLWithPath: arguments.dropFirst().first ?? "out")
+            let standard = try defaults.map { try D(overrides: $0, checked: false) } ?? D()
+            let model = try file.map { try D(overrides: $0, on: standard) } ?? standard
+            let report = try build(model, standard: standard, config: try Config.load(root), into: out, draft: draft)
+            for part in report.parts { print("\(part.name): \(mm(part.volume)) cm3") }
+            for line in report.info { print(line) }
+            for note in report.notes { print("note: \(note)") }
+            print(report.problems.isEmpty ? (draft ? "draft built, not checked" : "all checks passed") : "PROBLEMS: " + report.problems.joined(separator: "; "))
+            exit(report.problems.isEmpty ? 0 : 1)
+        default:
+            print("usage: build <folder> [--params file] [--draft] | view [port] [--no-open]")
+            exit(2)
+        }
+    } catch {
+        print("FAILED: \(error)")
+        exit(1)
+    }
+}

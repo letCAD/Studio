@@ -1,0 +1,90 @@
+import Foundation
+
+// a size marked in the code:
+//     // code2cad: 0.8...6 Box: Wall
+//     var wall: Double = 2.0
+// or `// code2cad: toggle Lid: Label recess` for 0 or 1. Without a group, the struct name is the group
+public struct SizeMark: Sendable, Equatable {
+    public var key, owner, field, file, group, label: String
+    public var min, max, value: Double
+    public var toggle: Bool
+    public var line: Int  // of the var, from 0
+}
+
+public struct SizeScan: Sendable {
+    public var marks: [SizeMark] = []
+    public var problems: [String] = []
+    public var children: [String: [(name: String, type: String)]] = [:]  // `var name = Type()` in each struct
+
+    // property names from the root type to the struct, nil when it can't be reached
+    public func path(to owner: String, from root: String) -> [String]? {
+        var queue: [(String, [String])] = [(root, [])]
+        var seen: Set<String> = [root]
+        while !queue.isEmpty {
+            let (type, path) = queue.removeFirst()
+            if type == owner { return path }
+            for child in children[type] ?? [] where !seen.contains(child.type) {
+                seen.insert(child.type)
+                queue.append((child.type, path + [child.name]))
+            }
+        }
+        return nil
+    }
+}
+
+nonisolated(unsafe) private let typeLine = /^\s*(?:(?:public|private|fileprivate|internal|final)\s+)*(?:struct|extension)\s+(\w+)/
+nonisolated(unsafe) private let childLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+)\s*=\s*(\w+)\(\)/
+nonisolated(unsafe) private let markLine = /^\s*\/\/\s*code2cad:\s*(.*?)\s*$/
+nonisolated(unsafe) private let sizeLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+):\s*Double\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)/
+nonisolated(unsafe) private let specText = /^(?:toggle|(-?[0-9.]+)\s*\.\.\.\s*(-?[0-9.]+))\s+(?:([^:]+?):\s+)?(.+)$/
+
+public func scanSizes(_ files: [String: String]) -> SizeScan {
+    var scan = SizeScan()
+    for (file, text) in files.sorted(by: { $0.key < $1.key }) {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var owner = ""
+        var pending: (spec: String, line: Int)?
+        for (i, line) in lines.enumerated() {
+            if let found = line.firstMatch(of: typeLine) { owner = String(found.1) }
+            if let found = line.firstMatch(of: childLine) { scan.children[owner, default: []].append((String(found.1), String(found.2))) }
+            if let found = line.firstMatch(of: markLine) {
+                pending = (String(found.1), i)
+                continue
+            }
+            guard let mark = pending, !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            pending = nil
+            let at = "\(file), line \(mark.line + 1)"
+            guard let size = line.firstMatch(of: sizeLine) else {
+                scan.problems.append("\(at): put `var name: Double = value` right after the code2cad: comment")
+                continue
+            }
+            guard let spec = mark.spec.firstMatch(of: specText) else {
+                scan.problems.append("\(at): write `// code2cad: 0.5...4 Group: Label` or `// code2cad: toggle Group: Label`")
+                continue
+            }
+            let toggle = spec.1 == nil
+            let (low, high) = toggle ? (0.0, 1.0) : (Double(spec.1!) ?? .nan, Double(spec.2!) ?? .nan)
+            guard low < high else {
+                scan.problems.append("\(at): the range must go from small to large")
+                continue
+            }
+            let field = String(size.1)
+            scan.marks.append(SizeMark(key: field, owner: owner, field: field, file: file, group: spec.3.map(String.init) ?? owner,
+                                       label: String(spec.4), min: low, max: high, value: Double(size.2)!, toggle: toggle, line: i))
+        }
+        if let mark = pending { scan.problems.append("\(file), line \(mark.line + 1): nothing after the code2cad: comment") }
+    }
+    // the same name in two structs gets the struct name in front
+    let names = Dictionary(grouping: scan.marks, by: \.field)
+    for i in scan.marks.indices where names[scan.marks[i].field]!.count > 1 { scan.marks[i].key = "\(scan.marks[i].owner).\(scan.marks[i].field)" }
+    return scan
+}
+
+// sizes in the group order of the config, then in the order found
+public func ordered(_ marks: [SizeMark], groups: [String]?) -> [SizeMark] {
+    let order = (groups ?? []) + marks.map(\.group)
+    return marks.enumerated().sorted {
+        let (a, b) = (order.firstIndex(of: $0.element.group)!, order.firstIndex(of: $1.element.group)!)
+        return a != b ? a < b : $0.offset < $1.offset
+    }.map(\.element)
+}

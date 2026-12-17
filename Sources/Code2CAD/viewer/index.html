@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>code2CAD</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
+<aside>
+  <header>
+    <h1 id="title">code2CAD</h1>
+    <p id="status" role="status">Connecting…</p>
+    <ul id="messages"></ul>
+  </header>
+  <section id="sizes" aria-label="Sizes in mm"></section>
+  <footer>
+    <label class="check"><input type="checkbox" id="live" checked> Rebuild after each change</label>
+    <div class="buttons">
+      <button id="build">Rebuild</button>
+      <button id="save">Save to code</button>
+      <button id="reset">Reset</button>
+    </div>
+  </footer>
+</aside>
+<main class="loading">
+  <div id="offline" role="alert" hidden><strong>The builder isn't running</strong>Start it again in your project, for example with <code>make view</code>. Your changes are kept and will be built when it's back.</div>
+  <canvas id="view"></canvas>
+  <div id="loader" aria-hidden="true"><span></span><b>Loading model…</b></div>
+  <section id="layers" aria-label="Layers"></section>
+  <div id="tools">
+    <label>Explode <input type="range" id="explode" min="0" max="1" step="0.01" value="0"></label>
+    <div class="row">
+      <label>Cut
+        <select id="axis">
+          <option value="">off</option>
+          <option value="x">lengthwise</option>
+          <option value="y">across</option>
+          <option value="z">flat</option>
+        </select>
+      </label>
+      <input type="range" id="cut" min="0" max="1" step="0.001" value="0.5" aria-label="Cut position" disabled>
+      <button id="flip" disabled>Flip</button>
+    </div>
+    <div class="row" id="views"></div>
+    <button id="toggle-code" aria-expanded="true" aria-controls="code">Hide code</button>
+  </div>
+  <div id="info"></div>
+  <label id="see-through">Fade printed parts <input type="range" id="clear" min="0" max="1" step="0.01" value="0"></label>
+  <div id="hint" role="status" hidden></div>
+  <div id="menu" role="menu" hidden><strong></strong><button role="menuitem">Export STL</button><small></small></div>
+</main>
+<section id="code" aria-label="Code">
+  <div id="files" role="group" aria-label="Files"></div>
+  <pre id="source" tabindex="0"></pre>
+  <p>Click a part or a size to see its code (pink shows what a size changes), right-click a part to export it. Click a number to change it here (⌘Z to undo), or edit the files in your own editor. Both are saved to the Swift files.</p>
+</section>
+<script type="module" src="viewer.js"></script>
+</html>

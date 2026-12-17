@@ -1,0 +1,86 @@
+import Foundation
+import OCCTSwift
+
+// What the generated runner adds to the project's model type. The project itself never sees it
+public protocol Design: SendableMetatype {
+    init()
+    static var parameters: [Parameter<Self>] { get }
+    func assemble(draft: Bool) throws -> Assembly
+}
+
+// everything one build of the model gives
+public struct Assembly {
+    public var parts: [(String, Shape)]  // made, exported and checked
+    public var references: [(String, Shape)]  // bought or existing, only shown
+    public var clashes: [(String, Shape, Shape)]  // must not overlap, checked in exact builds
+    public var notes, info: [String]
+    public var anchors: [String: [Double]]?  // positions by axis, to line up parts that only moved when a size changes
+
+    public init(parts: [(String, Shape)], references: [(String, Shape)], clashes: [(String, Shape, Shape)], notes: [String], info: [String], anchors: [String: [Double]]?) {
+        (self.parts, self.references, self.clashes, self.notes, self.info, self.anchors) = (parts, references, clashes, notes, info, anchors)
+    }
+}
+
+// a size that can be changed with a slider in the viewer
+public struct Parameter<D> {
+    public let key, group, label: String
+    public let range: ClosedRange<Double>
+    public let path: WritableKeyPath<D, Double>
+    public let toggle: Bool  // 0 or 1, shown as a checkbox
+
+    public init(_ key: String, _ group: String, _ label: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<D, Double>, toggle: Bool = false) {
+        (self.key, self.group, self.label, self.range, self.path, self.toggle) = (key, group, label, range, path, toggle)
+    }
+
+    public static func size(_ key: String, _ group: String, _ label: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<D, Double>) -> Self {
+        Self(key, group, label, range, path)
+    }
+
+    public static func toggle(_ key: String, _ group: String, _ label: String, _ path: WritableKeyPath<D, Double>) -> Self {
+        Self(key, group, label, 0...1, path, toggle: true)
+    }
+}
+
+// a row in the viewer's layer list
+public struct Layer: Codable, Sendable {
+    public let label: String
+    public let color: Int
+    public let printed, visible: Bool
+    public let file, find: String?  // where its code is: a file and text in it
+}
+
+// a camera button, looking from the direction towards the model
+public struct View: Codable, Sendable {
+    public let label: String
+    public let direction: [Double]
+}
+
+extension Design {
+    // checks the limits, except for defaults written in the code
+    public init(overrides file: URL, on base: Self = Self(), checked: Bool = true) throws {
+        self = base
+        let values = try JSONDecoder().decode([String: Double].self, from: Data(contentsOf: file))
+        let known = Self.parameters
+        for (key, value) in values {
+            guard let p = known.first(where: { $0.key == key }) else { throw BuildError("\(file.lastPathComponent), unknown size \(key)") }
+            guard !checked || p.range.contains(value) else {
+                throw BuildError("\(p.group), \(p.label): \(value) is outside \(p.range.lowerBound) to \(p.range.upperBound) mm")
+            }
+            self[keyPath: p.path] = value
+        }
+    }
+
+    // the struct and property a size is written in, for example ("Lid", "height") for \.lid.height
+    static func place(of path: WritableKeyPath<Self, Double>) -> (owner: String, field: String) {
+        let text = String(describing: path)
+        let prefix = "\\\(String(describing: Self.self))."
+        let names = (text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : text).split(separator: ".").map(String.init)
+        var (value, owner): (Any, String) = (Self(), String(describing: Self.self))
+        for name in names.dropLast() {
+            guard let child = Mirror(reflecting: value).children.first(where: { $0.label == name }) else { break }
+            value = child.value
+            owner = String(describing: type(of: value))
+        }
+        return (owner, names.last ?? "")
+    }
+}
