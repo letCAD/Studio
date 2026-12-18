@@ -1,0 +1,42 @@
+import Code2CADCore
+import Foundation
+
+// compiles the generated runner; without a log file the output goes to the terminal
+func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool {
+    let problems = try writeHarness(project, code2cad: code2cad)
+    if !problems.isEmpty {
+        if let log { try problems.joined(separator: "\n").write(to: log, atomically: true, encoding: .utf8) } else { problems.forEach { print($0) } }
+        return false
+    }
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = ["swift", "build", "--package-path", project.harness.path]
+    if let log {
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: log)
+        (process.standardOutput, process.standardError) = (handle, handle)
+    }
+    try process.run()
+    process.waitUntilExit()
+    return process.terminationStatus == 0
+}
+
+// becomes the runner, which keeps this process and its terminal
+func startRunner(_ project: Project, _ arguments: [String]) -> Never {
+    Recent.add(project.root)
+    FileManager.default.changeCurrentDirectoryPath(project.root.path)
+    let argv = ([project.runner.path] + arguments).map { strdup($0) } + [nil]
+    execv(project.runner.path, argv)
+    print("FAILED: could not start \(project.runner.path)")
+    exit(1)
+}
+
+// "/path/Cap.swift:8:24: error: message" becomes "Cap.swift, line 8: message"
+func firstError(_ text: String) -> String {
+    let text = text.replacing(/\u{1B}\[[0-9;]*m/, with: "").replacing(/\u{1B}\]8;;[^\u{1B}]*\u{1B}\\/, with: "")  // colours and links
+    for line in text.split(separator: "\n") {
+        guard let found = line.firstMatch(of: /(\w+\.swift):(\d+):\d+:? (?:error: )?(.+)/), line.contains("error") else { continue }
+        return "\(found.1), line \(found.2): \(found.3)"
+    }
+    return text.split(separator: "\n").last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }).map(String.init) ?? "Compiling failed"
+}

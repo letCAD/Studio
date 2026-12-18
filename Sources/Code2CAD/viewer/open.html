@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>code2CAD</title>
+<link rel="stylesheet" href="style.css">
+<body class="start">
+<main id="start">
+  <h1>code2CAD</h1>
+  <p class="dim">Open a Swift package with a <code>Model</code> struct, or any folder or file inside one.</p>
+  <button id="pick" class="primary">Open folder…</button>
+  <form id="by-path" class="row">
+    <label for="path" class="dim">Or a path</label>
+    <input id="path" type="text" placeholder="~/Projects/my-thing" autocomplete="off" spellcheck="false">
+    <button>Open</button>
+  </form>
+  <p id="problem" class="bad" role="alert" hidden></p>
+  <section id="recent" hidden>
+    <h2>Recent</h2>
+    <ul></ul>
+  </section>
+  <div id="opening" role="status" hidden><span></span><b></b><p class="dim">The first time takes a minute or two, to compile OpenCascade.</p></div>
+</main>
+<script src="open.js"></script>

@@ -276,6 +276,7 @@ final class Server<D: Design>: @unchecked Sendable {
 
     // "error: /path/Cap.swift:8:24 message" or "/path/Cap.swift:8:24: error: message" becomes "Cap.swift, line 8: message"
     private func firstError(_ text: String) -> String {
+        let text = text.replacing(/\u{1B}\[[0-9;]*m/, with: "").replacing(/\u{1B}\]8;;[^\u{1B}]*\u{1B}\\/, with: "")  // colours and links
         let errors = text.split(separator: "\n").filter { $0.contains("error: ") }
         for line in errors {
             guard let found = line.firstMatch(of: /(\w+\.swift):(\d+):\d+:? (?:error: )?(.+)/) else { continue }

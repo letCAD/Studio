@@ -12,21 +12,32 @@ macOS 13 or later, Swift 6.1.
 
 ## Install
 
+With Homebrew:
+
 ```bash
 brew tap s4cha/code2cad https://github.com/s4cha/code2CAD
 brew install --HEAD code2cad
 ```
 
-This installs the `c2c` command. It needs Swift 6.1 or later (Xcode 16.3 or its command line tools), because it compiles the project you open.
+Or from a clone, without Homebrew:
+
+```bash
+git clone https://github.com/s4cha/code2CAD.git
+cd code2CAD
+make install
+```
+
+`make install` links `c2c` into `~/.local/bin` (`make install PREFIX=/usr/local` for another place) and keeps using the clone, so `git pull` and `make install` again to update, and keep the folder where it is. `make uninstall` removes the link.
+
+Either way you get the `c2c` command. It needs Swift 6.1 or later (Xcode 16.3 or its command line tools), because it compiles the project you open.
 
 ## Use
 
 ```bash
-cd my-project
 c2c
 ```
 
-opens the project in your browser at http://localhost:8787. The first time a project is opened takes a minute or two, to compile OpenCascade.
+opens your browser at http://localhost:8787. Inside a project it shows the project. Anywhere else it shows a page to choose one: a folder picker, your recent projects, or a path to paste. Any folder or file inside a project works. The first time a project is opened takes a minute or two, to compile OpenCascade.
 
 - `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
 - `c2c build [project] [folder] [--params file] [--draft]`: writes the STL and STEP files to `project/out` and runs the checks, without the viewer
