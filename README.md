@@ -3,6 +3,7 @@
 A live viewer for parametric CAD written in plain Swift with [OCCTSwift](https://github.com/SecondMouseAU/OCCTSwift) (OpenCascade). Your project doesn't depend on code2CAD: you open its folder, the way an editor opens a file.
 
 - A slider for every size you mark, a draft in a few seconds, then the exact model
+- Colours marked in the code too, changed with a colour picker without a rebuild
 - The code next to the model: click a part to see its code, click a number to change it (⌘Z undoes), "Save to code" writes slider values into your Swift files
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page
 - Pink marks on what a size changes, layers with transparency, a section cut, an exploded view, STL export
@@ -96,6 +97,17 @@ struct Body {
 ```
 
 That's `// code2cad: <min>...<max> <Group>: <Label>`, or `toggle` instead of a range for a 0 or 1 checkbox. Without `Group:`, the struct name is the group.
+
+**Optionally, colours in the code**, marked the same way:
+
+```swift
+struct Lid {
+    // code2cad: color lid, lid_*
+    var color = "#e8994a"
+}
+```
+
+That's `// code2cad: color <parts>`, followed by a `var` or `let` with a `"#rrggbb"` string. It colours the parts named (`*` matches anything). Without part names, it colours the layer whose `code` in `code2cad.json` points at its struct. The colour is read from the text, so changing it repaints the model without compiling or building, and clicking a layer's swatch in the viewer opens a colour picker that saves to this line (⌘Z undoes). A part gets its colour in the code first, then its colour in `code2cad.json`, then its layer's colour in the code, then in `code2cad.json`. It has to be a literal, so it can't depend on a size.
 
 **Optionally a `code2cad.json`** next to `Package.swift`, for what isn't geometry:
 
