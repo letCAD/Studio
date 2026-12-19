@@ -6,6 +6,7 @@
 <title>code2CAD</title>
 <link rel="stylesheet" href="style.css">
 <script src="tree.js"></script>
+<script src="slider.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
 <aside>
   <header>
@@ -28,7 +29,7 @@
   <div id="offline" role="alert" hidden><strong>The builder isn't running</strong>Start it again in your project, for example with <code>make view</code>. Your changes are kept and will be built when it's back.</div>
   <canvas id="view"></canvas>
   <div id="loader" aria-hidden="true"><span></span><b>Loading model…</b></div>
-  <section id="layers" aria-label="Layers"></section>
+  <section id="layers" aria-label="Layers"><label id="see-through">Opacity <input type="range" id="clear" min="0" max="1" step="0.01" value="0"></label></section>
   <div id="tools">
     <label>Explode <input type="range" id="explode" min="0" max="1" step="0.01" value="0"></label>
     <div class="row">
@@ -46,11 +47,12 @@
     <div class="row" id="views"></div>
     <button id="toggle-code" aria-expanded="true" aria-controls="code">Hide code</button>
   </div>
-  <label id="see-through">Fade printed parts <input type="range" id="clear" min="0" max="1" step="0.01" value="0"></label>
   <div id="hint" role="status" hidden></div>
-  <div id="menu" role="menu" hidden><strong></strong><button role="menuitem" id="export-stl">Export STL</button><button role="menuitem" id="export-step">Export STEP</button><small></small></div>
+  <div id="isolated" hidden><span></span><button>Show all</button></div>
+  <div id="menu" role="menu" hidden><strong></strong><button role="menuitem" id="isolate">Isolate</button><button role="menuitem" id="export-stl">Export STL</button><button role="menuitem" id="export-step">Export STEP</button><small></small></div>
 </main>
 <section id="code" aria-label="Code">
+  <div id="code-grip" role="separator" aria-label="Drag to resize the code" title="Drag to resize, double-click to reset"></div>
   <div id="files" role="group" aria-label="Files"></div>
   <pre id="source" tabindex="0"></pre>
   <p>Click a part or a size to see its code (pink shows what a size changes), right-click a part to export it as STL or STEP. Click a number to change it here (⌘Z to undo), or edit the files in your own editor. Both are saved to the Swift files.</p>

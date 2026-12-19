@@ -92,14 +92,35 @@ function removePiece(p) {
   p.face.material.dispose();
 }
 
+// isolating shows one layer or one part alone, leaving each layer's own on and off as it was
+let isolated; // { layer } or { part }, by name so it survives a rebuild
+const seen = p => isolated ? (isolated.part ? p.name === isolated.part : p.group.label === isolated.layer) : p.group.on;
+function isolate(next) {
+  isolated = next && JSON.stringify(next) !== JSON.stringify(isolated) ? next : undefined;
+  drawIsolation();
+  arrange();
+  look(camera.position.clone().sub(controls.target));
+}
+function drawIsolation() {
+  const name = isolated?.part?.replaceAll('_', ' ') ?? isolated?.layer;
+  $('isolated').hidden = !isolated;
+  $('isolated').firstChild.textContent = isolated ? `Only ${name}` : '';
+  for (const g of groups) {
+    g.row?.classList.toggle('aside', !!isolated && !(isolated.layer === g.label || pieces.some(p => p.name === isolated.part && p.group === g)));
+    g.alone?.setAttribute('aria-pressed', isolated?.layer === g.label);
+  }
+}
+$('isolated').lastChild.onclick = () => isolate();
+
 let flipped = false;
 function arrange() {
+  if (isolated && pieces.length && !pieces.some(seen)) { isolated = undefined; drawIsolation(); }
   const axis = $('axis').value;
   const spread = Number($('explode').value);
   const all = new THREE.Box3();
   for (const p of pieces) {
     p.root.position.fromArray(p.move).multiplyScalar(spread);
-    if (p.group.on) all.union(p.box.clone().translate(p.root.position));
+    if (seen(p)) all.union(p.box.clone().translate(p.root.position));
   }
   if (!all.isEmpty()) bounds = all;
   $('cut').disabled = $('flip').disabled = !axis;
@@ -111,8 +132,8 @@ function arrange() {
     plane.constant = -sign * at;
   }
   for (const p of pieces) {
-    p.root.visible = p.group.on;
-    p.face.visible = p.group.on && !!axis;
+    p.root.visible = seen(p);
+    p.face.visible = seen(p) && !!axis;
     p.counters.forEach(c => { c.visible = !!axis; });
     for (const m of [p.solid.material, p.edges.material]) m.clippingPlanes = axis ? [plane] : null;
     if (axis) {
@@ -128,7 +149,7 @@ function arrange() {
 let selected; // name of a part, so it survives a rebuild
 const grey = new THREE.Color(0xb4bac4);
 function drawSelection() {
-  const piece = pieces.find(p => p.name === selected && p.group.on);
+  const piece = pieces.find(p => p.name === selected && seen(p));
   for (const p of pieces) {
     const color = new THREE.Color(p.tint);
     if (piece ? p !== piece : pointing) color.lerp(grey, 0.8);
@@ -246,7 +267,7 @@ function pieceAt(e) {
   const r = renderer.domElement.getBoundingClientRect();
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
-  const hits = ray.intersectObjects(pieces.filter(p => p.group.on).map(p => p.solid), false)
+  const hits = ray.intersectObjects(pieces.filter(seen).map(p => p.solid), false)
     .filter(h => !$('axis').value || plane.distanceToPoint(h.point) >= 0)
     .map(h => pieces.find(p => p.solid === h.object));
   return hits.find(p => p.group.clear < 0.3) ?? hits[0]; // what shows through comes first
@@ -274,6 +295,7 @@ function openMenu(name, e) {
   const menu = $('menu');
   menu.firstChild.textContent = name.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
   drawMenu();
+  $('isolate').textContent = isolated?.part === name ? 'Show all' : 'Isolate';
   menu.hidden = false;
   menu.style.left = `${Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)}px`;
   menu.style.top = `${Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)}px`;
@@ -296,13 +318,16 @@ function download(kind) {
   Object.assign(document.createElement('a'), { href: base + file, download: `${part.name}.${kind}` }).click();
   $('menu').hidden = true;
 }
+$('isolate').onclick = () => { $('menu').hidden = true; isolate({ part: exportName }); };
 $('export-stl').onclick = () => download('stl');
 $('export-step').onclick = () => download('step');
 addEventListener('pointerdown', e => { if (!$('menu').contains(e.target)) $('menu').hidden = true; }, true);
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!$('menu').hidden) $('menu').hidden = true;
-  else if (!e.target.matches('#source input')) select();
+  else if (e.target.matches('#source input')) return;
+  else if (selected) select();
+  else if (isolated) isolate();
 });
 
 const loader = new STLLoader();
@@ -533,11 +558,11 @@ async function loadCode(version) {
 }
 
 const escape = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-const token = /(\/\/.*$)|("(?:\\.|[^"\\])*")|\b(import|struct|class|enum|extension|protocol|func|init|let|var|return|if|else|guard|for|in|where|while|switch|case|default|try|throw|throws|do|catch|self|Self|nil|true|false|private|static|typealias|inout|continue|break|some|any)\b|(?<![$.\w])(\d+(?:\.\d+)?)(?![\w]|\.\d)/g; // not $0.1 or pair.0
+const token = /(\/\/.*$)|("(?:\\.|[^"\\])*")|\b(import|struct|class|enum|extension|protocol|func|init|let|var|return|if|else|guard|for|in|where|while|switch|case|default|try|throw|throws|do|catch|self|Self|nil|true|false|private|static|typealias|inout|continue|break|some|any)\b|(?<![$.\w])(\d+(?:\.\d+)?)(?![\w]|\.\d)|((?<=\b(?:struct|class|enum|extension|protocol|typealias)\s+)[A-Za-z_]\w*)|((?<=\b(?:var|let|func|case)\s+)[A-Za-z_]\w*)|((?<!\bimport\s+)\b[A-Z]\w*)/g; // not $0.1 or pair.0; then declared types, declared names, type names
 function paint(line) {
   let html = '', at = 0;
   for (const m of line.matchAll(token)) {
-    const tag = m[1] ? 'i' : m[2] ? 'q' : m[3] ? 'b' : 'var';
+    const tag = m[1] ? 'i' : m[2] ? 'q' : m[3] ? 'b' : m[4] ? 'var' : m[5] ? 'em' : m[6] ? 's' : 'u';
     html += `${escape(line.slice(at, m.index))}<${tag}${m[4] ? ` data-column="${m.index}"` : ''}>${escape(m[0])}</${tag}>`;
     at = m.index + m[0].length;
   }
@@ -750,9 +775,35 @@ function toggleCode(on) {
 $('toggle-code').onclick = () => toggleCode(document.body.classList.contains('no-code'));
 toggleCode(localStorage.getItem('code') !== 'off');
 
+// drag the code pane's edge: its width side by side, its height when stacked under the view
+const grip = $('code-grip'), stacked = () => matchMedia('(max-width: 1250px)').matches;
+const codeSize = (key, px) => document.body.style.setProperty(`--code-${key}`, px ? `${px}px` : null);
+for (const key of ['width', 'height']) codeSize(key, +localStorage.getItem(`code2cad.code-${key}`));
+grip.onpointerdown = down => {
+  grip.setPointerCapture(down.pointerId);
+  document.body.classList.add('resizing');
+  document.body.classList.toggle('stacked', stacked());
+};
+grip.onpointermove = move => {
+  if (!grip.hasPointerCapture(move.pointerId)) return;
+  const [key, px] = stacked()
+    ? ['height', Math.min(Math.max(innerHeight - move.clientY, 120), innerHeight - 200)]
+    : ['width', Math.min(Math.max(innerWidth - move.clientX, 280), innerWidth - 340 - 320)];
+  codeSize(key, Math.round(px));
+  localStorage.setItem(`code2cad.code-${key}`, Math.round(px));
+};
+grip.onpointerup = grip.onpointercancel = () => document.body.classList.remove('resizing', 'stacked');
+grip.ondblclick = () => {
+  const key = stacked() ? 'height' : 'width';
+  codeSize(key, 0);
+  localStorage.removeItem(`code2cad.code-${key}`);
+};
+
 // ---- tools
 
 const eye = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20 20 4"/></svg>';
+const fadeRow = $('see-through'); // kept at the foot of the layer card, which is redrawn
+const target = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>';
 let drawnLayers;
 // the layer list, title and camera buttons, kept when only sizes change
 function makeLayers(report) {
@@ -782,11 +833,15 @@ function makeLayers(report) {
       swatch.style.background = `#${g.color.toString(16).padStart(6, '0')}`;
       g.slider = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 1, step: 0.01, value: g.clear, title: 'Transparency', ariaLabel: `${g.label}, transparency` });
       g.slider.oninput = () => { g.clear = Number(g.slider.value); drawSelection(); };
-      row.append(show, swatch, Object.assign(document.createElement('span'), { textContent: g.label }), g.slider);
+      g.alone = Object.assign(document.createElement('button'), { className: 'alone', innerHTML: target, title: `Only ${g.label}`, ariaLabel: `Show only ${g.label}` });
+      g.alone.onclick = () => isolate({ layer: g.label });
+      row.append(show, swatch, Object.assign(document.createElement('span'), { textContent: g.label }), g.alone, g.slider);
       g.row = row;
       $('layers').append(row);
     }
   }
+  $('layers').append(fadeRow);
+  drawIsolation();
   $('views').replaceChildren(...report.views.map(v => Object.assign(document.createElement('button'), {
     textContent: v.label, onclick: () => look(new THREE.Vector3(...v.direction)),
   })));
