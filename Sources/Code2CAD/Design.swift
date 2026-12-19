@@ -6,6 +6,12 @@ public protocol Design: SendableMetatype {
     init()
     static var parameters: [Parameter<Self>] { get }
     func assemble(draft: Bool, only: Set<String>?) throws -> Assembly  // only: the parts to build, nil for all
+    // the instant preview as JSON, from the Shapes library, for a model whose `body` is written with it
+    func preview() -> String?
+}
+
+extension Design {
+    public func preview() -> String? { nil }
 }
 
 // everything one build of the model gives
@@ -58,11 +64,15 @@ public struct View: Codable, Sendable {
 extension Design {
     // checks the limits, except for defaults written in the code
     public init(overrides file: URL, on base: Self = Self(), checked: Bool = true) throws {
-        self = base
         let values = try JSONDecoder().decode([String: Double].self, from: Data(contentsOf: file))
+        try self.init(values: values, on: base, checked: checked, from: file.lastPathComponent)
+    }
+
+    public init(values: [String: Double], on base: Self = Self(), checked: Bool = true, from source: String = "sizes") throws {
+        self = base
         let known = Self.parameters
         for (key, value) in values {
-            guard let p = known.first(where: { $0.key == key }) else { throw BuildError("\(file.lastPathComponent), unknown size \(key)") }
+            guard let p = known.first(where: { $0.key == key }) else { throw BuildError("\(source), unknown size \(key)") }
             guard !checked || p.range.contains(value) else {
                 throw BuildError("\(p.group), \(p.label): \(value) is outside \(p.range.lowerBound) to \(p.range.upperBound) mm")
             }

@@ -86,6 +86,8 @@ final class Server<D: Design>: @unchecked Sendable {
     private var nudge: Nudge?
     private var nudges = 0
     private var plain: (folder: URL, process: Process?)?  // a draft without the nudge, kept until the model changes
+    private var sketcher: Sketcher?  // the instant preview, see `sketch`
+    private var sketchers = 0
 
     private let project: Project
     private let code2cad: URL  // the package, to compile the runner
@@ -442,6 +444,7 @@ final class Server<D: Design>: @unchecked Sendable {
     // builds use a copy, the compiler may be replacing the original
     private var program: URL { Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent(Bundle.main.executableURL!.lastPathComponent + "-builder-\(port)") }
     private func keepProgram() {
+        stopSketcher()  // the next preview asks the new program
         try? FileManager.default.removeItem(at: program)
         try? FileManager.default.copyItem(at: Bundle.main.executableURL!, to: program)
     }
@@ -608,6 +611,85 @@ final class Server<D: Design>: @unchecked Sendable {
         queue.asyncAfter(deadline: .now() + 20) { try? FileManager.default.removeItem(at: folder) }
     }
 
+    // MARK: - instant preview
+
+    // The program runs once and stays, describing the model for each set of sizes it is given, without
+    // OpenCascade making anything: the viewer draws that on the GPU while the draft is built.
+    private struct Sketcher {
+        let turn: Int  // which one, so a late answer from one that was stopped is dropped
+        let process: Process
+        let input: FileHandle
+        var waiting: [(connection: NWConnection, asked: Date)] = []  // answered in order
+        var output = Data()  // what has come back after the last whole line
+    }
+
+    private func sketch(_ values: [String: Double], _ connection: NWConnection) {
+        if let oldest = sketcher?.waiting.first, Date().timeIntervalSince(oldest.asked) > 3 { stopSketcher() }  // stuck in the model's code
+        guard (sketcher?.waiting.count ?? 0) < 4 else { return send(connection, 429, "text/plain", Data("busy".utf8)) }
+        if sketcher == nil { startSketcher() }
+        guard sketcher != nil else { return send(connection, 503, "text/plain", Data("no preview".utf8)) }
+        struct Request: Encodable { let values, defaults: [String: Double] }
+        guard var line = try? JSONEncoder().encode(Request(values: values, defaults: latest.changes(from: compiled))) else {
+            return send(connection, 400, "text/plain", Data("bad request".utf8))
+        }
+        line.append(0x0a)
+        sketcher?.waiting.append((connection, Date()))
+        do {
+            try sketcher?.input.write(contentsOf: line)
+        } catch {
+            stopSketcher()
+        }
+    }
+
+    private func startSketcher() {
+        signal(SIGPIPE, SIG_IGN)  // a write to one that quit fails instead of stopping the server
+        sketchers += 1
+        let turn = sketchers
+        let process = Process()
+        let input = Pipe(), output = Pipe()
+        process.executableURL = program
+        process.currentDirectoryURL = project.folder
+        process.arguments = ["sketch"]
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        output.fileHandleForReading.readabilityHandler = { [self] handle in
+            let data = handle.availableData
+            queue.async { self.sketched(data, turn) }
+        }
+        process.terminationHandler = { [self] _ in
+            queue.async { if self.sketcher?.turn == turn { self.stopSketcher() } }
+        }
+        do {
+            try process.run()
+            sketcher = Sketcher(turn: turn, process: process, input: input.fileHandleForWriting)
+        } catch {
+            sketcher = nil
+        }
+    }
+
+    private func sketched(_ data: Data, _ turn: Int) {
+        guard sketcher?.turn == turn, !data.isEmpty else { return }
+        sketcher?.output.append(data)
+        while let output = sketcher?.output, let end = output.firstIndex(of: 0x0a) {
+            let line = output[output.startIndex..<end]
+            sketcher?.output = Data(output[(end + 1)...])
+            let mark = Data("SKETCH\t".utf8)
+            guard line.starts(with: mark), let first = sketcher?.waiting.first else { continue }  // something the model printed
+            sketcher?.waiting.removeFirst()
+            send(first.connection, 200, "application/json", Data(line.dropFirst(mark.count)))
+        }
+    }
+
+    private func stopSketcher() {
+        guard let old = sketcher else { return }
+        sketcher = nil
+        (old.process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+        try? old.input.close()
+        if old.process.isRunning { old.process.terminate() }
+        for w in old.waiting { send(w.connection, 503, "text/plain", Data("no preview".utf8)) }
+    }
+
     // MARK: - http
 
     private func receive(_ connection: NWConnection, _ earlier: Data) {
@@ -713,6 +795,11 @@ final class Server<D: Design>: @unchecked Sendable {
             focus = asked.parts.map { Set($0) }
             if focus == nil, builtFocus != nil { rebuild(values) }
             send(connection, 200, "application/json", Data("{}".utf8))
+        case ("POST", "/sketch"):
+            guard headers["content-type"] == "application/json", let values = try? JSONDecoder().decode([String: Double].self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            sketch(values, connection)  // answers when the program has described the model
         case ("POST", "/nudge"):
             guard headers["content-type"] == "application/json", let key = try? JSONDecoder().decode([String].self, from: body).first else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
