@@ -191,6 +191,14 @@ a.references = built.ghosts
 a.notes += built.issues
 ```
 
+### Instant preview
+
+When the model's `body` is written with Shapes (a `var body: some Solid`, or a `func body(...)` whose arguments all have defaults, in `Model`), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2, so Metal on a Mac) until the draft's meshes arrive. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview while sliding*.
+
+- **Exact**: the building blocks, `Stack`, placing, mirroring, the booleans, `cut(on:)` profiles, and rounding `.all`, `.vertical`, `.top`, `.bottom` or `.horizontal` edges of a box or a cylinder.
+- **Close**: `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.
+- **Not drawn**: other edge rules show sharp, `.applying` steps are skipped, and a part containing a raw OCCTSwift `Shape` keeps its mesh from the last build. Edges aren't outlined.
+
 `Examples/lsh20` is a round case for a D cell written this way: `c2c Examples/lsh20`. A project of your own depends on this repository for it, `.package(url: "https://github.com/s4cha/code2CAD.git", branch: "main")` and `.product(name: "Shapes", package: "code2CAD")`, and c2c compiles it with the model.
 
 ## How it works

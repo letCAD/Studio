@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { changes } from './compare.js';
+import { SketchView } from './sketch.js';
 
 const $ = id => document.getElementById(id);
 
@@ -22,6 +23,11 @@ const lamp = new THREE.DirectionalLight(0xffffff, 2.2);
 camera.add(lamp);
 lamp.position.set(60, 80, 100);
 scene.add(camera);
+const sketchView = new SketchView(scene, renderer.capabilities.maxFragmentUniforms);  // the instant preview
+sketchView.lamp = lamp;
+let sketchable = true;  // false when the model isn't written with Shapes, or is too big for the preview, until the code changes
+let sketching = false, sketchAgain = false;
+let sketched = new Set();  // the parts the preview draws, whose meshes are hidden meanwhile
 
 const plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
 let pieces = [];
@@ -289,9 +295,10 @@ function arrange() {
     plane.normal[axis] = sign;
     plane.constant = -sign * at;
   }
+  if (sketchView.tree) placeSketch();
   for (const p of pieces) {
-    p.root.visible = seen(p);
-    p.face.visible = seen(p) && !!axis;
+    p.root.visible = seen(p) && !sketched.has(p.name);  // the instant preview draws it meanwhile
+    p.face.visible = p.root.visible && !!axis;
     p.counters.forEach(c => { c.visible = !!axis; });
     for (const m of [p.solid.material, p.edges.material]) m.clippingPlanes = axis ? [plane] : null;
     if (axis) {
@@ -307,6 +314,7 @@ function arrange() {
 let selected; // name of a part, so it survives a rebuild
 const grey = new THREE.Color(0xb4bac4);
 function drawSelection() {
+  if (sketchView.tree) placeSketch();  // a layer's transparency changed
   const piece = pieces.find(p => p.name === selected && seen(p));
   for (const p of pieces) {
     const color = new THREE.Color(p.tint);
@@ -537,6 +545,7 @@ async function show(state) {
   makeLayers(report);
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], i + 1));
+  if (sketchView.tree && builtAsShown(report)) hideSketch();  // the model for these sizes is here
   arrange();
   paintColors();
   drawMarks();
@@ -574,7 +583,7 @@ function makeSizes(values) {
     const slider = Object.assign(document.createElement('input'), { type: 'range', step: v.max - v.min > 20 ? 0.1 : 0.05, ...limits });
     slider.setAttribute('aria-label', v.label);
     slider.value = v.value;
-    slider.addEventListener('input', () => { edited = true; number.value = slider.value; mark(); });
+    slider.addEventListener('input', () => { edited = true; number.value = slider.value; mark(); sketch(); });
     slider.addEventListener('change', changed);
     number.addEventListener('change', () => {
       const n = Number.parseFloat(number.value);
@@ -809,7 +818,7 @@ $('timing').querySelector('header button').onclick = () => {
 let waiting = false; // a rebuild that could not reach the builder
 async function rebuild() {
   startCycle();
-  loading('Building draft…');
+  if (!sketchView.tree) loading('Building draft…');
   try {
     waiting = !(await post('/build', current())).ok;
   } catch {
@@ -865,8 +874,69 @@ function offline(on) {
 function changed() {
   edited = true;
   mark();
+  sketch();
   if ($('live').checked) rebuild();
 }
+
+// ---- instant preview: the model drawn on the GPU from its Shapes tree, while a slider moves and until the draft is built
+
+const builtAsShown = report => report.values.every(v => Number(inputs.get(v.key)?.number.value) === v.value);
+
+async function sketch() {
+  if (!sketchable || !$('instant').checked) return;
+  if (sketching) { sketchAgain = true; return; }  // one at a time, the latest sizes next
+  sketching = true;
+  const asked = JSON.stringify(current());
+  try {
+    const response = await post('/sketch', current());
+    const tree = response.ok ? await response.json() : null;
+    if (tree?.none) sketchable = false;
+    else if (tree && !tree.error && asked === JSON.stringify(current()) && !(shown.report && builtAsShown(shown.report))) showSketch(tree);
+  } catch { /* the builder is away, the poll says so */ }
+  sketching = false;
+  if (sketchAgain) { sketchAgain = false; sketch(); }
+}
+
+function showSketch(tree) {
+  sketchView.tree = tree;
+  arrange();
+  if (!sketchView.tree) return;
+  loading();  // the preview is what the loader was waiting to show
+  const badge = $('instant-badge');
+  badge.hidden = false;
+  badge.querySelector('span').textContent = $('live').checked ? 'approximate, the exact model is on its way' : 'approximate, Rebuild makes the exact model';
+  const notes = [...new Set(tree.issues ?? [])];
+  const kept = (tree.parts ?? []).filter(p => p.opaque).map(p => p.name.replaceAll('_', ' '));
+  if (kept.length) notes.push(`Shown from the last build: ${kept.join(', ')}`);
+  badge.title = ['Drawn on the GPU from the Shapes code, before OpenCascade builds it. Rounding a box or a cylinder, hollowing and cuts are close; edges are not drawn.', ...notes].join('\n');
+  badge.querySelector('small').textContent = notes.length ? `${notes.length} not exact` : '';
+}
+
+// where the preview's parts are, their colours and which are shown, as the meshes have them
+function placeSketch() {
+  const names = sketchView.show(sketchView.tree, part => {
+    const piece = pieces.find(p => p.name === part.name);
+    const group = piece?.group ?? groups.find(g => g.label === (part.ghost ? 'Not printed' : 'Parts'));
+    return {
+      color: part.color ?? piece?.tint ?? group?.color ?? (part.ghost ? 0xd9c65a : 0x5b8ec4),
+      clear: group?.clear ?? 0,
+      visible: piece ? seen(piece) : !isolated,
+      offset: piece ? piece.root.position.toArray() : [0, 0, 0],
+    };
+  }, $('axis').value ? plane : null);
+  if (names === null) sketchable = false;  // too big for one shader, the meshes stay
+  sketched = new Set(names ?? []);
+  if (!sketched.size) hideSketch();
+  redraw();
+}
+
+function hideSketch() {
+  sketchView.hide();
+  sketched = new Set();
+  $('instant-badge').hidden = true;
+  redraw();
+}
+$('instant').onchange = () => { if ($('instant').checked) sketch(); else { hideSketch(); arrange(); } };
 
 $('build').onclick = rebuild;
 $('reset').onclick = () => { setSizes({}); changed(); };
@@ -901,7 +971,8 @@ async function poll() {
       waiting = false;
       setTimeout(rebuild);
     }
-    if (state.code !== codeVersion) await loadCode(state.code);
+    if (state.code !== codeVersion) { sketchable = true; await loadCode(state.code); }
+    if (sketchView.tree && error && !building) { hideSketch(); arrange(); }  // the build failed, the last good model is shown
     setColors(state.colors ?? []);
     markError(error);
     if (report) {
@@ -923,7 +994,7 @@ async function poll() {
       }
     }
     mark();
-    loading(building === 'code' ? 'Compiling your code…' : building === 'draft' ? 'Building draft…' : !report && building ? 'Loading model…' : '');
+    loading(building === 'code' ? 'Compiling your code…' : building === 'draft' && !sketchView.tree ? 'Building draft…' : !report && building ? 'Loading model…' : '');
     if (state.steps) buildSteps = state.steps;
     drawSteps(building && (building !== 'exact' || !report) ? state.steps : null);
     const step = state.steps?.find(s => s.state === 'active');
@@ -934,8 +1005,8 @@ async function poll() {
     const status = $('status');
     status.className = building ? 'busy' : error ? 'bad' : '';
     status.textContent = building === 'code' ? 'Compiling your code…'
-      : building === 'draft' ? 'Building draft…'
-      : building ? `Draft shown, exact model: ${step ? step.label.replace(/^./, c => c.toLowerCase()) + (step.total > 1 ? ` ${Math.min(step.done + 1, step.total)}/${step.total}` : '') : 'building'}…`
+      : building === 'draft' ? (sketchView.tree ? 'Instant preview shown, building draft…' : 'Building draft…')
+      : building ? `${sketchView.tree ? 'Instant preview' : 'Draft'} shown, exact model: ${step ? step.label.replace(/^./, c => c.toLowerCase()) + (step.total > 1 ? ` ${Math.min(step.done + 1, step.total)}/${step.total}` : '') : 'building'}…`
       : error ? 'Build failed, showing the last good model'
       : !report ? 'No model yet'
       : stale ? 'These sizes are not built yet, press Rebuild'
