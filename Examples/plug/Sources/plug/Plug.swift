@@ -3,7 +3,7 @@ import Shapes
 // A push-in cover for a 5 mm hole, like the ones that hide cam-lock screws in flat-pack furniture.
 // A domed head sits on the panel, the stem below it grips the hole with four ribs and a split
 // that lets it squeeze in. The panel's face is z = 0.
-struct Plug {
+struct Plug: Solid {
     // code2cad: 3...12 Hole: Diameter
     var hole: Double = 5
     // code2cad: 4...20 Hole: Depth

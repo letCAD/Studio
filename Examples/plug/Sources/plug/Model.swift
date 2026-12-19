@@ -9,7 +9,7 @@ struct Model {
 
 extension Model {
     @SolidBuilder var body: some Solid {
-        plug.body.part("plug")
+        plug.part("plug")
         // 16 mm chipboard with the hole, shown and never printed
         Box(30, 30, 16)
             .subtracting { Cylinder(⌀plug.hole, h: plug.depth + 1).offset(z: 16 - plug.depth) }
