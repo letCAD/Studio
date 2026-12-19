@@ -17,7 +17,9 @@ async function open(path) {
   problem();
   const reply = await post('/launch/open', { path });
   if (!reply.ok) return problem(await reply.text());
-  busy((await reply.json()).name);
+  const answer = await reply.json();
+  if (answer.choose) return draw(await (await fetch('/launch')).json());
+  busy(answer.name);
   follow();
 }
 
@@ -36,6 +38,12 @@ async function follow() {
 }
 
 function draw(state) {
+  $('models').hidden = !state.top;
+  if (state.top) {
+    $('models').querySelector('h2').textContent = `Models in ${state.top.name}`;
+    $('models').querySelector('.tree')?.remove();
+    $('models').append(folderTree(state.top, { current: '', folder: f => open(f.path), file: path => open(path) }));
+  }
   $('recent').hidden = !state.recent.length;
   $('recent').querySelector('ul').replaceChildren(...state.recent.map(p => {
     const button = Object.assign(document.createElement('button'), { onclick: () => open(p.path) });

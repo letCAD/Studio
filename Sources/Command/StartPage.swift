@@ -7,6 +7,7 @@ final class StartPage: @unchecked Sendable {
     private struct State: Codable {
         struct Item: Codable { let name, path: String }
         let recent: [Item]
+        let top: Folder?  // the folder opened, when it holds several models
         let opening: String?
         let error: String?
     }
@@ -19,9 +20,12 @@ final class StartPage: @unchecked Sendable {
     private var listener: NWListener?
     private var opening: Project?  // being compiled
     private var error: String?
+    private var top: URL?  // the folder opened, whose models are offered
+    private let first: String?
 
-    init(code2cad: URL, port: UInt16, open: Bool) {
-        (self.code2cad, self.port, self.open) = (code2cad, port, open)
+    init(code2cad: URL, port: UInt16, open: Bool, from: URL? = nil, first: String? = nil) {
+        (self.code2cad, self.port, self.open, self.first) = (code2cad, port, open, first)
+        top = from?.standardizedFileURL
         viewer = code2cad.appendingPathComponent("Sources/Code2CAD/viewer").standardizedFileURL
     }
 
@@ -40,11 +44,14 @@ final class StartPage: @unchecked Sendable {
                 print("Choose a project: http://localhost:\(port)  (Ctrl+C to stop)")
                 fflush(stdout)
                 if open { run("/usr/bin/open", ["http://localhost:\(port)"]) }
+                if let first { start(first, nil) }
             case .failed(.posix(.EADDRINUSE)), .waiting(.posix(.EADDRINUSE)):
                 print("Port \(port) is in use, try c2c \(port + 1)")
                 exit(1)
             case .failed(let error): print("FAILED: port \(port), \(error)"); exit(1)
-            case .cancelled: startRunner(opening!, ["view", "\(port)", "--no-open"])  // the port is free now
+            case .cancelled:  // the port is free now
+                if let top, opening!.folder.standardizedFileURL.path.hasPrefix(top.path + "/") { setenv("CODE2CAD_TOP", top.path, 1) } else { unsetenv("CODE2CAD_TOP") }
+                startRunner(opening!, ["view", "\(port)", "--no-open"])
             default: break
             }
         }
@@ -67,7 +74,7 @@ final class StartPage: @unchecked Sendable {
     }
 
     private func state() -> State {
-        State(recent: Recent.list().map { .init(name: $0.lastPathComponent, path: $0.path) }, opening: opening?.module, error: error)
+        State(recent: Recent.list().map { .init(name: $0.lastPathComponent, path: $0.path) }, top: top.flatMap { modelTree($0) }, opening: opening?.module, error: error)
     }
 
     // the Mac's own folder picker, in front of the browser
@@ -78,19 +85,36 @@ final class StartPage: @unchecked Sendable {
         }
     }
 
-    private func start(_ path: String, _ connection: NWConnection) {
-        guard opening == nil else { return send(connection, 409, "text/plain", Data("Already opening a project".utf8)) }
-        let given = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
-        guard let root = packageRoot(of: given) else {
-            return send(connection, 422, "text/plain", Data("No Swift package in or above \(given.path)".utf8))
+    // connection is nil for the model given on the command line, whose page asks /launch
+    private func start(_ path: String, _ connection: NWConnection?) {
+        let reply = { (status: Int, type: String, data: Data) in if let connection { self.send(connection, status, type, data) } }
+        guard opening == nil else { return reply(409, "text/plain", Data("Already opening a project".utf8)) }
+        let given = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL
+        // a folder above several models: the one used last opens, the viewer's tree shows the others
+        var target = given
+        if !isModel(given), (try? Project.locate(given)) == nil, let tree = modelTree(given) {
+            let paths = models(in: tree).map(\.path)
+            let recent = Recent.list().map(\.standardizedFileURL.path).first { paths.contains($0) }
+            if let pick = recent ?? paths.first {
+                top = given
+                target = URL(fileURLWithPath: pick)
+            }
         }
         let project: Project
-        do { project = try Project(root, model: try Config.load(root).modelName) } catch {
-            return send(connection, 422, "text/plain", Data("\(error)".utf8))
+        do {
+            guard let found = try Project.locate(target) else {
+                error = "No Swift package with a model in or above \(given.path)"
+                return reply(422, "text/plain", Data(error!.utf8))
+            }
+            project = found
+        } catch {
+            self.error = "\(error)"
+            return reply(422, "text/plain", Data("\(error)".utf8))
         }
+        if top == nil || !project.folder.standardizedFileURL.path.hasPrefix(top!.path + "/") { top = nil }
         opening = project
         error = nil
-        send(connection, 200, "application/json", (try? JSONEncoder().encode(["name": project.module])) ?? Data())
+        reply(200, "application/json", (try? JSONEncoder().encode(["name": project.module])) ?? Data())
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("c2c-\(UUID().uuidString).txt")
         DispatchQueue.global().async { [self] in
             let done = (try? compile(project, code2cad: code2cad, log: log)) ?? false
@@ -150,7 +174,7 @@ final class StartPage: @unchecked Sendable {
             let name = path == "/" ? "open.html" : String(path.dropFirst())
             let types = ["html": "text/html", "js": "text/javascript", "css": "text/css"]
             let file = viewer.appendingPathComponent(name).standardizedFileURL
-            guard ["open.html", "open.js", "style.css"].contains(name), let type = types[file.pathExtension], let data = try? Data(contentsOf: file) else {
+            guard ["open.html", "open.js", "tree.js", "style.css"].contains(name), let type = types[file.pathExtension], let data = try? Data(contentsOf: file) else {
                 return send(connection, 404, "text/plain", Data("not found".utf8))
             }
             send(connection, 200, type, data)

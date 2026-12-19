@@ -277,24 +277,27 @@ function openMenu(name, e) {
   menu.hidden = false;
   menu.style.left = `${Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)}px`;
   menu.style.top = `${Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)}px`;
-  menu.querySelector('button').focus();
+  $('export-stl').focus();
 }
 
 // a draft has no threads, so only the exact model can be exported
 function drawMenu() {
   const { report, building } = shown;
   const ready = report && !report.draft && building !== 'code' && building !== 'draft';
-  $('menu').querySelector('button').disabled = !ready;
+  $('export-stl').disabled = $('export-step').disabled = !ready;
   $('menu').lastChild.textContent = !ready ? (building ? 'Ready when the exact model is built' : 'Press Rebuild first, this is only a draft')
     : report.problems.length ? 'Some checks failed, see the list on the left' : '';
 }
 
-$('menu').querySelector('button').onclick = () => {
+function download(kind) {
   const { report, base } = shown;
   const part = [...report.parts, ...report.references].find(p => p.name === exportName);
-  Object.assign(document.createElement('a'), { href: base + part.file, download: `${part.name}.stl` }).click();
+  const file = kind === 'stl' ? part.file : part.file.replace(/\.stl$/, '.step');
+  Object.assign(document.createElement('a'), { href: base + file, download: `${part.name}.${kind}` }).click();
   $('menu').hidden = true;
-};
+}
+$('export-stl').onclick = () => download('stl');
+$('export-step').onclick = () => download('step');
 addEventListener('pointerdown', e => { if (!$('menu').contains(e.target)) $('menu').hidden = true; }, true);
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
@@ -323,7 +326,6 @@ async function show(state) {
   arrange();
   drawMarks();
   if (first) look(new THREE.Vector3(...(report.views[0]?.direction ?? [1, -1.3, 0.8])));
-  $('info').textContent = report.info.join('\n');
 }
 
 // ---- sizes
@@ -431,6 +433,7 @@ function loading(text) {
 }
 
 function offline(on) {
+  if (switching) return;
   if (on) loading();
   $('offline').hidden = !on;
   if (!on) return;
@@ -465,7 +468,7 @@ function message(lines) {
 let busy = false;
 let lastSeen;
 async function poll() {
-  if (busy) return;
+  if (busy || switching) return;
   busy = true;
   try {
     const state = await (await fetch('/state')).json();
@@ -547,13 +550,16 @@ let drawLater = false;
 
 function drawCode(scroll) {
   if (editing) { drawLater = true; return; }
-  if (!code.has(shownFile)) shownFile = [...code.keys()][0];
-  $('files').replaceChildren(...[...code.keys()].map(name => {
-    const button = Object.assign(document.createElement('button'), { textContent: name.replace('.swift', ''), onclick: () => showCode(name) });
+  if (!code.has(shownFile) && !others.has(shownFile)) shownFile = [...code.keys()][0];
+  const tabs = [...code.keys()].map(name => [name, name.replace('.swift', '')]);
+  if (others.has(shownFile)) tabs.push([shownFile, `${others.get(shownFile).label} (read-only)`]);
+  $('files').replaceChildren(...tabs.map(([name, label]) => {
+    const button = Object.assign(document.createElement('button'), { textContent: label, onclick: () => showCode(name) });
     button.setAttribute('aria-pressed', name === shownFile);
     return button;
   }));
-  const lines = (code.get(shownFile) ?? '').trimEnd().split('\n');
+  markTreeFile();
+  const lines = (code.get(shownFile) ?? others.get(shownFile)?.text ?? '').trimEnd().split('\n');
   const on = shownLine ? lines.findIndex(l => l.includes(shownLine)) : -1;
   $('source').replaceChildren(...lines.map((text, i) => {
     const row = document.createElement('div');
@@ -719,7 +725,7 @@ function editNumber(number) {
   fit();
   input.select();
 }
-$('source').addEventListener('click', e => { if (e.target.tagName === 'VAR') editNumber(e.target); });
+$('source').addEventListener('click', e => { if (e.target.tagName === 'VAR' && code.has(shownFile)) editNumber(e.target); });
 $('source').addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.target.tagName !== 'VAR') return;
   e.preventDefault();
@@ -792,6 +798,65 @@ $('clear').oninput = () => {
 };
 $('explode').oninput = $('cut').oninput = $('axis').onchange = arrange;
 $('flip').onclick = () => { flipped = !flipped; arrange(); };
+
+// the folders of the package, to switch model: the start page takes the port and compiles the other one
+let switching = false;
+let modelFolder = '';
+const others = new Map(); // files outside the model, by path: read-only
+async function drawFolders() {
+  const { current, top } = await (await fetch('/folders')).json();
+  if (!top) return;
+  modelFolder = current;
+  const here = current === top.path ? [] : current.slice(top.path.length + 1).split('/');
+  $('folders').querySelector('summary').textContent = [top.name, ...here].join(' / ');
+  $('folders').querySelector('.tree')?.remove();
+  $('folders').append(folderTree({ ...top, children: [top] , files: [] }, { current, folder: switchTo, file: openFile }));
+  $('folders').hidden = false;
+  $('folders').open = localStorage.getItem('code2cad.folders') !== 'closed';
+  $('folders').ontoggle = () => localStorage.setItem('code2cad.folders', $('folders').open ? 'open' : 'closed');
+  const wanted = decodeURIComponent(location.hash.slice(1));  // a file asked for before switching model
+  if (wanted) { window.history.replaceState(null, '', location.pathname); openFile(wanted); }
+}
+// the model's own files in their tab, others read-only, another model's after switching to it
+async function openFile(path, folder) {
+  toggleCode(true);
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const inside = path.slice(0, path.lastIndexOf('/')) === modelFolder;
+  while (inside && !code.size) await new Promise(r => setTimeout(r, 100));  // just opened, the code is on its way
+  if (inside && code.has(name)) return showCode(name);
+  if (folder?.model && folder.path !== modelFolder) return switchTo(folder, path);
+  const reply = await fetch('/file?path=' + encodeURIComponent(path));
+  if (!reply.ok) return;
+  const top = $('folders').querySelector('summary').textContent.split(' / ')[0];
+  others.clear();
+  others.set(path, { text: await reply.text(), label: path.includes(`/${top}/`) ? path.slice(path.indexOf(`/${top}/`) + top.length + 2) : name });
+  showCode(path);
+}
+function markTreeFile() {
+  for (const b of $('folders').querySelectorAll('.file')) {
+    const on = b.dataset.path === shownFile || b.dataset.path === `${modelFolder}/${shownFile}`;
+    on ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current');
+  }
+}
+async function switchTo(folder, file) {
+  if (folder.path === modelFolder) return;
+  if (unsaved().length && !confirm('Sizes not saved to code will be lost. Open another model?')) return;
+  switching = true;
+  loading(`Opening ${folder.name}…`);
+  $('status').className = 'busy';
+  $('status').textContent = `Opening ${folder.name}…`;
+  if (!(await fetch('/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: folder.path }) })).ok) {
+    switching = false;
+    $('status').className = 'bad';
+    $('status').textContent = `Can't open ${folder.name}`;
+    return;
+  }
+  while (!(await fetch('/launch').catch(() => undefined))?.ok) await new Promise(r => setTimeout(r, 200));
+  sessionStorage.removeItem('edits');  // undo belongs to the model's files
+  if (file) location.hash = encodeURIComponent(file);
+  location.reload();
+}
+drawFolders();
 
 poll();
 setInterval(poll, 300);

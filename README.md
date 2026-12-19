@@ -105,6 +105,20 @@ That's `// code2cad: <min>...<max> <Group>: <Label>`, or `toggle` instead of a r
 
 `groups` orders the sliders, `anchors` lists, per axis, model properties that are positions, so the pink marks can tell a part that only moved along with one from a part that changed shape, `parts` sets the exploded-view offset and colour of matching parts (`*` matches anything, the first match wins).
 
+### Several models in one package
+
+A package can hold several models that share code. Give each its own folder and target, with its own `code2cad.json`, and put what they share in a library target:
+
+```swift
+targets: [
+    .target(name: "Shared", dependencies: [occt], path: "shared"),
+    .executableTarget(name: "Lid", dependencies: ["Shared", occt], path: "lid", exclude: ["code2cad.json", "out"]),
+    .executableTarget(name: "Base", dependencies: ["Shared", occt], path: "base", exclude: ["code2cad.json", "out"]),
+]
+```
+
+`c2c` in `lid/` opens the lid, `c2c base` from the package opens the base. `c2c` in the package, or in any folder above it, opens the model used last there. The viewer's sidebar starts with a file tree of the package: a model's own file opens in the code pane, any other code file (a shared library, `Package.swift`) opens read-only, and a file or folder of another model switches to that model in the same tab. The folder with the `code2cad.json` is the model's: its `out/` and the paths its code reads are there. All the models compile in one generated package, so OpenCascade compiles once, and two can be open at once on different ports. What the library exports must be `public`. The viewer only watches the model's own folder, so after changing a library, save one of the model's files to recompile.
+
 `Examples/box/Sources/box/Geometry.swift` has helpers worth copying. OpenCascade can report success after a cut or join that did nothing, so its `cut` and `join` check the volume, `round` and `fillet` fall back to smaller radii, and `tube` sweeps a round wire along points.
 
 ## How it works

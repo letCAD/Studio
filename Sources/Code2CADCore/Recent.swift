@@ -8,11 +8,11 @@ public enum Recent {
 
     public static func list() -> [URL] {
         guard let data = try? Data(contentsOf: file), let paths = try? JSONDecoder().decode([String].self, from: data) else { return [] }
-        return paths.map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.appendingPathComponent("Package.swift").path) }
+        return paths.map { URL(fileURLWithPath: $0) }.filter { packageRoot(of: $0) != nil }
     }
 
-    public static func add(_ root: URL) {
-        let paths = [root.path] + list().map(\.path).filter { $0 != root.path }
+    public static func add(_ folder: URL) {
+        let paths = [folder.path] + list().map(\.path).filter { $0 != folder.path }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(Array(paths.prefix(10))).write(to: file, options: .atomic)
     }

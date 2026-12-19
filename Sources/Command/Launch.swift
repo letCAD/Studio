@@ -10,7 +10,7 @@ func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool 
     }
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = ["swift", "build", "--package-path", project.harness.path]
+    process.arguments = ["swift", "build", "--package-path", project.harness.path, "--product", project.runnerName]
     if let log {
         FileManager.default.createFile(atPath: log.path, contents: nil)
         let handle = try FileHandle(forWritingTo: log)
@@ -23,8 +23,10 @@ func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool 
 
 // becomes the runner, which keeps this process and its terminal
 func startRunner(_ project: Project, _ arguments: [String]) -> Never {
-    Recent.add(project.root)
-    FileManager.default.changeCurrentDirectoryPath(project.root.path)
+    Recent.add(project.folder)
+    FileManager.default.changeCurrentDirectoryPath(project.folder.path)
+    // the viewer's Open comes back to this command
+    if let me = Bundle.main.executablePath { setenv("CODE2CAD_COMMAND", me, 1) }
     let argv = ([project.runner.path] + arguments).map { strdup($0) } + [nil]
     execv(project.runner.path, argv)
     print("FAILED: could not start \(project.runner.path)")

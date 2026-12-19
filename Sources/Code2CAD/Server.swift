@@ -56,6 +56,13 @@ final class Server<D: Design>: @unchecked Sendable {
     private let code2cad: URL  // the package, to compile the runner
 
     private let open: Bool  // the browser, once listening
+    private var listener: NWListener?
+    private var opening: URL?  // the model to switch to, once the port is free
+    // the folder tree starts here: where c2c was opened, if this model is under it, else the package
+    private var top: URL {
+        let given = ProcessInfo.processInfo.environment["CODE2CAD_TOP"].map { URL(fileURLWithPath: $0).standardizedFileURL }
+        return given.flatMap { project.folder.standardizedFileURL.path.hasPrefix($0.path + "/") ? $0 : nil } ?? root
+    }
 
     init(project: Project, code2cad: URL, open: Bool, port: UInt16) {
         self.open = open
@@ -63,7 +70,7 @@ final class Server<D: Design>: @unchecked Sendable {
         self.code2cad = code2cad
         root = project.root
         self.port = port
-        previews = root.appendingPathComponent(".build/preview")
+        previews = root.appendingPathComponent(".build/preview-\(project.module)-\(port)")  // one per viewer, as several can be open
         sources = project.sources
     }
 
@@ -95,9 +102,11 @@ final class Server<D: Design>: @unchecked Sendable {
                 openBrowser()
                 exit(0)
             case .failed(let error): print("FAILED: port \(port), \(error)"); exit(1)
+            case .cancelled: if let opening { switchTo(opening) }
             default: break
             }
         }
+        self.listener = listener
         listener.start(queue: queue)
         dispatchMain()
     }
@@ -115,7 +124,7 @@ final class Server<D: Design>: @unchecked Sendable {
 
     // picks up a finished `make build`
     private func refresh() {
-        let folder = root.appendingPathComponent("out")
+        let folder = project.folder.appendingPathComponent("out")
         let file = folder.appendingPathComponent("report.json")
         guard let date = try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date else { return }
         if shown == nil || date > shown!.date {
@@ -144,7 +153,7 @@ final class Server<D: Design>: @unchecked Sendable {
         for file in files where file.pathExtension == "swift" {
             dates[file.lastPathComponent] = try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
         }
-        let config = Config.file(in: root)  // also recompiled, it can change the sizes
+        let config = Config.file(in: project.folder)  // also recompiled, it can change the sizes
         dates[config.lastPathComponent] = try? FileManager.default.attributesOfItem(atPath: config.path)[.modificationDate] as? Date
         return dates
     }
@@ -152,7 +161,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private func texts() -> [String: String] {
         var texts: [String: String] = [:]
         for name in code.keys where name.hasSuffix(".swift") { texts[name] = try? String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8) }
-        texts["code2cad.json"] = try? String(contentsOf: Config.file(in: root), encoding: .utf8)
+        texts["code2cad.json"] = try? String(contentsOf: Config.file(in: project.folder), encoding: .utf8)
         return texts
     }
 
@@ -219,7 +228,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private func compile() {
         compiler?.terminate()
         let process = Process()
-        let output = root.appendingPathComponent(".build/compile-\(generation).txt")
+        let output = root.appendingPathComponent(".build/compile-\(project.module)-\(generation).txt")
         FileManager.default.createFile(atPath: output.path, contents: nil)
         let log = try? FileHandle(forWritingTo: output)
         let source = latest
@@ -233,7 +242,7 @@ final class Server<D: Design>: @unchecked Sendable {
         }
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.currentDirectoryURL = project.harness
-        process.arguments = ["swift", "build"]
+        process.arguments = ["swift", "build", "--product", project.runnerName]
         process.standardOutput = log
         process.standardError = log
         process.terminationHandler = { [self] process in
@@ -268,7 +277,7 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     // builds use a copy, the compiler may be replacing the original
-    private var program: URL { Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent(Bundle.main.executableURL!.lastPathComponent + "-builder") }
+    private var program: URL { Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent(Bundle.main.executableURL!.lastPathComponent + "-builder-\(port)") }
     private func keepProgram() {
         try? FileManager.default.removeItem(at: program)
         try? FileManager.default.copyItem(at: Bundle.main.executableURL!, to: program)
@@ -303,7 +312,7 @@ final class Server<D: Design>: @unchecked Sendable {
             FileManager.default.createFile(atPath: output.path, contents: nil)
             let log = try FileHandle(forWritingTo: output)
             process.executableURL = program
-            process.currentDirectoryURL = root
+            process.currentDirectoryURL = project.folder
             process.arguments = try arguments(values, folder, draft: draft)
             process.standardOutput = log
             process.standardError = log
@@ -377,7 +386,7 @@ final class Server<D: Design>: @unchecked Sendable {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             process.executableURL = program
-            process.currentDirectoryURL = root
+            process.currentDirectoryURL = project.folder
             process.arguments = try arguments(values, folder, draft: true)
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
@@ -463,6 +472,30 @@ final class Server<D: Design>: @unchecked Sendable {
             let state = State(building: stage, error: codeError ?? failure, base: report == nil ? nil : shown?.base, report: report,
                               code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 })
             send(connection, 200, "application/json", (try? JSONEncoder().encode(state)) ?? Data())
+        case ("GET", "/folders"):
+            let folders = Folders(current: project.folder.standardizedFileURL.path, top: modelTree(top))
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(folders)) ?? Data())
+        case ("GET", "/file"):
+            // any code file in the tree, shown read-only beside the model's own
+            let asked = URLComponents(string: request[1])?.queryItems?.first { $0.name == "path" }?.value
+            let file = asked.map { URL(fileURLWithPath: $0).standardizedFileURL }
+            guard let file, !file.path.contains("/."), file.path.hasPrefix(top.standardizedFileURL.path + "/"), treeFiles.contains(file.pathExtension),
+                  let text = try? String(contentsOf: file, encoding: .utf8) else {
+                return send(connection, 404, "text/plain", Data("not found".utf8))
+            }
+            send(connection, 200, "text/plain; charset=utf-8", Data(text.utf8))
+        case ("POST", "/open"):
+            guard headers["content-type"] == "application/json", let path = try? JSONDecoder().decode([String: String].self, from: body)["path"],
+                  isModel(URL(fileURLWithPath: path)), ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] != nil else {
+                return send(connection, 400, "text/plain", Data("not a model".utf8))
+            }
+            opening = URL(fileURLWithPath: path)
+            send(connection, 200, "application/json", Data("{}".utf8))
+            queue.asyncAfter(deadline: .now() + 0.2) { [self] in
+                compiler?.terminate()
+                child?.terminate()
+                listener?.cancel()
+            }
         case ("GET", "/code"):
             let files = code.keys.sorted().compactMap { name in
                 (try? String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)).map { Source(name: name, text: $0) }
@@ -493,10 +526,10 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     private func serve(_ connection: NWConnection, _ path: String) {
-        let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "stl": "model/stl", "json": "application/json"]
+        let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "stl": "model/stl", "step": "model/step", "json": "application/json"]
         let (base, rest): (URL, String)
         if path.hasPrefix("/out/") {
-            (base, rest) = (root.appendingPathComponent("out"), String(path.dropFirst(5)))
+            (base, rest) = (project.folder.appendingPathComponent("out"), String(path.dropFirst(5)))
         } else if path.hasPrefix("/preview/") {
             (base, rest) = (previews, String(path.dropFirst(9)))
         } else {
@@ -514,5 +547,21 @@ final class Server<D: Design>: @unchecked Sendable {
     private func send(_ connection: NWConnection, _ status: Int, _ type: String, _ data: Data) {
         let head = "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Error")\r\nContent-Type: \(type)\r\nContent-Length: \(data.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(head.utf8) + data, contentContext: .finalMessage, completion: .contentProcessed { _ in connection.cancel() })
+    }
+}
+
+private struct Folders: Codable {
+    let current: String
+    let top: Folder?
+}
+
+extension Server {
+    // c2c's start page takes the port, compiles the model and becomes its viewer
+    fileprivate func switchTo(_ model: URL) -> Never {
+        let command = ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"]!
+        let arguments = [command, "view", "--choose", "--from", top.path, "--open", model.path, "\(port)", "--no-open"]
+        execv(command, arguments.map { strdup($0) } + [nil])
+        print("FAILED: could not start \(command)")
+        exit(1)
     }
 }

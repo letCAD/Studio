@@ -4,7 +4,8 @@ import Foundation
 let usage = """
     c2c [view] [project] [port] [--no-open]   shows the project in the browser; outside a project, a page to choose one
     c2c build [project] [folder] [--params file] [--draft]   writes STL and STEP files to folder, project/out by default
-    A project is a folder or file inside a Swift package with a Model struct.
+    A project is a folder or file inside a Swift package with a Model struct. A package can hold several:
+    each in its own target folder with its own code2cad.json, sharing the package's other targets.
     """
 
 // the code2CAD package, compiled with each project: where this was built from, or CODE2CAD_HOME
@@ -20,6 +21,19 @@ if ["help", "-h", "--help"].contains(arguments.first) {
     exit(0)
 }
 let command = ["view", "build"].contains(arguments.first) ? arguments.removeFirst() : "view"
+// the viewer's Open: the start page, with the models of the package it came from
+var from: URL?
+if let i = arguments.firstIndex(of: "--from"), i + 1 < arguments.count {
+    from = URL(fileURLWithPath: arguments[i + 1])
+    arguments.removeSubrange(i...i + 1)
+}
+var first: String?  // the model to open straight away
+if let i = arguments.firstIndex(of: "--open"), i + 1 < arguments.count {
+    first = arguments[i + 1]
+    arguments.removeSubrange(i...i + 1)
+}
+let choose = arguments.contains("--choose")
+arguments.removeAll { $0 == "--choose" }
 let given = arguments.first.flatMap { !$0.hasPrefix("--") && exists($0) && Int($0) == nil ? $0 : nil }
 if given != nil { arguments.removeFirst() }
 guard FileManager.default.fileExists(atPath: code2cad.appendingPathComponent("Package.swift").path) else {
@@ -28,13 +42,17 @@ guard FileManager.default.fileExists(atPath: code2cad.appendingPathComponent("Pa
 }
 
 do {
-    let root = packageRoot(of: given.map(absolute) ?? here)
-    let open = { (root: URL) in try Project(root, model: try Config.load(root).modelName) }
     // a folder given must be a project, the current folder may be anything
-    let project = given == nil ? root.flatMap { try? open($0) } : try root.map(open)
-    if command == "view", project == nil, given == nil {
+    let target = given.map(absolute) ?? here
+    var project: Project?
+    do {
+        project = choose ? nil : try Project.locate(target)
+    } catch where command == "view" && modelTree(target) != nil {
+        first = target.path  // several models here: the start page shows them as a tree
+    }
+    if command == "view", project == nil, given == nil || first != nil {
         let port = arguments.first.flatMap(UInt16.init) ?? 8787
-        try StartPage(code2cad: code2cad, port: port, open: !arguments.contains("--no-open")).run()
+        try StartPage(code2cad: code2cad, port: port, open: !arguments.contains("--no-open"), from: from, first: first).run()
     }
     guard let project else { throw ConfigError("No Swift package in or above \(given.map(absolute)?.path ?? here.path)") }
     print("Compiling \(project.module)… (a minute or two the first time)")
@@ -44,7 +62,7 @@ do {
     var rest = [command]
     if command == "build" {
         let folder = arguments.first.flatMap { $0.hasPrefix("--") ? nil : $0 }
-        rest.append(folder.map { absolute($0).path } ?? project.root.appendingPathComponent("out").path)
+        rest.append(folder.map { absolute($0).path } ?? project.folder.appendingPathComponent("out").path)
         var flags = Array(arguments.dropFirst(folder == nil ? 0 : 1))
         if let i = flags.firstIndex(of: "--params"), i + 1 < flags.count { flags[i + 1] = absolute(flags[i + 1]).path }
         rest += flags

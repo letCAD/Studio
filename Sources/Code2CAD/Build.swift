@@ -65,9 +65,9 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, into
     let files = FileManager.default
     try? files.removeItem(at: out.appendingPathComponent("report.json"))
     try files.createDirectory(at: out.appendingPathComponent("reference"), withIntermediateDirectories: true)
-    func entry(_ name: String, _ shape: Shape, _ file: String, printed: Bool) -> Report.Part {
+    func entry(_ name: String, _ shape: Shape, _ file: String, printed: Bool, volume: Double? = nil) -> Report.Part {
         let rules = (config.parts ?? []).filter { matches($0.match, name) }
-        return .init(name: name, file: file, layer: layer(name, printed: printed), volume: (shape.volume ?? 0) / 1000,
+        return .init(name: name, file: file, layer: layer(name, printed: printed), volume: volume ?? (shape.volume ?? 0) / 1000,
                      color: rules.first(where: { $0.color != nil })?.color.flatMap(color), explode: rules.first(where: { $0.explode != nil })?.explode ?? [0, 0, 0])
     }
     for (name, shape) in a.parts {
@@ -84,8 +84,10 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, into
     }
     for (name, shape) in a.references {
         let file = "reference/\(name).stl"
-        try Exporter.writeSTL(shape: shape, to: out.appendingPathComponent(file), deflection: 0.05)
-        report.references.append(entry(name, shape, file, printed: false))
+        let cache = ReferenceCache(name, shape)
+        try cache.file("stl", into: out.appendingPathComponent(file)) { try Exporter.writeSTL(shape: shape, to: $0, deflection: 0.05) }
+        report.references.append(entry(name, shape, file, printed: false, volume: try cache.volume { (shape.volume ?? 0) / 1000 }))
+        if !draft { try cache.file("step", into: out.appendingPathComponent("reference/\(name).step")) { try Exporter.writeSTEP(shape: shape, to: $0, name: name) } }
     }
     for (name, first, second) in a.clashes where !draft {
         guard let volume = overlap(first, second) else { report.problems.append("could not check \(name)"); continue }
@@ -98,4 +100,46 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, into
     report.seconds = Date().timeIntervalSince(started)
     try report.write(to: out)
     return report
+}
+
+// a big reference that doesn't change, such as an imported board, keeps its mesh, STEP and volume between builds;
+// it's known by its name, bounds and how many solids, faces and edges it has, so a change to its shape makes new ones
+struct ReferenceCache {
+    static let least = 1000  // faces: smaller references are quicker to make again than to trust a key
+    let base: URL?
+
+    init(_ name: String, _ shape: Shape) {
+        let faces = shape.subShapeCount(ofType: .face)
+        guard faces >= Self.least, let b = shape.bounds else { base = nil; return }
+        let numbers = [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z].map { String(format: "%.4f", $0) }
+        let counts = [shape.solidCount, faces, shape.subShapeCount(ofType: .edge)].map(String.init)
+        let key = (numbers + counts).joined(separator: "_")
+        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/code2cad-cache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        base = folder.appendingPathComponent("\(name)-\(key)")
+    }
+
+    // the cached file, linked into place, or a new one written and kept
+    func file(_ kind: String, into target: URL, make: (URL) throws -> Void) throws {
+        let files = FileManager.default
+        guard let base else { return try make(target) }
+        let kept = base.appendingPathExtension(kind)
+        if !files.fileExists(atPath: kept.path) {
+            let fresh = base.appendingPathExtension("\(kind).\(ProcessInfo.processInfo.processIdentifier)")
+            try make(fresh)
+            try? files.moveItem(at: fresh, to: kept)
+            try? files.removeItem(at: fresh)
+        }
+        try? files.removeItem(at: target)
+        do { try files.linkItem(at: kept, to: target) } catch { try files.copyItem(at: kept, to: target) }
+    }
+
+    func volume(_ measure: () -> Double) throws -> Double {
+        guard let base else { return measure() }
+        let kept = base.appendingPathExtension("volume")
+        if let text = try? String(contentsOf: kept, encoding: .utf8), let value = Double(text) { return value }
+        let value = measure()
+        try String(value).write(to: kept, atomically: true, encoding: .utf8)
+        return value
+    }
 }

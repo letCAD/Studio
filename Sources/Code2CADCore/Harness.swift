@@ -2,31 +2,62 @@ import Foundation
 
 // a Swift package whose model code2CAD opens, without the package knowing about code2CAD
 public struct Project: Sendable {
-    public let root: URL  // the folder with Package.swift and code2cad.json
-    public let sources: URL  // Sources/<module>, the folder with the model
-    public var module: String { sources.lastPathComponent }
+    public let root: URL  // the folder with Package.swift
+    public let folder: URL  // the model's folder: code2cad.json, out, where the runner works
+    public let sources: URL  // the model's Swift files
+    public let module: String  // its target in Package.swift
     public var harness: URL { root.appendingPathComponent(".build/code2cad-harness") }
-    public var runner: URL { harness.appendingPathComponent(".build/debug/code2cad-runner") }
+    public var runnerName: String { "code2cad-runner-\(module)" }
+    public var runner: URL { harness.appendingPathComponent(".build/debug/\(runnerName)") }
 
-    public init(root: URL, sources: URL) {
+    public init(root: URL, folder: URL, sources: URL, module: String) {
         self.root = root.standardizedFileURL
+        self.folder = folder.standardizedFileURL
         self.sources = sources.standardizedFileURL
+        self.module = module
     }
 
-    // the folder in Sources that declares the model type
+    // one model per package: code2cad.json beside Package.swift, the model in the Sources folder that declares its type
     public init(_ root: URL, model: String) throws {
-        self.root = root.standardizedFileURL
         let files = FileManager.default
-        let folders = ((try? files.contentsOfDirectory(at: self.root.appendingPathComponent("Sources"), includingPropertiesForKeys: nil)) ?? []).sorted { $0.path < $1.path }
+        let folders = ((try? files.contentsOfDirectory(at: root.appendingPathComponent("Sources"), includingPropertiesForKeys: nil)) ?? []).sorted { $0.path < $1.path }
         let declares = try Regex("\\bstruct \(model)\\b")
         for folder in folders {
             let swift = ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "swift" }
             if swift.contains(where: { (try? String(contentsOf: $0, encoding: .utf8))?.contains(declares) == true }) {
-                sources = folder.standardizedFileURL
+                self.init(root: root, folder: root, sources: folder, module: folder.lastPathComponent)
                 return
             }
         }
-        throw ConfigError("No `struct \(model)` in \(self.root.path)/Sources")
+        throw ConfigError("No `struct \(model)` in \(root.path)/Sources")
+    }
+
+    // the model this file or folder is in: the nearest folder with code2cad.json, or the package's only model
+    public static func locate(_ path: URL) throws -> Project? {
+        guard let root = packageRoot(of: path) else { return nil }
+        let files = FileManager.default
+        var folder = path.standardizedFileURL
+        var isFolder: ObjCBool = false
+        if files.fileExists(atPath: folder.path, isDirectory: &isFolder), !isFolder.boolValue { folder.deleteLastPathComponent() }
+        while folder.path.count > root.path.count {
+            if files.fileExists(atPath: Config.file(in: folder).path) {
+                guard let target = try PackageInfo.load(root).target(at: folder) else {
+                    throw ConfigError("\(folder.lastPathComponent) has a code2cad.json but no target in Package.swift with path \"\(folder.path.dropFirst(root.path.count + 1))\"")
+                }
+                return Project(root: root, folder: folder, sources: folder, module: target.name)
+            }
+            folder.deleteLastPathComponent()
+        }
+        if let only = try? Project(root, model: try Config.load(root).modelName) { return only }
+        let models = try models(in: root)
+        if models.isEmpty { return nil }
+        throw ConfigError("Several models here, open one: " + models.map { "c2c \($0.folder.path.dropFirst(root.path.count + 1))" }.joined(separator: ", "))
+    }
+
+    // every model in the package: targets whose folder has a code2cad.json
+    public static func models(in root: URL) throws -> [Project] {
+        try PackageInfo.load(root).targets.filter { FileManager.default.fileExists(atPath: Config.file(in: $0.folder).path) }
+            .map { Project(root: root, folder: $0.folder, sources: $0.folder, module: $0.name) }
     }
 
     public func texts() -> [String: String] {
@@ -39,9 +70,89 @@ public struct Project: Sendable {
     }
 }
 
-// writes the package that compiles the model with the viewer, only the files that changed. Returns what is wrong with the marks
+// writes the package that compiles the models with the viewer, only the files that changed. Returns what is wrong with this model's marks
 public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
-    let config = try Config.load(project.root)
+    let (main, problems) = try runnerMain(project, code2cad: code2cad)
+    // every model of the package and the targets they use share one package, so OCCT compiles once
+    let others = project.folder == project.root ? [] : try Project.models(in: project.root).filter { $0.module != project.module }
+    let info = project.folder == project.root ? nil : try PackageInfo.load(project.root)
+    let models = [project] + others
+    let libraries = (info?.targets ?? []).filter { t in t.library && !models.contains { $0.module == t.name } }
+    var targets: [String] = []
+    var links: [(String, URL)] = []
+    var problemsFound = problems
+    func uses(_ name: String) -> [String] {
+        guard let t = info?.targets.first(where: { $0.name == name }) else { return [occt] }
+        for p in t.products where p != "OCCTSwift" { problemsFound.append("\(name) uses \(p), only OCCTSwift can come from another package") }
+        return t.locals.map(literal) + (t.products.contains("OCCTSwift") ? [occt] : [])
+    }
+    for library in libraries {
+        targets.append("        .target(name: \(literal(library.name)), dependencies: [\(uses(library.name).joined(separator: ", "))], path: \(literal("Sources/" + library.name)), exclude: \(excluded(library.folder))),")
+        links.append((library.name, library.folder))
+    }
+    for model in models {
+        targets.append("        .target(name: \(literal(model.module)), dependencies: [\(uses(model.module).joined(separator: ", "))], path: \(literal("Sources/" + model.module)), exclude: \(excluded(model.sources, also: ["main.swift"]))),")
+        targets.append("        .executableTarget(name: \(literal(model.runnerName)), dependencies: [\(literal(model.module)), .product(name: \"Code2CAD\", package: \(literal(code2cad.lastPathComponent)))], path: \(literal("Sources/" + model.runnerName))),")
+        links.append((model.module, model.sources))
+    }
+    let package = """
+    // swift-tools-version: 6.1
+    // generated by code2CAD, changes are overwritten
+    import PackageDescription
+
+    let package = Package(
+        name: "code2cad-harness",
+        platforms: [.macOS(.v13)],
+        dependencies: [
+            .package(path: \(literal(code2cad.path))),
+            .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", exact: "4.0.2"),
+        ],
+        targets: [
+    \(targets.joined(separator: "\n"))
+        ]
+    )
+
+    """
+    let files = FileManager.default
+    let harness = project.harness
+    for (name, folder) in links {
+        let link = harness.appendingPathComponent("Sources/\(name)")
+        if (try? files.destinationOfSymbolicLink(atPath: link.path)) != folder.path {
+            try? files.removeItem(at: link)
+            try files.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try files.createSymbolicLink(atPath: link.path, withDestinationPath: folder.path)
+        }
+    }
+    for model in models {
+        let folder = harness.appendingPathComponent("Sources/\(model.runnerName)")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        // another model's runner is only compiled by its own viewer, which writes it again first
+        let text = model.module == project.module ? main : (try? runnerMain(model, code2cad: code2cad).0) ?? ""
+        try update(folder.appendingPathComponent("main.swift"), text)
+    }
+    try update(harness.appendingPathComponent("Package.swift"), package)
+    return problemsFound
+}
+
+private let occt = ".product(name: \"OCCTSwift\", package: \"OCCTSwift\")"
+
+// what in a target's folder isn't Swift: notes, config, reference files, output
+private func excluded(_ folder: URL, also: [String] = []) -> String {
+    let files = FileManager.default
+    let entries = ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { entry in
+        var isFolder: ObjCBool = false
+        files.fileExists(atPath: entry.path, isDirectory: &isFolder)
+        if !isFolder.boolValue { return entry.pathExtension != "swift" }
+        let inside = files.enumerator(at: entry, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+        return !inside.contains { $0.pathExtension == "swift" }
+    }
+    let names = Set(entries.map(\.lastPathComponent) + also.filter { files.fileExists(atPath: folder.appendingPathComponent($0).path) })
+    return "[" + names.sorted().map(literal).joined(separator: ", ") + "]"
+}
+
+// the runner's main.swift for one model, and what is wrong with its marks
+private func runnerMain(_ project: Project, code2cad: URL) throws -> (String, [String]) {
+    let config = try Config.load(project.folder)
     let model = config.modelName
     let scan = scanSizes(project.texts())
     var problems = scan.problems
@@ -53,7 +164,7 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
         }
         let keyPath = "\\.\((path + [mark.field]).joined(separator: "."))"
         let kind = mark.toggle ? "toggle(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), \(keyPath))"
-            : "size(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), \(mark.min)...\(mark.max), \(keyPath))"
+            : "size(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), (\(mark.min))...(\(mark.max)), \(keyPath))"
         sizes.append("            .\(kind),")
     }
     let axes = (config.anchors ?? [:]).sorted { $0.key < $1.key }
@@ -79,39 +190,10 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
         }
     }
 
-    Code2CAD.run(\(model).self, project: \(literal(project.root.path)), sources: \(literal(project.sources.path)), code2cad: \(literal(code2cad.path)))
+    Code2CAD.run(\(model).self, project: \(literal(project.root.path)), folder: \(literal(project.folder.path)), sources: \(literal(project.sources.path)), module: \(literal(project.module)), code2cad: \(literal(code2cad.path)))
 
     """
-    let package = """
-    // swift-tools-version: 6.1
-    // generated by code2CAD, changes are overwritten
-    import PackageDescription
-
-    let package = Package(
-        name: "code2cad-harness",
-        platforms: [.macOS(.v13)],
-        dependencies: [
-            .package(path: \(literal(code2cad.path))),
-            .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", exact: "4.0.2"),
-        ],
-        targets: [
-            .target(name: \(literal(project.module)), dependencies: [.product(name: "OCCTSwift", package: "OCCTSwift")], exclude: ["main.swift"]),
-            .executableTarget(name: "code2cad-runner", dependencies: [\(literal(project.module)), .product(name: "Code2CAD", package: \(literal(code2cad.lastPathComponent)))]),
-        ]
-    )
-
-    """
-    let files = FileManager.default
-    let harness = project.harness
-    try files.createDirectory(at: harness.appendingPathComponent("Sources/code2cad-runner"), withIntermediateDirectories: true)
-    let link = harness.appendingPathComponent("Sources/\(project.module)")
-    if (try? files.destinationOfSymbolicLink(atPath: link.path)) != project.sources.path {
-        try? files.removeItem(at: link)
-        try files.createSymbolicLink(atPath: link.path, withDestinationPath: project.sources.path)
-    }
-    try update(harness.appendingPathComponent("Package.swift"), package)
-    try update(harness.appendingPathComponent("Sources/code2cad-runner/main.swift"), main)
-    return problems
+    return (main, problems)
 }
 
 // an unchanged file keeps its date, so nothing recompiles
