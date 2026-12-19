@@ -42,7 +42,7 @@ opens your browser at http://localhost:8787. Inside a project it shows the proje
 - `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
 - `c2c build [project] [folder] [--params file] [--draft]`: writes the STL and STEP files to `project/out` and runs the checks, without the viewer
 
-Try it on the example: `c2c Examples/box`. Without installing, run `swift run c2c Examples/box` in this folder.
+Try it on the examples: `c2c Examples/box`, or `c2c Examples/lsh20` for one written with Shapes. Without installing, run `swift run c2c Examples/box` in this folder.
 
 ## What your project needs
 
@@ -131,6 +131,53 @@ targets: [
 `c2c` in `lid/` opens the lid, `c2c base` from the package opens the base. `c2c` in the package, or in any folder above it, opens the model used last there. The viewer's sidebar starts with a file tree of the package: a model's own file opens in the code pane, any other code file (a shared library, `Package.swift`) opens read-only, and a file or folder of another model switches to that model in the same tab. The folder with the `code2cad.json` is the model's: its `out/` and the paths its code reads are there. All the models compile in one generated package, so OpenCascade compiles once, and two can be open at once on different ports. What the library exports must be `public`. The viewer only watches the model's own folder, so after changing a library, save one of the model's files to recompile.
 
 `Examples/box/Sources/box/Geometry.swift` has helpers worth copying. OpenCascade can report success after a cut or join that did nothing, so its `cut` and `join` check the volume, `round` and `fillet` fall back to smaller radii, and `tube` sweeps a round wire along points.
+
+## Shapes: the model written like SwiftUI
+
+The package also has `Shapes`, a small declarative layer over OCCTSwift, in its own library so it can move to its own repository later. It uses OCCTSwift only, never code2CAD. Solids are structs with a `body`, and they stack the way views do:
+
+```swift
+import Shapes
+
+struct Battery: Solid {
+    var body: some Solid {
+        Stack(.up) {
+            Cylinder(⌀33.3, h: 59.4)
+            Cylinder(⌀8, h: 2.1)  // starts where the first one ends
+        }
+    }
+}
+
+Box(60, 40, 25)
+    .rounded(3, edges: .vertical)
+    .hollow(wall: 2, open: .top)
+    .cut(on: .front, from: .bottom) {
+        Slot(9, 3.5).at(y: 6)  // a USB-C port, through the front wall only
+    }
+```
+
+- **Building blocks** `Box`, `Cylinder`, `Cone` and `Sphere` are centred on the Z axis and stand on z = 0 (the sphere is centred on the origin). `⌀33.3` is a diameter, `d:` and `r:` work too.
+- **`Stack(.up)`**, `.down`, `.left`, `.right`, `.front`, `.back`, with `spacing:`, places each solid against the one before, so positions follow the sizes. `Group` joins solids where they are. `if` and `for` work inside both.
+- **Modifiers** `.offset(x:y:z:)`, `.rotated(_:around:)`, `.mirrored(_:)`, `.adding { }`, `.subtracting { }`, `.intersecting { }`.
+- **Edges by rule**: `.rounded(2)`, `.rounded(2, edges: .vertical)`, `.top`, `.front` (edges in that side of the bounding box), `.horizontal`, `.parallel(to: .x)`, `[.top, .bottom]` for either, `.top.excluding(.front)`, `.vertical.and(.front)`, or your own test.
+- **Sides**: `.hollow(wall:open:)` is OpenCascade's shelling. `.cut(on:from:depth:)` cuts `Rectangle`, `Circle` and `Slot` profiles through one side, drawn as you look at it, through the hollow's wall by default.
+- **Roles**: `.part("cup")` names a part that is made, `.ghost("battery")` one that is only shown.
+- **Geometry doesn't throw.** A step OpenCascade refuses is left out and reported in `issues`; a rounding that is too big is tried smaller first. Pass them to `notes` and the viewer shows them.
+- **Both ways to OCCTSwift**: a raw `Shape` goes anywhere a solid does, `.applying { $0.something() }` runs any OCCTSwift operation, and `solid.shape` or `solid.build()` gives plain `Shape`s back.
+
+`build()` gives the parts by name, ready for the `Assembly`:
+
+```swift
+let built = Group {
+    cup.body(enclosure).part("cup")
+    enclosure.battery.ghost("battery")
+}.build()
+a.parts = built.printed
+a.references = built.ghosts
+a.notes += built.issues
+```
+
+`Examples/lsh20` is a round case for a D cell written this way: `c2c Examples/lsh20`. A project of your own depends on this repository for it, `.package(url: "https://github.com/s4cha/code2CAD.git", branch: "main")` and `.product(name: "Shapes", package: "code2CAD")`, and c2c compiles it with the model.
 
 ## How it works
 
