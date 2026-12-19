@@ -53,6 +53,102 @@ function look(direction) {
   redraw();
 }
 
+// turn the camera round the model to look from a direction, keeping the zoom
+let turning;
+function turnTo(direction) {
+  const to = direction.clone().normalize();
+  if (Math.abs(to.z) > 0.999) to.set(0, -0.001 * Math.sign(to.z || 1), to.z).normalize();  // straight up or down has no "up"
+  const center = bounds.getCenter(new THREE.Vector3());
+  const from = camera.position.clone().sub(controls.target);
+  const distance = from.length(), start = performance.now();
+  const spin = new THREE.Quaternion().setFromUnitVectors(from.clone().normalize(), to);
+  const target0 = controls.target.clone();
+  cancelAnimationFrame(turning);
+  const step = now => {
+    const t = Math.min((now - start) / 350, 1), ease = 1 - (1 - t) ** 3;
+    controls.target.lerpVectors(target0, center, ease);
+    const d = from.clone().normalize().applyQuaternion(new THREE.Quaternion().slerp(spin, ease));
+    camera.position.copy(controls.target).addScaledVector(d, distance);
+    controls.update();
+    redraw();
+    if (t < 1) turning = requestAnimationFrame(step);
+  };
+  turning = requestAnimationFrame(step);
+}
+
+// ---- view cube: a small cube that turns with the camera, click a face, edge or corner to look from there
+
+const cubeCanvas = document.querySelector('#cube canvas');
+const cubeRenderer = new THREE.WebGLRenderer({ canvas: cubeCanvas, antialias: true, alpha: true });
+cubeRenderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+cubeRenderer.setSize(116, 116, false);
+const cubeScene = new THREE.Scene();
+const cubeCamera = new THREE.OrthographicCamera(-1.45, 1.45, 1.45, -1.45, 0.1, 10);
+const cubeGeometry = new THREE.BoxGeometry(1.6, 1.6, 1.6).rotateX(Math.PI / 2);  // keeps side labels upright with z up
+const cubeFaces = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0], [0, 1, 0]].map(v => new THREE.Vector3(...v));
+let cubeLabels = ['Right', 'Left', 'Top', 'Bottom', 'Front', 'Back'];
+const cubeMaterials = cubeFaces.map(() => new THREE.MeshBasicMaterial({ transparent: true }));
+const cube = new THREE.Mesh(cubeGeometry, cubeMaterials);
+const cubeEdges = new THREE.LineSegments(new THREE.EdgesGeometry(cubeGeometry), new THREE.LineBasicMaterial({ transparent: true }));
+cubeScene.add(cube, cubeEdges);
+let cubeHover = -1;
+
+function paintCube() {
+  const style = getComputedStyle(document.body);
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  cubeMaterials.forEach((material, i) => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 128, height: 128 });
+    const g = canvas.getContext('2d');
+    g.fillStyle = i === cubeHover ? (dark ? '#4a4020' : '#fef3c7') : (dark ? 'rgba(39,39,42,.92)' : 'rgba(255,255,255,.92)');
+    g.fillRect(0, 0, 128, 128);
+    g.fillStyle = i === cubeHover ? style.getPropertyValue('--accent') : (dark ? '#e4e4e7' : '#3f3f46');
+    const words = cubeLabels[i].split(' ');
+    const size = Math.min(26, 230 / Math.max(...words.map(w => w.length)));
+    g.font = `600 ${size}px Inter, ui-sans-serif, system-ui, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    words.forEach((w, n) => g.fillText(w, 64, 64 + (n - (words.length - 1) / 2) * size * 1.1));
+    material.map?.dispose();
+    material.map = new THREE.CanvasTexture(canvas);
+    material.map.colorSpace = THREE.SRGBColorSpace;
+    material.map.anisotropy = 4;
+    material.needsUpdate = true;
+  });
+  cubeEdges.material.color.set(dark ? '#71717a' : '#a1a1aa');
+  drawCube();
+}
+
+function drawCube() {
+  const d = camera.position.clone().sub(controls.target).normalize();
+  cubeCamera.position.copy(d).multiplyScalar(4);
+  cubeCamera.up.copy(camera.up);
+  cubeCamera.lookAt(0, 0, 0);
+  cubeRenderer.render(cubeScene, cubeCamera);
+}
+
+// which face, and the direction to look from: near an edge or corner it takes in the neighbouring faces too
+function cubeHit(e) {
+  const r = cubeCanvas.getBoundingClientRect();
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), cubeCamera);
+  const hit = ray.intersectObject(cube)[0];
+  if (!hit) return;
+  const p = hit.point, direction = new THREE.Vector3();
+  for (const axis of ['x', 'y', 'z']) if (Math.abs(p[axis]) > 0.5) direction[axis] = Math.sign(p[axis]);
+  return { face: hit.face.materialIndex, direction };
+}
+cubeCanvas.onpointermove = e => {
+  const face = cubeHit(e)?.face ?? -1;
+  if (face !== cubeHover) { cubeHover = face; paintCube(); }
+};
+cubeCanvas.onpointerleave = () => { cubeHover = -1; paintCube(); };
+cubeCanvas.onclick = e => { const hit = cubeHit(e); if (hit) turnTo(hit.direction); };
+$('home').onclick = () => turnTo(homeView.clone());
+let homeView = new THREE.Vector3(1, -1.3, 0.8);
+controls.addEventListener('change', drawCube);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintCube);
+paintCube();
+
 // the stencil counts walls in front of the cut, so solid plastic gets a flat face there
 function stencil(geometry, side, op) {
   const material = new THREE.MeshBasicMaterial({
@@ -97,7 +193,13 @@ let isolated; // { layer } or { part }, by name so it survives a rebuild
 const seen = p => isolated ? (isolated.part ? p.name === isolated.part : p.group.label === isolated.layer) : p.group.on;
 function isolate(next) {
   isolated = next && JSON.stringify(next) !== JSON.stringify(isolated) ? next : undefined;
+  // focus: while isolated, changes build only what is shown; the server builds the rest again if a change replaced it
+  post('/focus', { parts: isolated ? pieces.filter(seen).map(p => p.name) : null });
+  allSizes = false;
   drawIsolation();
+  filterSizes();
+  const layer = isolated && (groups.find(g => g.label === isolated.layer) ?? pieces.find(p => p.name === isolated.part)?.group);
+  if (layer?.file) showCode(layer.file, layer.find);  // its code, at its function
   arrange();
   look(camera.position.clone().sub(controls.target));
 }
@@ -112,9 +214,10 @@ function drawIsolation() {
 }
 $('isolated').lastChild.onclick = () => isolate();
 
+
 let flipped = false;
 function arrange() {
-  if (isolated && pieces.length && !pieces.some(seen)) { isolated = undefined; drawIsolation(); }
+  if (isolated && pieces.length && !pieces.some(seen)) { isolated = undefined; drawIsolation(); post('/focus', { parts: null }); }
   const axis = $('axis').value;
   const spread = Number($('explode').value);
   const all = new THREE.Box3();
@@ -123,7 +226,7 @@ function arrange() {
     if (seen(p)) all.union(p.box.clone().translate(p.root.position));
   }
   if (!all.isEmpty()) bounds = all;
-  $('cut').disabled = $('flip').disabled = !axis;
+  $('cut').disabled = !axis;
   if (axis) {
     const at = THREE.MathUtils.lerp(bounds.min[axis], bounds.max[axis], Number($('cut').value));
     const sign = flipped ? 1 : -1;
@@ -321,11 +424,39 @@ function download(kind) {
 $('isolate').onclick = () => { $('menu').hidden = true; isolate({ part: exportName }); };
 $('export-stl').onclick = () => download('stl');
 $('export-step').onclick = () => download('step');
-addEventListener('pointerdown', e => { if (!$('menu').contains(e.target)) $('menu').hidden = true; }, true);
+addEventListener('pointerdown', e => {
+  for (const id of ['menu', 'file-menu']) if (!$(id).contains(e.target)) $(id).hidden = true;
+}, true);
+
+// right-click a file or folder in the tree
+let menuPath;
+$('folders').addEventListener('contextmenu', e => {
+  const item = e.target.closest('[data-path]');
+  if (!item) return;
+  e.preventDefault();
+  menuPath = item.dataset.path;
+  const menu = $('file-menu');
+  menu.firstChild.textContent = menuPath.split('/').pop();
+  menu.hidden = false;
+  menu.style.left = `${Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)}px`;
+  $('reveal').focus();
+});
+$('reveal').onclick = () => { $('file-menu').hidden = true; post('/reveal', { path: menuPath }); };
+$('copy-path').onclick = () => {
+  $('file-menu').hidden = true;
+  navigator.clipboard.writeText(menuPath).catch(() => {  // some browsers refuse the clipboard API, the old copy still works
+    const text = Object.assign(document.createElement('textarea'), { value: menuPath });
+    document.body.append(text);
+    text.select();
+    document.execCommand('copy');
+    text.remove();
+  });
+};
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (!$('menu').hidden) $('menu').hidden = true;
-  else if (e.target.matches('#source input')) return;
+  if (!$('menu').hidden || !$('file-menu').hidden) $('menu').hidden = $('file-menu').hidden = true;
+  else if (e.target.matches('#source input, #code-slider input')) return;
   else if (selected) select();
   else if (isolated) isolate();
 });
@@ -336,9 +467,12 @@ async function show(state) {
   const { base, report } = state;
   shownId = report.id;
   const files = [...report.parts, ...report.references];
-  let loaded;
+  let loaded, count = 0;
+  const loadStep = () => drawSteps(buildSteps.length && document.querySelector('main').classList.contains('loading')
+    ? [...buildSteps.map(s => ({ ...s, state: 'done' })), { key: 'load', label: 'Loading into the viewer', state: 'active', done: count, total: files.length }] : null);
+  loadStep();
   try {
-    loaded = await Promise.all(files.map(f => loader.loadAsync(base + f.file)));
+    loaded = await Promise.all(files.map(f => loader.loadAsync(base + f.file).then(g => { count++; loadStep(); return g; })));
   } catch {
     shownId = undefined; // replaced while loading, the next poll retries
     return;
@@ -413,7 +547,29 @@ function makeSizes(values) {
     inputs.set(v.key, { row, number, slider, box, standard: v.standard });
   }
   mark();
+  filterSizes();
 }
+
+// while a layer or part is isolated, only the sizes its code reads (its function and those it calls) are listed
+let allSizes = false;
+function filterSizes() {
+  const layer = isolated && (groups.find(g => g.label === isolated.layer) ?? pieces.find(p => p.name === isolated.part)?.group);
+  const reads = layer?.file && !allSizes ? relatedSizes(code, layer.file, layer.find, 1) : null;
+  let count = 0;
+  for (const [key, i] of inputs) {
+    const place = places.get(key);
+    const hide = !!reads && !reads(place.owner, place.field);
+    i.row.classList.toggle('unrelated', hide);
+    if (!hide) count++;
+  }
+  for (const section of $('sizes').children) section.classList.toggle('unrelated', !section.querySelector('.size:not(.unrelated)'));
+  const filtering = !!(layer?.file && relatedSizes(code, layer.file, layer.find, 1));
+  $('size-filter').hidden = !filtering;
+  if (!filtering) return;
+  $('size-filter').firstChild.textContent = allSizes ? `All sizes, ${layer.label} isolated` : `Sizes ${layer.label} uses: ${count} of ${inputs.size}`;
+  $('size-filter').lastChild.textContent = allSizes ? `Only ${layer.label}'s` : 'Show all sizes';
+}
+$('size-filter').lastChild.onclick = () => { allSizes = !allSizes; filterSizes(); };
 
 // only the sizes that differ from the Swift defaults
 function current() {
@@ -439,8 +595,111 @@ function setSizes(values) {
 
 const post = (path, values) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(values) });
 
+// ---- build timing, for debugging: from a change until the draft, then the exact model, is on screen
+
+let cycle;  // the build under way or the last one; times are ms since 1970, the builder's own where it gave them
+const timingColors = { compile: '#8b5cf6', shapes: '#3b82f6', mesh: '#14b8a6', references: '#a8a29e', checks: '#f97316', other: '#71717a', load: '#22c55e', live: '#eab308' };
+function startCycle() {
+  cycle = { start: Date.now(), marks: {} };
+  $('timing').hidden = false;
+  drawTiming();
+}
+function timingState(building, error) {
+  if ((!cycle || cycle.marks.done) && (building === 'code' || building === 'draft')) startCycle();  // changed in an editor
+  if (!cycle || cycle.marks.done) return;
+  cycle.stage = building;
+  if (building === 'code') cycle.compiled = true;
+  if (!building && error) cycle.marks.done = Date.now(), cycle.failed = true;
+  drawTiming();
+}
+function timingReport(report, what) {
+  if (!cycle || cycle.marks.done || !report.started || report.started * 1000 < cycle.start - 1000) return;  // not from this change
+  const kind = report.draft ? 'draft' : 'exact';
+  if (what === 'report') cycle[kind] = report;
+  else if (cycle[kind]) {
+    cycle.marks[kind + 'Shown'] = Date.now();
+    if (kind === 'exact') cycle.marks.done = Date.now();
+  }
+  drawTiming();
+}
+
+function drawTiming() {
+  if (!cycle) return;
+  const m = cycle.marks, now = m.done ?? Date.now(), segments = [];
+  let at = cycle.start;
+  const add = (key, label, ms, phase) => { segments.push({ key, label, ms: Math.max(ms, 0), phase }); at += Math.max(ms, 0); };
+  // a build as its builder timed it: waiting for it (compiling first, maybe), its steps, then the rest (launch, saving)
+  const build = (phase, report) => {
+    if (!report) {
+      const label = cycle.stage === 'code' ? 'Compiling Swift…' : `${phase === 'draft' ? 'Draft' : 'Exact'} building…`;
+      return add(cycle.stage === 'code' ? 'compile' : 'live', label, now - at, phase), false;
+    }
+    const begin = report.started * 1000;
+    if (begin - at > 50) add(phase === 'draft' && cycle.compiled ? 'compile' : 'other', phase === 'draft' && cycle.compiled ? 'Compiling Swift' : 'waiting for the builder', begin - at, phase);
+    let sum = 0;
+    for (const [key, label] of [['shapes', 'shapes'], ['mesh', 'meshing'], ['references', 'bought parts'], ['checks', 'clash checks']]) {
+      const t = report.steps?.[key];
+      if (t == null || t < 0.005) continue;
+      segments.push({ key, label, ms: t * 1000, phase });
+      sum += t * 1000;
+    }
+    const rest = report.seconds * 1000 - sum;
+    if (rest >= 10) segments.push({ key: 'other', label: 'launch, saving', ms: rest, phase });
+    at = begin + report.seconds * 1000;
+    return true;
+  };
+  let going = cycle.draft || !cycle.exact ? build('draft', cycle.draft) : true;  // a quick draft can finish between two polls, unseen
+  if (going && !cycle.failed) going = build('exact', cycle.exact);
+  if (going && !cycle.failed) add(m.exactShown ? 'load' : 'live', m.exactShown ? 'loading into the viewer' : 'Loading…', (m.exactShown ?? now) - at, 'exact');
+
+  const total = segments.reduce((s, x) => s + x.ms, 0) || 1, seconds = ms => `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)} s`;
+  $('timing').querySelector('header span').textContent = cycle.failed ? 'failed' : m.done ? seconds(now - cycle.start) : `${seconds(now - cycle.start)}…`;
+  $('timing').querySelector('.bar').replaceChildren(...segments.map(s => {
+    const i = document.createElement('i');
+    i.className = `${s.phase} ${s.key}`;
+    i.style.flexGrow = s.ms;
+    i.style.background = timingColors[s.key];
+    i.title = `${s.label}: ${seconds(s.ms)}`;
+    return i;
+  }));
+  const track = $('timing').querySelector('.track');
+  track.querySelector('.mark')?.remove();
+  if (m.draftShown) {
+    const x = (m.draftShown - cycle.start) / Math.max(now - cycle.start, 1);
+    const mark = Object.assign(document.createElement('div'), { className: `mark${x > .75 ? ' right' : x < .25 ? ' left' : ''}` });
+    mark.style.left = `${Math.min(x, 1) * 100}%`;
+    mark.append(Object.assign(document.createElement('small'), { textContent: `draft on screen ${seconds(m.draftShown - cycle.start)}` }));
+    track.append(mark);
+  }
+  const rows = [];
+  for (const phase of ['draft', 'exact']) {
+    const mine = segments.filter(s => s.phase === phase);
+    if (!mine.length) continue;
+    const head = Object.assign(document.createElement('li'), { className: 'phase' });
+    head.append(Object.assign(document.createElement('span'), { textContent: phase === 'draft' ? 'Draft' : 'Exact' }),
+      Object.assign(document.createElement('small'), { textContent: seconds(mine.reduce((s, x) => s + x.ms, 0)) }));
+    rows.push(head);
+    for (const s of mine) {
+      const row = document.createElement('li');
+      const dot = Object.assign(document.createElement('i'), { className: phase });
+      dot.style.background = timingColors[s.key];
+      row.append(dot, Object.assign(document.createElement('span'), { textContent: s.label }),
+        Object.assign(document.createElement('b'), { textContent: seconds(s.ms) }),
+        Object.assign(document.createElement('small'), { textContent: `${Math.round(s.ms / total * 100)}%` }));
+      rows.push(row);
+    }
+  }
+  $('timing').querySelector('ol').replaceChildren(...rows);
+  document.querySelector('main').style.setProperty('--timing-height', `${$('timing').offsetHeight + 14}px`);
+}
+$('timing').querySelector('header button').onclick = () => {
+  $('timing').hidden = true;
+  document.querySelector('main').style.removeProperty('--timing-height');
+};
+
 let waiting = false; // a rebuild that could not reach the builder
 async function rebuild() {
+  startCycle();
   loading('Building draft…');
   try {
     waiting = !(await post('/build', current())).ok;
@@ -454,7 +713,35 @@ async function rebuild() {
 // text over the model until the new draft is on screen, or nothing to hide it
 function loading(text) {
   document.querySelector('main').classList.toggle('loading', !!text);
-  if (text) $('loader').lastChild.textContent = text;
+  if (text) $('loader').querySelector('b').textContent = text;
+}
+
+// the loader's steps and a bar for all of them, timed by how long each took last time
+const stepWeight = { compile: 30, shapes: 10, mesh: 3, references: 1, checks: 5, load: 1 };  // seconds, before a build has been timed
+let buildSteps = [];
+function stepDone(s) {
+  if (s.total > 1) return s.done / s.total;
+  if (s.elapsed == null) return 0;
+  return s.expected ? Math.min(s.elapsed / s.expected, 0.95) : 1 - Math.exp(-s.elapsed / (stepWeight[s.key] ?? 5));  // untimed creeps on
+}
+function drawSteps(steps) {
+  $('loader').classList.toggle('steps', !!steps?.length);
+  if (!steps?.length) return $('loader').querySelector('ol').replaceChildren();
+  let all = 0, done = 0;
+  for (const s of steps) {
+    const weight = s.expected || stepWeight[s.key] || 1;
+    all += weight;
+    done += s.state === 'done' ? weight : s.state === 'active' ? weight * stepDone(s) : 0;
+  }
+  $('loader').querySelector('.bar i').style.width = `${(done / all * 100).toFixed(1)}%`;
+  const seconds = t => t < 60 ? `${Math.round(t)} s` : `${Math.floor(t / 60)} min ${Math.round(t % 60)} s`;
+  $('loader').querySelector('ol').replaceChildren(...steps.map(s => {
+    const item = Object.assign(document.createElement('li'), { className: s.state });
+    const note = s.state === 'active' ? (s.total > 1 ? `${Math.min(s.done + 1, s.total)} of ${s.total}` : s.elapsed != null ? seconds(s.elapsed) + (s.expected ? ` of ~${seconds(s.expected)}` : '') : '')
+      : s.state === 'pending' && s.expected >= 1 ? `~${seconds(s.expected)}` : '';
+    item.append(document.createElement('i'), Object.assign(document.createElement('span'), { textContent: s.label }), Object.assign(document.createElement('small'), { textContent: note }));
+    return item;
+  }));
 }
 
 function offline(on) {
@@ -498,6 +785,8 @@ async function poll() {
   try {
     const state = await (await fetch('/state')).json();
     const { report, building, error } = state;
+    timingState(building, error);
+    if (state.focus && !isolated && !building) post('/focus', { parts: null });  // a reload loses the isolation
     offline(false);
     if (waiting) {
       waiting = false;
@@ -517,10 +806,17 @@ async function poll() {
       // built from another window, or by `make build`
       else if (!edited && report.id !== lastSeen) setSizes(Object.fromEntries(report.values.map(v => [v.key, v.value])));
       lastSeen = report.id;
-      if (report.id !== shownId) await show(state);
+      if (report.id !== shownId) {
+        timingReport(report, 'report');
+        await show(state);
+        timingReport(report, 'shown');
+      }
     }
     mark();
     loading(building === 'code' ? 'Compiling your code…' : building === 'draft' ? 'Building draft…' : !report && building ? 'Loading model…' : '');
+    if (state.steps) buildSteps = state.steps;
+    drawSteps(building && (building !== 'exact' || !report) ? state.steps : null);
+    const step = state.steps?.find(s => s.state === 'active');
     shown = state;
     drawMenu();
     findChanges();
@@ -529,10 +825,11 @@ async function poll() {
     status.className = building ? 'busy' : error ? 'bad' : '';
     status.textContent = building === 'code' ? 'Compiling your code…'
       : building === 'draft' ? 'Building draft…'
-      : building ? 'Draft shown, building exact model…'
+      : building ? `Draft shown, exact model: ${step ? step.label.replace(/^./, c => c.toLowerCase()) + (step.total > 1 ? ` ${Math.min(step.done + 1, step.total)}/${step.total}` : '') : 'building'}…`
       : error ? 'Build failed, showing the last good model'
       : !report ? 'No model yet'
       : stale ? 'These sizes are not built yet, press Rebuild'
+      : report.focus ? `Built only ${report.focus.length === 1 ? report.focus[0].replaceAll('_', ' ') : `${report.focus.length} parts`}, no checks (${report.seconds.toFixed(1)} s)`
       : report.draft ? 'Draft, not checked'
       : report.problems.length ? 'Built, but checks failed' : `All checks passed (${report.seconds.toFixed(0)} s)`;
     message([...(notice ? [['bad', notice]] : []), ...(error ? [['bad', error]] : []), ...(report?.problems ?? []).map(p => ['bad', p]), ...(report?.notes ?? []).map(n => ['note', n])]);
@@ -545,15 +842,22 @@ async function poll() {
 // ---- code
 
 let codeVersion;
+let gitLines = new Map(); // file name: lines added, changed and deleted since the last commit
 let code = new Map();
 let shownFile;
 let shownLine; // text to look for, so it survives edits above it
 let wrong; // [file, line number] of a compile error
 
+// a commit doesn't change the files, so look again when coming back to the page
+addEventListener('focus', () => { if (codeVersion !== undefined) loadCode(codeVersion); });  // loadCode also marks the tree
+
 async function loadCode(version) {
   const files = await (await fetch('/code')).json();
   codeVersion = version;
   code = new Map(files.filter(f => f.name !== 'main.swift').map(f => [f.name, f.text]));
+  gitLines = new Map(files.map(f => [f.name, f.git]));
+  refreshGit();
+  filterSizes();
   drawCode();
 }
 
@@ -581,17 +885,39 @@ function drawCode(scroll) {
   $('files').replaceChildren(...tabs.map(([name, label]) => {
     const button = Object.assign(document.createElement('button'), { textContent: label, onclick: () => showCode(name) });
     button.setAttribute('aria-pressed', name === shownFile);
+    const git = gitLines.get(name);
+    if (git && (git.added.length || git.changed.length || git.deleted.length)) {
+      button.classList.add('uncommitted');
+      button.title = `${label}, changed since the last commit`;
+      button.setAttribute('aria-label', button.title);
+    }
     return button;
   }));
   markTreeFile();
   const lines = (code.get(shownFile) ?? others.get(shownFile)?.text ?? '').trimEnd().split('\n');
   const on = shownLine ? lines.findIndex(l => l.includes(shownLine)) : -1;
+  const git = gitLines.get(shownFile);
   $('source').replaceChildren(...lines.map((text, i) => {
     const row = document.createElement('div');
     row.innerHTML = paint(text);
     row.classList.toggle('on', i === on);
     if (i === on) row.querySelectorAll('var').forEach(v => { v.tabIndex = 0; });
     row.classList.toggle('wrong', wrong?.[0] === shownFile && wrong[1] === i + 1);
+    const hunk = git?.hunks?.find(h => h.count ? i >= h.at && i < h.at + h.count : i === Math.max(h.at - 1, 0));
+    if (hunk && code.has(shownFile)) {
+      const lost = hunk.old.length, now = hunk.count;
+      const undo = Object.assign(document.createElement('button'), { className: 'revert', onclick: () => revert(shownFile, hunk) });
+      undo.title = undo.ariaLabel = !lost ? `Remove ${now === 1 ? 'this added line' : `these ${now} added lines`} (⌘Z brings ${now === 1 ? 'it' : 'them'} back)`
+        : !now ? `Bring back ${lost === 1 ? 'the deleted line' : `${lost} deleted lines`}`
+        : `Revert ${now === 1 ? 'this line' : `these ${now} lines`} to the last commit (⌘Z undoes)`;
+      row.prepend(undo);
+    }
+    if (git) {
+      const n = i + 1;
+      row.classList.toggle('git-added', git.added.includes(n));
+      row.classList.toggle('git-changed', git.changed.includes(n));
+      row.classList.toggle('git-deleted', git.deleted.includes(n) || (n === 1 && git.deleted.includes(0)));
+    }
     return row;
   }));
   showTrials();
@@ -685,14 +1011,29 @@ async function stepHistory(back) {
   const edits = (back ? undo : redo).at(-1); // what was saved in one go
   if (!edits) return;
   notice = '';
-  const saved = await saveNumbers(back ? edits.map(e => ({ ...e, old: e.new, new: e.old })) : edits);
+  const saved = edits.lines
+    ? await saveLines(back ? { ...edits, remove: edits.insert, insert: edits.remove } : edits)
+    : await saveNumbers(back ? edits.map(e => ({ ...e, old: e.new, new: e.old })) : edits);
   if (!saved && !notice.includes('changed')) return; // can be tried again
   if (!saved) return back ? keepHistory(undo.slice(0, -1), redo) : keepHistory(undo, redo.slice(0, -1));
   if (back) keepHistory(undo.slice(0, -1), [...redo, edits]);
   else keepHistory([...undo, edits], redo.slice(0, -1));
+  if (edits.lines) { [shownFile, shownLine] = [edits.file, undefined]; return; }  // the code comes back changed
   const at = edits.find(e => e.file === shownFile) ?? edits[0];
   [shownFile, shownLine] = [at.file, code.get(at.file).split('\n')[at.line]];
   drawCode('.on');
+}
+
+// lines put back as the last commit had them; one step of the history, like a saved number
+async function saveLines(edit) {
+  const reply = await post('/lines', edit).catch(() => undefined);
+  if (!reply?.ok) notice = !reply ? "Not reverted, the builder isn't running" : reply.status === 409 ? 'Not reverted, the code changed in the meantime' : 'Not reverted, restart the viewer first';
+  return !!reply?.ok;
+}
+async function revert(file, hunk) {
+  notice = '';
+  const edit = { lines: true, file, at: hunk.at, remove: code.get(file).split('\n').slice(hunk.at, hunk.at + hunk.count), insert: hunk.old };
+  if (await saveLines(edit)) keepHistory([...history.undo, edit], []);
 }
 
 let steps = Promise.resolve(); // one at a time, even when the keys are pressed quickly
@@ -712,12 +1053,15 @@ function editNumber(number) {
   const fit = () => { input.style.width = `${input.value.length + 2}ch`; };
   const key = [...inputs.keys()].find(k => { const p = placeOf(k); return p?.file === place.file && p.line === place.line; });
   if (key) pointAt(key);
+  const pop = key && !inputs.get(key).box ? codeSlider(inputs.get(key), input, () => fit()) : null;
   let open = true;
   editing = true;
   notice = '';
   const close = async keep => {
     if (!open) return;
     open = false;
+    pop?.close(keep);
+    if (pop) removeEventListener('pointerdown', outside, true);
     let text = input.value.trim().replace(',', '.');
     if (old.includes('.') && /^\d+$/.test(text) && !typed) text += '.0'; // else Swift may divide whole numbers
     const change = keep && text !== old;
@@ -734,8 +1078,13 @@ function editNumber(number) {
     }
     if (drawLater) { drawLater = false; drawCode(); }
   };
-  input.oninput = fit;
-  input.onblur = () => close(input.value !== shown); // Enter also saves an unchanged slider value
+  input.oninput = () => { fit(); pop?.follow(); };
+  const inside = e => pop && (pop.held || pop.contains(e.relatedTarget));  // Safari doesn't focus a slider that is pressed
+  input.onblur = e => { if (!inside(e)) close(input.value !== shown); }; // Enter also saves an unchanged slider value
+  const outside = e => { if (!pop.contains(e.target) && e.target !== input) close(input.value !== shown); };  // focus alone misses some clicks
+  if (pop) addEventListener('pointerdown', outside, true);
+  pop?.addEventListener('keydown', e => { if (e.key === 'Escape' || e.key === 'Enter') close(e.key === 'Enter'); });
+  pop?.addEventListener('focusout', e => { if (e.relatedTarget !== input && !inside(e)) close(input.value !== shown); });
   input.onkeydown = e => {
     if (e.key === 'Enter') close(true);
     if (e.key === 'Escape') close(false);
@@ -745,11 +1094,48 @@ function editNumber(number) {
     const next = Number(input.value.replace(',', '.')) + (e.key === 'ArrowUp' ? 1 : -1) * 10 ** -digits;
     if (next >= 0) input.value = next.toFixed(digits);
     fit();
+    pop?.follow();
   };
   number.replaceWith(input);
   fit();
   input.select();
 }
+// a size's slider under its number in the code: dragging tries the value like the panel's slider, closing saves it to the code
+function codeSlider(size, input, fit) {
+  const pop = Object.assign(document.createElement('div'), { id: 'code-slider' });
+  const range = size.slider.cloneNode();
+  range.value = size.slider.value;
+  const was = size.number.value;  // the slider rounds to its step, the number doesn't
+  const end = text => Object.assign(document.createElement('small'), { textContent: text });
+  pop.append(end(range.min), range, end(range.max));
+  const send = type => size.slider.dispatchEvent(new Event(type));
+  range.oninput = () => { input.value = size.slider.value = range.value; fit(); send('input'); };
+  range.onchange = () => send('change');
+  pop.addEventListener('pointerdown', () => { pop.held = true; }, true);
+  const release = () => { if (!pop.held) return; pop.held = false; input.focus(); };
+  addEventListener('pointerup', release, true);
+  addEventListener('pointercancel', release, true);
+  pop.follow = () => {
+    const n = Number(input.value.replace(',', '.'));
+    if (Number.isFinite(n)) range.value = n;
+  };
+  const place = () => {
+    const at = input.getBoundingClientRect();
+    Object.assign(pop.style, { left: `${Math.max(8, Math.min(at.left - 8, innerWidth - pop.offsetWidth - 8))}px`, top: `${at.bottom + 6}px` });
+  };
+  $('source').addEventListener('scroll', place);
+  pop.close = keep => {
+    pop.remove();
+    removeEventListener('pointerup', release, true);
+    removeEventListener('pointercancel', release, true);
+    $('source').removeEventListener('scroll', place);
+    if (!keep && size.number.value !== was) { size.number.value = size.slider.value = was; mark(); changed(); }  // Escape takes the try back
+  };
+  document.body.append(pop);
+  requestAnimationFrame(place);
+  return pop;
+}
+
 $('source').addEventListener('click', e => { if (e.target.tagName === 'VAR' && code.has(shownFile)) editNumber(e.target); });
 $('source').addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.target.tagName !== 'VAR') return;
@@ -842,8 +1228,19 @@ function makeLayers(report) {
   }
   $('layers').append(fadeRow);
   drawIsolation();
-  $('views').replaceChildren(...report.views.map(v => Object.assign(document.createElement('button'), {
-    textContent: v.label, onclick: () => look(new THREE.Vector3(...v.direction)),
+  // views along an axis name a cube face, the first is the home button, the rest stay buttons
+  cubeLabels = ['Right', 'Left', 'Top', 'Bottom', 'Front', 'Back'];
+  const loose = report.views.filter((v, n) => {
+    const d = new THREE.Vector3(...v.direction).normalize();
+    const face = cubeFaces.findIndex(f => f.dot(d) > 0.99);
+    if (face >= 0) cubeLabels[face] = v.label;
+    return face < 0 && n > 0;
+  });
+  if (report.views[0]) homeView = new THREE.Vector3(...report.views[0].direction);
+  $('home').title = `Back to ${report.views[0]?.label ?? 'the first view'}`;
+  paintCube();
+  $('views').replaceChildren(...loose.map(v => Object.assign(document.createElement('button'), {
+    textContent: v.label, onclick: () => turnTo(new THREE.Vector3(...v.direction)),
   })));
 }
 
@@ -852,26 +1249,53 @@ $('clear').oninput = () => {
   drawSelection();
 };
 $('explode').oninput = $('cut').oninput = $('axis').onchange = arrange;
-$('flip').onclick = () => { flipped = !flipped; arrange(); };
+
+// the cut's segmented control keeps a value like the select it replaces
+let cutAxis = '';
+Object.defineProperty($('axis'), 'value', { get: () => cutAxis });
+for (const button of $('axis').querySelectorAll('button')) button.onclick = () => {
+  if (cutAxis && cutAxis === button.dataset.axis) flipped = !flipped;  // the chosen cut again shows the other side
+  cutAxis = button.dataset.axis;
+  for (const b of $('axis').querySelectorAll('button')) b.setAttribute('aria-checked', b === button);
+  $('axis').dispatchEvent(new Event('change'));
+};
 
 // the folders of the package, to switch model: the start page takes the port and compiles the other one
 let switching = false;
 let modelFolder = '';
 const others = new Map(); // files outside the model, by path: read-only
 async function drawFolders() {
-  const { current, top } = await (await fetch('/folders')).json();
+  const { current, top, changes } = await (await fetch('/folders')).json();
   if (!top) return;
   modelFolder = current;
   const here = current === top.path ? [] : current.slice(top.path.length + 1).split('/');
   $('folders').querySelector('summary').textContent = [top.name, ...here].join(' / ');
   $('folders').querySelector('.tree')?.remove();
   $('folders').append(folderTree({ ...top, children: [top] , files: [] }, { current, folder: switchTo, file: openFile }));
+  markGit(changes);
   $('folders').hidden = false;
   $('folders').open = localStorage.getItem('code2cad.folders') !== 'closed';
   $('folders').ontoggle = () => localStorage.setItem('code2cad.folders', $('folders').open ? 'open' : 'closed');
   const wanted = decodeURIComponent(location.hash.slice(1));  // a file asked for before switching model
   if (wanted) { window.history.replaceState(null, '', location.pathname); openFile(wanted); }
 }
+// uncommitted files, and the folders they're in, marked in the tree
+const gitNames = { M: 'Changed', A: 'Added', U: 'Not in git yet', D: 'Deleted' };
+function markGit(changes) {
+  const paths = Object.keys(changes ?? {});
+  for (const node of $('folders').querySelectorAll('[data-path]')) {
+    const path = node.dataset.path;
+    const letter = changes?.[path] ?? (paths.some(p => p.startsWith(path + '/')) ? '•' : null);
+    if (letter) node.dataset.git = letter; else delete node.dataset.git;
+    if (node.classList.contains('file')) node.title = letter && letter !== '•' ? `${path}, ${gitNames[letter] ?? letter}` : path;
+  }
+}
+async function refreshGit() {
+  if ($('folders').hidden) return;
+  const reply = await fetch('/folders').catch(() => undefined);
+  if (reply?.ok) markGit((await reply.json()).changes);
+}
+
 // the model's own files in their tab, others read-only, another model's after switching to it
 async function openFile(path, folder) {
   toggleCode(true);

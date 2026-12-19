@@ -18,7 +18,9 @@ public struct Report: Codable {
     public let id: String
     public let draft: Bool
     public var title = ""
-    public var seconds = 0.0
+    public var seconds = 0.0  // from the builder's launch
+    public var started: Double? = nil  // when the builder was launched, seconds since 1970
+    public var focus: [String]? = nil  // the parts a focused build was asked for
     public var parts: [Part] = []
     public var references: [Part] = []
     public var info: [String] = []
@@ -26,6 +28,7 @@ public struct Report: Codable {
     public var problems: [String] = []
     public var values: [Value] = []
     public var layers: [Layer] = []
+    public var steps: [String: Double]? = nil  // seconds each step took, to time the next build's progress
     public var views: [View] = []
     public var anchors: [String: [Double]]?
 
@@ -34,8 +37,17 @@ public struct Report: Codable {
     }
 }
 
-public func build<D: Design>(_ model: D, standard: D = D(), config: Config, into out: URL, draft: Bool) throws -> Report {
-    let started = Date()
+// a line the server reads from the log while building: the step, how much of it is done, and of how much
+func progress(_ step: String, _ done: Int, _ total: Int, since: Date) {
+    print("PROGRESS\t\(step)\t\(done)\t\(total)\t\(since.timeIntervalSince1970)")
+    fflush(stdout)
+}
+
+public func build<D: Design>(_ model: D, standard: D = D(), config: Config, into out: URL, draft: Bool, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
+    let started = launched
+    var steps: [String: Double] = [:]
+    var stepStart = Date()
+    func finish(_ step: String) { steps[step] = Date().timeIntervalSince(stepStart); stepStart = Date() }
     var report = Report(id: UUID().uuidString, draft: draft)
     report.title = config.title ?? "code2CAD"
     report.views = config.views?.map { View(label: $0.label, direction: $0.from) }
@@ -47,7 +59,15 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, into
                      max: $0.range.upperBound, value: model[keyPath: $0.path], standard: standard[keyPath: $0.path], toggle: $0.toggle)
     }
 
-    let a = try model.assemble(draft: draft)
+    progress("shapes", 0, 1, since: stepStart)
+    var a = try model.assemble(draft: draft, only: only)
+    if let only {  // the rest isn't wanted, and isn't checked
+        a.parts = a.parts.filter { only.contains($0.0) }
+        a.references = a.references.filter { only.contains($0.0) }
+        a.clashes = []
+        report.focus = only.sorted()
+    }
+    finish("shapes")
     report.anchors = a.anchors
     var layers = (config.layers ?? []).map {
         Layer(label: $0.label, color: color($0.color) ?? 0x999999, printed: $0.printed ?? true, visible: $0.visible ?? true, file: $0.code?.first, find: $0.code?.dropFirst().first)
@@ -70,7 +90,8 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, into
         return .init(name: name, file: file, layer: layer(name, printed: printed), volume: volume ?? (shape.volume ?? 0) / 1000,
                      color: rules.first(where: { $0.color != nil })?.color.flatMap(color), explode: rules.first(where: { $0.explode != nil })?.explode ?? [0, 0, 0])
     }
-    for (name, shape) in a.parts {
+    for (n, (name, shape)) in a.parts.enumerated() {
+        progress("mesh", n, a.parts.count, since: stepStart)
         try Exporter.writeSTL(shape: shape, to: out.appendingPathComponent("\(name).stl"), deflection: draft ? 0.05 : 0.02)
         report.parts.append(entry(name, shape, "\(name).stl", printed: true))
         if !shape.isValid || shape.solidCount != 1 { report.problems.append("\(name) is not one valid solid") }
@@ -82,21 +103,29 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, into
             report.problems.append("\(name) could not be meshed")
         }
     }
-    for (name, shape) in a.references {
+    finish("mesh")
+    for (n, (name, shape)) in a.references.enumerated() {
+        progress("references", n, a.references.count, since: stepStart)
         let file = "reference/\(name).stl"
         let cache = ReferenceCache(name, shape)
         try cache.file("stl", into: out.appendingPathComponent(file)) { try Exporter.writeSTL(shape: shape, to: $0, deflection: 0.05) }
         report.references.append(entry(name, shape, file, printed: false, volume: try cache.volume { (shape.volume ?? 0) / 1000 }))
         if !draft { try cache.file("step", into: out.appendingPathComponent("reference/\(name).step")) { try Exporter.writeSTEP(shape: shape, to: $0, name: name) } }
     }
-    for (name, first, second) in a.clashes where !draft {
+    finish("references")
+    let clashes = draft ? [] : a.clashes
+    for (n, (name, first, second)) in clashes.enumerated() {
+        progress("checks", n, clashes.count, since: stepStart)
         guard let volume = overlap(first, second) else { report.problems.append("could not check \(name)"); continue }
         if volume > 0.01 { report.problems.append("overlap \(name): \(mm(volume)) mm3") }
     }
 
+    if !draft { finish("checks") }
+    report.steps = steps
     report.layers = layers
     report.notes = a.notes
     report.info = a.info
+    report.started = started.timeIntervalSince1970
     report.seconds = Date().timeIntervalSince(started)
     try report.write(to: out)
     return report

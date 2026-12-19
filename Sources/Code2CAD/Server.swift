@@ -10,6 +10,16 @@ final class Server<D: Design>: @unchecked Sendable {
         let base: String?
         let report: Report?
         let code: Double  // changes when a source file does
+        let steps: [Step]?
+        let focus: [String]?
+    }
+    // a step of the build under way, for the loader
+    private struct Step: Encodable {
+        let key, label: String
+        var state = "pending"  // done, active or pending
+        var done = 0, total = 0  // of the active step, when it has a count
+        var elapsed: Double?
+        var expected: Double?  // how long it took last time
     }
     private struct NumberEdit: Decodable {
         let file: String
@@ -25,8 +35,28 @@ final class Server<D: Design>: @unchecked Sendable {
         var process: Process?
         var ready = false
     }
+    private struct FocusRequest: Decodable {
+        let parts: [String]?
+    }
     private struct Source: Encodable {
         let name, text: String
+        var git: GitLines?
+    }
+    // lines that differ from the last commit, counted from 1; deleted: the line the removed ones were after, 0 for the top
+    private struct GitLines: Encodable {
+        var added: [Int] = [], changed: [Int] = [], deleted: [Int] = []
+        var hunks: [Hunk] = []
+    }
+    // one change: from line `at` (from 0), the file has `count` lines where the last commit had `old`
+    private struct Hunk: Encodable {
+        let at, count: Int
+        var old: [String] = []
+    }
+    // lines replaced in a file, only if they are still `remove`
+    private struct LinesEdit: Decodable {
+        let file: String
+        let at: Int
+        let remove, insert: [String]
     }
 
     private let root: URL
@@ -46,6 +76,11 @@ final class Server<D: Design>: @unchecked Sendable {
     private var shown: (base: String, folder: URL, date: Date)?
     private var child: Process?
     private var stage: String?
+    private var focus: Set<String>?  // build only these parts, while the page isolates them
+    private var builtFocus: Set<String>?  // the focus of the builds under way and shown, fixed when they start
+    private var buildLog: URL?  // the builder writes its steps here
+    private var compileLog: URL?, compileStarted = Date(), compileSeconds: Double?
+    private var timings: [Bool: [String: Double]] = [:]  // the last build's steps, by draft or not
     private var failure: String?
     private var generation = 0
     private var nudge: Nudge?
@@ -72,6 +107,82 @@ final class Server<D: Design>: @unchecked Sendable {
         self.port = port
         previews = root.appendingPathComponent(".build/preview-\(project.module)-\(port)")  // one per viewer, as several can be open
         sources = project.sources
+    }
+
+    // every uncommitted file under a folder, by full path, nil outside a git repository
+    private func gitStatus(_ folder: URL) -> [String: String]? {
+        func git(_ arguments: [String]) -> String? {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.arguments = ["-C", folder.path] + arguments
+            let out = Pipe()
+            process.standardOutput = out
+            process.standardError = FileHandle.nullDevice
+            guard (try? process.run()) != nil else { return nil }
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return process.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
+        }
+        guard let root = git(["rev-parse", "--show-toplevel"])?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let status = git(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."]) else { return nil }
+        let rootPath = URL(fileURLWithPath: root).resolvingSymlinksInPath().path
+        let folderPath = folder.resolvingSymlinksInPath().path
+        var changes: [String: String] = [:]
+        var entries = status.split(separator: "\0").makeIterator()
+        while let entry = entries.next(), entry.count > 3 {
+            let (code, path) = (entry.prefix(2), String(entry.dropFirst(3)))
+            if code.contains("R") || code.contains("C") { _ = entries.next() }  // the old name follows
+            let letter = code == "??" ? "U" : code.contains("D") ? "D" : code.contains("A") ? "A" : "M"
+            // the same spelling of the path as the tree, which may go through a link
+            changes[folder.path + (rootPath + "/" + path).dropFirst(folderPath.count)] = letter
+        }
+        return changes
+    }
+
+    // the model's files against the last commit, nil outside a git repository
+    private func gitLines() -> [String: GitLines]? {
+        func git(_ arguments: [String]) -> String? {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.arguments = ["-C", sources.path] + arguments
+            let out = Pipe()
+            process.standardOutput = out
+            process.standardError = FileHandle.nullDevice
+            guard (try? process.run()) != nil else { return nil }
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return process.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
+        }
+        guard let diff = git(["diff", "--no-color", "--no-ext-diff", "-U0", "--relative", "HEAD", "--", "."]) else { return nil }
+        var lines: [String: GitLines] = [:]
+        var file: String?
+        var inHunk = false
+        for line in diff.split(separator: "\n") {
+            if line.hasPrefix("diff ") { (file, inHunk) = (nil, false); continue }
+            if !inHunk, line.hasPrefix("+++ ") { file = line.hasPrefix("+++ b/") ? String(line.dropFirst(6)) : nil; continue }
+            if inHunk, let file, line.hasPrefix("-") { lines[file]!.hunks[lines[file]!.hunks.count - 1].old.append(String(line.dropFirst())); continue }
+            guard line.hasPrefix("@@ "), let file else { continue }
+            inHunk = true
+            // @@ -from,removed +start,count @@
+            let parts = line.split(separator: " ")
+            guard parts.count > 2 else { continue }
+            func span(_ text: Substring) -> (Int, Int) {
+                let n = text.dropFirst().split(separator: ",").map { Int($0) ?? 0 }
+                return (n.first ?? 0, n.count > 1 ? n[1] : 1)
+            }
+            let ((_, removed), (start, count)) = (span(parts[1]), span(parts[2]))
+            var found = lines[file, default: GitLines()]
+            if count == 0 { found.deleted.append(start) }
+            else if removed == 0 { found.added += Array(start..<start + count) }
+            else { found.changed += Array(start..<start + count) }
+            found.hunks.append(Hunk(at: count == 0 ? start : start - 1, count: count))
+            lines[file] = found
+        }
+        for name in (git(["ls-files", "--others", "--exclude-standard", "--", "."]) ?? "").split(separator: "\n").map(String.init) {
+            let text = (try? String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)) ?? ""
+            lines[name] = GitLines(added: Array(1...max(1, text.split(separator: "\n", omittingEmptySubsequences: false).count)))
+        }
+        return lines
     }
 
     func run() throws -> Never {
@@ -129,6 +240,7 @@ final class Server<D: Design>: @unchecked Sendable {
         guard let date = try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date else { return }
         if shown == nil || date > shown!.date {
             shown = ("/out/", folder, date)
+            builtFocus = nil
             failure = nil
             values = [:]
             dropNudges()
@@ -142,6 +254,7 @@ final class Server<D: Design>: @unchecked Sendable {
         child?.terminate()
         child = nil
         failure = nil
+        builtFocus = focus
         if !waiting { start(values, draft: true, generation) }  // else it starts once the code is compiled
     }
 
@@ -220,8 +333,55 @@ final class Server<D: Design>: @unchecked Sendable {
         return done
     }
 
+    // puts lines back as git had them, or undoes that
+    private func change(_ edit: LinesEdit) -> Bool {
+        guard code[edit.file] != nil, let text = try? String(contentsOf: sources.appendingPathComponent(edit.file), encoding: .utf8) else { return false }
+        var lines = text.components(separatedBy: "\n")
+        guard edit.at >= 0, edit.at + edit.remove.count <= lines.count, Array(lines[edit.at..<edit.at + edit.remove.count]) == edit.remove else { return false }
+        lines.replaceSubrange(edit.at..<edit.at + edit.remove.count, with: edit.insert)
+        guard write(lines.joined(separator: "\n"), to: edit.file) else { return false }
+        code = codeDates()
+        codeChanged()
+        return true
+    }
+
     private func write(_ text: String, to name: String) -> Bool {
         (try? text.write(to: sources.appendingPathComponent(name), atomically: true, encoding: .utf8)) != nil
+    }
+
+    // what the loader shows: compiling, then the builder's steps as its log tells them
+    private func steps() -> [Step]? {
+        guard let stage else { return nil }
+        let draft = stage != "exact"
+        var list: [Step] = []
+        if stage == "code" {
+            var step = Step(key: "compile", label: "Compiling Swift", state: "active")
+            if let compileLog, let text = try? String(contentsOf: compileLog, encoding: .utf8), let count = text.matches(of: /\[(\d+)\/(\d+)\]/).last {
+                (step.done, step.total) = (Int(count.1) ?? 0, Int(count.2) ?? 0)
+            }
+            (step.elapsed, step.expected) = (Date().timeIntervalSince(compileStarted), compileSeconds)
+            list.append(step)
+        }
+        var at: (key: String, done: Int, total: Int, since: Double)?
+        if stage != "code", let buildLog, let text = try? String(contentsOf: buildLog, encoding: .utf8),
+           let line = text.split(separator: "\n").last(where: { $0.hasPrefix("PROGRESS\t") }) {
+            let f = line.split(separator: "\t").map(String.init)
+            if f.count == 5 { at = (f[1], Int(f[2]) ?? 0, Int(f[3]) ?? 0, Double(f[4]) ?? 0) }
+        }
+        let names = [("shapes", "Building shapes in OpenCascade"), ("mesh", "Meshing parts"), ("references", "Meshing bought parts")]
+            + (draft ? [] : [("checks", "Checking for clashes")])
+        let current = stage == "code" ? -1 : names.firstIndex { $0.0 == at?.key } ?? 0
+        for (i, (key, label)) in names.enumerated() {
+            var step = Step(key: key, label: label, expected: timings[draft]?[key])
+            if i < current { step.state = "done" }
+            if i == current {
+                step.state = "active"
+                (step.done, step.total) = (at?.done ?? 0, at?.total ?? 0)
+                step.elapsed = at.map { Date().timeIntervalSince1970 - $0.since }
+            }
+            list.append(step)
+        }
+        return list
     }
 
     // this server keeps running, the next build uses the new program
@@ -251,6 +411,7 @@ final class Server<D: Design>: @unchecked Sendable {
         do {
             try process.run()
             compiler = process
+            (compileLog, compileStarted) = (output, Date())
             if waiting { stage = "code" }
         } catch {
             compiler = nil
@@ -263,6 +424,8 @@ final class Server<D: Design>: @unchecked Sendable {
         try? FileManager.default.removeItem(at: output)
         guard process === compiler else { return }
         compiler = nil
+        compileLog = nil
+        if process.terminationStatus == 0 { compileSeconds = Date().timeIntervalSince(compileStarted) }
         if waiting { stage = nil }
         guard process.terminationStatus == 0 else {
             codeError = firstError(text)
@@ -299,7 +462,13 @@ final class Server<D: Design>: @unchecked Sendable {
         try JSONEncoder().encode(values).write(to: params)
         let defaults = folder.appendingPathComponent("defaults.json")
         try JSONEncoder().encode(latest.changes(from: compiled)).write(to: defaults)
-        return ["build", folder.path, "--params", params.path, "--defaults", defaults.path] + (draft ? ["--draft"] : [])
+        var focused: [String] = []
+        if let builtFocus {
+            let file = folder.appendingPathComponent("only.json")
+            try JSONEncoder().encode(builtFocus.sorted()).write(to: file)
+            focused = ["--only", file.path]
+        }
+        return ["build", folder.path, "--params", params.path, "--defaults", defaults.path] + focused + (draft ? ["--draft"] : [])
     }
 
     private func start(_ values: [String: Double], draft: Bool, _ turn: Int) {
@@ -321,6 +490,7 @@ final class Server<D: Design>: @unchecked Sendable {
             }
             try process.run()
             child = process
+            buildLog = output
             stage = draft ? "draft" : "exact"
         } catch {
             stage = nil
@@ -339,6 +509,9 @@ final class Server<D: Design>: @unchecked Sendable {
             let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
             failure = text.split(separator: "\n").last { $0.hasPrefix("FAILED: ") }.map { String($0.dropFirst(8)) } ?? "The build crashed"
             return
+        }
+        if let report = try? JSONDecoder().decode(Report.self, from: Data(contentsOf: folder.appendingPathComponent("report.json"))) {
+            timings[draft] = report.steps
         }
         let old = shown?.folder
         shown = ("/preview/\(name)/", folder, Date())
@@ -470,10 +643,10 @@ final class Server<D: Design>: @unchecked Sendable {
             refresh()
             let report = shown.flatMap { try? JSONDecoder().decode(Report.self, from: Data(contentsOf: $0.folder.appendingPathComponent("report.json"))) }
             let state = State(building: stage, error: codeError ?? failure, base: report == nil ? nil : shown?.base, report: report,
-                              code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 })
+                              code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 }, steps: steps(), focus: focus?.sorted())
             send(connection, 200, "application/json", (try? JSONEncoder().encode(state)) ?? Data())
         case ("GET", "/folders"):
-            let folders = Folders(current: project.folder.standardizedFileURL.path, top: modelTree(top))
+            let folders = Folders(current: project.folder.standardizedFileURL.path, top: modelTree(top), changes: gitStatus(top))
             send(connection, 200, "application/json", (try? JSONEncoder().encode(folders)) ?? Data())
         case ("GET", "/file"):
             // any code file in the tree, shown read-only beside the model's own
@@ -496,9 +669,23 @@ final class Server<D: Design>: @unchecked Sendable {
                 child?.terminate()
                 listener?.cancel()
             }
+        case ("POST", "/reveal"):
+            // a file or folder of the tree, selected in a Finder window
+            let asked = (try? JSONDecoder().decode([String: String].self, from: body))?["path"].map { URL(fileURLWithPath: $0).standardizedFileURL }
+            guard headers["content-type"] == "application/json", let asked, !asked.path.contains("/."),
+                  asked.path == top.standardizedFileURL.path || asked.path.hasPrefix(top.standardizedFileURL.path + "/"),
+                  FileManager.default.fileExists(atPath: asked.path) else {
+                return send(connection, 404, "text/plain", Data("not found".utf8))
+            }
+            let finder = Process()
+            finder.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            finder.arguments = ["-R", asked.path]
+            try? finder.run()
+            send(connection, 200, "application/json", Data("{}".utf8))
         case ("GET", "/code"):
+            let git = gitLines()
             let files = code.keys.sorted().compactMap { name in
-                (try? String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)).map { Source(name: name, text: $0) }
+                (try? String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)).map { Source(name: name, text: $0, git: git?[name] ?? git.map { _ in GitLines() }) }
             }
             send(connection, 200, "application/json", (try? JSONEncoder().encode(files)) ?? Data())
         case ("POST", "/numbers"):
@@ -507,11 +694,24 @@ final class Server<D: Design>: @unchecked Sendable {
             }
             let done = change(edits)
             send(connection, done ? 200 : 409, "application/json", Data("{}".utf8))
+        case ("POST", "/lines"):
+            guard headers["content-type"] == "application/json", let edit = try? JSONDecoder().decode(LinesEdit.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            send(connection, change(edit) ? 200 : 409, "application/json", Data("{}".utf8))
         case ("POST", "/build"):
             guard headers["content-type"] == "application/json", let values = try? JSONDecoder().decode([String: Double].self, from: body) else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             rebuild(values)
+            send(connection, 200, "application/json", Data("{}".utf8))
+        case ("POST", "/focus"):
+            // the parts the next builds make, or null for all; the whole model is built again only if a focused build replaced it
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(FocusRequest.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            focus = asked.parts.map { Set($0) }
+            if focus == nil, builtFocus != nil { rebuild(values) }
             send(connection, 200, "application/json", Data("{}".utf8))
         case ("POST", "/nudge"):
             guard headers["content-type"] == "application/json", let key = try? JSONDecoder().decode([String].self, from: body).first else {
@@ -553,6 +753,7 @@ final class Server<D: Design>: @unchecked Sendable {
 private struct Folders: Codable {
     let current: String
     let top: Folder?
+    var changes: [String: String]? = nil  // path: M changed, A added, U not in git yet, D deleted
 }
 
 extension Server {

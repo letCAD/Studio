@@ -168,6 +168,8 @@ private func runnerMain(_ project: Project, code2cad: URL) throws -> (String, [S
         sizes.append("            .\(kind),")
     }
     let axes = (config.anchors ?? [:]).sorted { $0.key < $1.key }
+    // a model whose build takes `only:` builds just the parts asked for, the others are left out after a whole build
+    let focusable = project.texts().values.contains { $0.contains(/func build\(draft: Bool, only: Set<String>\?/) }
     if let wrong = axes.first(where: { !["x", "y", "z"].contains($0.key) }) { problems.append("code2cad.json: anchors are by axis x, y or z, not \(wrong.key)") }
     let anchors = config.anchors == nil ? "nil" : "[" + axes.map { "\(literal($0.key)): [" + $0.value.map { "self.\($0)" }.joined(separator: ", ") + "]" }.joined(separator: ", ") + (axes.isEmpty ? ":]" : "]")
     let main = """
@@ -182,8 +184,8 @@ private func runnerMain(_ project: Project, code2cad: URL) throws -> (String, [S
             ]
         }
 
-        public func assemble(draft: Bool) throws -> Code2CAD.Assembly {
-            let a = try build(draft: draft)
+        public func assemble(draft: Bool, only: Set<String>?) throws -> Code2CAD.Assembly {
+            let a = try \(focusable ? "build(draft: draft, only: only)" : "build(draft: draft)")
             return Code2CAD.Assembly(
                 parts: a.parts.map { ($0.0, $0.1) }, references: a.references.map { ($0.0, $0.1) },
                 clashes: a.clashes.map { ($0.0, $0.1, $0.2) }, notes: a.notes, info: a.info, anchors: \(anchors))

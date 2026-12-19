@@ -73,6 +73,17 @@ extension Model {
 }
 ```
 
+**Optionally, focused builds.** In the viewer, isolate a part or layer and press **Build only this**: while you change sizes, only what's shown is built, and the checks are skipped until you show everything again. To make that faster, give `build` an `only:` and leave out what isn't asked for; without it the whole model is built and the rest dropped:
+
+```swift
+func build(draft: Bool, only: Set<String>? = nil) throws -> Assembly {
+    var a = Assembly()
+    if only?.contains("body") ?? true { a.parts.append(("body", try body.shape())) }
+    if only == nil { /* clashes and measurements, which need every part */ }
+    return a
+}
+```
+
 **A comment above each size the viewer can change.** The struct must be reachable from the model through `var name = Type()`:
 
 ```swift

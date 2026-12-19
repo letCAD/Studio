@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <script src="tree.js"></script>
 <script src="slider.js"></script>
+<script src="related.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
 <aside>
   <header>
@@ -15,6 +16,7 @@
     <p id="status" role="status">Connecting…</p>
     <ul id="messages"></ul>
   </header>
+  <p id="size-filter" hidden><span></span><button>Show all sizes</button></p>
   <section id="sizes" aria-label="Sizes in mm"></section>
   <footer>
     <label class="check"><input type="checkbox" id="live" checked> Rebuild after each change</label>
@@ -28,28 +30,23 @@
 <main class="loading">
   <div id="offline" role="alert" hidden><strong>The builder isn't running</strong>Start it again in your project, for example with <code>make view</code>. Your changes are kept and will be built when it's back.</div>
   <canvas id="view"></canvas>
-  <div id="loader" aria-hidden="true"><span></span><b>Loading model…</b></div>
+  <div id="loader" aria-hidden="true"><span></span><b>Loading model…</b><div class="bar"><i></i></div><ol></ol></div>
   <section id="layers" aria-label="Layers"><label id="see-through">Opacity <input type="range" id="clear" min="0" max="1" step="0.01" value="0"></label></section>
   <div id="tools">
     <label>Explode <input type="range" id="explode" min="0" max="1" step="0.01" value="0"></label>
+    <div class="row cut-kind"><span>Cut</span><div id="axis" class="segmented" role="radiogroup" aria-label="Cut"><button role="radio" data-axis="" aria-checked="true" title="No cut" aria-label="No cut"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="box" d="M1.5 4.2 7.2 1 14.5 3.5 14.5 11.8 8.8 15 1.5 12.5z M8.8 6.7 1.5 4.2 M8.8 6.7 14.5 3.5 M8.8 6.7 8.8 15"/></svg></button><button role="radio" data-axis="x" aria-checked="false" title="Cut lengthwise, click again to flip" aria-label="Cut lengthwise"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="box" d="M1.5 4.2 7.2 1 14.5 3.5 14.5 11.8 8.8 15 1.5 12.5z M8.8 6.7 1.5 4.2 M8.8 6.7 14.5 3.5 M8.8 6.7 8.8 15"/><path class="slice" d="M5.2 13.7 10.8 10.5 10.8 2.3 5.2 5.5z"/></svg></button><button role="radio" data-axis="y" aria-checked="false" title="Cut across, click again to flip" aria-label="Cut across"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="box" d="M1.5 4.2 7.2 1 14.5 3.5 14.5 11.8 8.8 15 1.5 12.5z M8.8 6.7 1.5 4.2 M8.8 6.7 14.5 3.5 M8.8 6.7 8.8 15"/><path class="slice" d="M4.4 10.9 11.6 13.4 11.6 5.1 4.4 2.6z"/></svg></button><button role="radio" data-axis="z" aria-checked="false" title="Cut flat, click again to flip" aria-label="Cut flat"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="box" d="M1.5 4.2 7.2 1 14.5 3.5 14.5 11.8 8.8 15 1.5 12.5z M8.8 6.7 1.5 4.2 M8.8 6.7 14.5 3.5 M8.8 6.7 8.8 15"/><path class="slice" d="M1.5 8.4 8.8 10.8 14.5 7.6 7.2 5.2z"/></svg></button></div></div>
     <div class="row">
-      <label>Cut
-        <select id="axis">
-          <option value="">off</option>
-          <option value="x">lengthwise</option>
-          <option value="y">across</option>
-          <option value="z">flat</option>
-        </select>
-      </label>
       <input type="range" id="cut" min="0" max="1" step="0.001" value="0.5" aria-label="Cut position" disabled>
-      <button id="flip" disabled>Flip</button>
     </div>
     <div class="row" id="views"></div>
     <button id="toggle-code" aria-expanded="true" aria-controls="code">Hide code</button>
   </div>
   <div id="hint" role="status" hidden></div>
-  <div id="isolated" hidden><span></span><button>Show all</button></div>
-  <div id="menu" role="menu" hidden><strong></strong><button role="menuitem" id="isolate">Isolate</button><button role="menuitem" id="export-stl">Export STL</button><button role="menuitem" id="export-step">Export STEP</button><small></small></div>
+  <section id="timing" aria-label="Build timing" hidden><header><b>Build timing</b><span></span><button aria-label="Close">×</button></header><div class="track"><div class="bar"></div></div><ol></ol></section>
+  <div id="cube"><canvas aria-label="View cube: click a face, edge or corner to look from there"></canvas><button id="home" title="Back to the first view" aria-label="Back to the first view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h3V9.5h2V13h3V6.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg></button></div>
+  <div id="isolated" hidden><span></span><small title="While isolated, a change builds only what is shown and skips the checks; showing all builds the rest again if anything changed">changes build only this</small><button>Show all</button></div>
+  <div id="file-menu" class="menu" role="menu" hidden><strong></strong><button role="menuitem" id="reveal">Show in Finder</button><button role="menuitem" id="copy-path">Copy path</button></div>
+  <div id="menu" class="menu" role="menu" hidden><strong></strong><button role="menuitem" id="isolate">Isolate</button><button role="menuitem" id="export-stl">Export STL</button><button role="menuitem" id="export-step">Export STEP</button><small></small></div>
 </main>
 <section id="code" aria-label="Code">
   <div id="code-grip" role="separator" aria-label="Drag to resize the code" title="Drag to resize, double-click to reset"></div>

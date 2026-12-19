@@ -5,7 +5,7 @@ import OCCTSwift
 public protocol Design: SendableMetatype {
     init()
     static var parameters: [Parameter<Self>] { get }
-    func assemble(draft: Bool) throws -> Assembly
+    func assemble(draft: Bool, only: Set<String>?) throws -> Assembly  // only: the parts to build, nil for all
 }
 
 // everything one build of the model gives
