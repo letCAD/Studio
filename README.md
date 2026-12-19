@@ -132,6 +132,12 @@ targets: [
 
 `Examples/box/Sources/box/Geometry.swift` has helpers worth copying. OpenCascade can report success after a cut or join that did nothing, so its `cut` and `join` check the volume, `round` and `fillet` fall back to smaller radii, and `tube` sweeps a round wire along points.
 
+## Stack
+
+<a href="docs/stack.html"><img src="docs/stack.png" alt="code2CAD stack: your Swift model, the Shapes DSL, then OCCTSwift and OpenCascade for the exact model or an SDF tree and GPU raymarch for the instant preview, then the code2CAD viewer on three.js" width="360"></a>
+
+Your Swift model is built with the Shapes DSL ([PR 3](https://github.com/s4cha/code2CAD/pull/3)), then goes two ways: [OCCTSwift](https://github.com/SecondMouseAU/OCCTSwift) and [OpenCascade](https://github.com/Open-Cascade-SAS/OCCT) for the exact mesh and STEP, and an SDF tree raymarched on the GPU for a live preview while you drag (in progress). The viewer shows both, on [three.js](https://github.com/mrdoob/three.js). The full diagram with links is [docs/stack.html](docs/stack.html).
+
 ## How it works
 
 `c2c` writes a small package in your project's `.build/code2cad-harness`. It compiles your files (except `main.swift`) together with a generated runner that reads the marked sizes, so your types don't need to be `public` and your package never imports code2CAD.

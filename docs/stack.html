@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>code2CAD stack</title>
+<meta name="claude:search" content="A dark diagram of the code2CAD software stack, from a Swift model through a declarative shape DSL, OCCTSwift and OpenCascade to a live 3D viewer, with a side track for an instant GPU preview. Each layer is a glowing card linking to its GitHub repository, with open source badges. Resembles an architecture or layer diagram.">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0d12;--card:#141821;--line:#262c38;--ink:#eef1f6;--sub:#9aa3b2;--mute:#6b7384;--ok:#4ade80;--warn:#fbbf24;--acc:#818cf8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(900px 500px at 80% -10%,#1e1b4b 0,transparent 60%),var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;min-height:100vh}
+main{max-width:520px;margin:0 auto;padding:32px 16px 48px}
+h1{font-size:40px;line-height:1.05;margin:0;font-weight:800;letter-spacing:-1px}
+h1 b{color:var(--acc)}
+.sub{color:var(--mute);margin:6px 0 28px}
+.g{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
+.c{position:relative;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;text-decoration:none;color:inherit;display:block;overflow:hidden;transition:transform .2s,box-shadow .2s}
+a.c:hover{transform:translateY(-3px);box-shadow:0 12px 34px -12px var(--k)}
+.c:before{content:'';position:absolute;width:140px;height:140px;right:-50px;top:-70px;border-radius:50%;background:var(--k);opacity:.22;filter:blur(30px)}
+.full{grid-column:1/3}
+.h{display:flex;align-items:center;gap:10px}
+.ic{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;border:1px solid var(--k);color:var(--k);box-shadow:0 0 16px -4px var(--k);flex:none}
+.t{font-weight:700;font-size:16px}
+.s{font-size:13px;color:var(--sub);margin-top:6px}
+.row{display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.bd{font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;border:1px solid currentColor}
+.os{color:var(--ok)}.pl{color:var(--warn)}.own{color:var(--acc)}
+.lk{font-size:12px;color:var(--mute);margin-left:auto}
+.dash{border-style:dashed}
+.ar{display:flex;flex-direction:column;align-items:center;height:44px;justify-content:center}
+.ar i{width:2px;flex:1;background:linear-gradient(transparent,var(--mute));border-radius:2px}
+.ar b{width:0;height:0;border:6px solid transparent;border-top:8px solid var(--mute);border-bottom:0}
+.lab{font-size:12px;color:var(--mute);text-align:center;padding:4px 0}
+pre{margin:12px 0 0;padding:12px;background:#0b0d12;border:1px solid var(--line);border-radius:12px;font:13px/1.6 'JetBrains Mono',ui-monospace,monospace;overflow-x:auto}
+.cm{color:var(--mute)}.kw{color:#c084fc}.nm{color:#fbbf24}.fn{color:#4ade80}
+</style></head><body><main>
+<h1>code<b>2</b>CAD</h1><p class="sub">From your Swift code to a live 3D model</p>
+<div class="g">
+<a class="c full" style="--k:#818cf8" href="https://github.com/s4cha/code2CAD/tree/main/Examples"><div class="h"><span class="ic">✎</span><span class="t">Your Swift model</span></div>
+<pre><span class="cm">// code2cad: 10...100 Cube: Size</span>
+<span class="kw">var</span> size: Double = <span class="nm">20</span>
+<span class="cm">// code2cad: 0...10 Cube: Fillet</span>
+<span class="kw">var</span> fillet: Double = <span class="nm">2</span>
+
+<span class="kw">var</span> body: <span class="kw">some</span> Solid {
+  <span class="fn">Box</span>(size).<span class="fn">rounded</span>(fillet)
+}</pre>
+<div class="row"><span class="bd own">You own it · committable</span><span class="lk">Examples ↗</span></div></a>
+<div class="ar full"><i></i><b></b></div>
+<a class="c full" style="--k:#c084fc" href="https://github.com/s4cha/code2CAD/pull/3"><div class="h"><span class="ic">◆</span><span class="t">Shapes DSL</span></div><div class="s">Declarative Solid tree: Box, Stack, .rounded, .hollow</div><div class="row"><span class="bd pl">Open source soon</span><span class="lk">PR 3 ↗</span></div></a>
+<div class="ar"><i></i><b></b></div><div class="ar"><i></i><b></b></div>
+<div class="lab">Exact</div><div class="lab">Instant preview</div>
+<a class="c" style="--k:#2dd4bf" href="https://github.com/SecondMouseAU/OCCTSwift"><div class="h"><span class="ic">⬢</span><span class="t">OCCTSwift</span></div><div class="s">Swift wrapper for OCCT</div><div class="row"><span class="bd os">Open source</span><span class="lk">LGPL ↗</span></div></a>
+<div class="c dash" style="--k:#fb923c"><div class="h"><span class="ic">∴</span><span class="t">SDF tree</span></div><div class="s">Distance maths from the DSL</div><div class="row"><span class="bd pl">In progress</span></div></div>
+<div class="ar"><i></i><b></b></div><div class="ar"><i></i><b></b></div>
+<a class="c" style="--k:#94a3b8" href="https://github.com/Open-Cascade-SAS/OCCT"><div class="h"><span class="ic">⚙</span><span class="t">OpenCascade</span></div><div class="s">C++ B-rep kernel on CPU</div><div class="row"><span class="bd os">Open source</span><span class="lk">LGPL ↗</span></div></a>
+<div class="c dash" style="--k:#f472b6"><div class="h"><span class="ic">⚡</span><span class="t">GPU raymarch</span></div><div class="s">WebGL / Metal, 60 fps, approximate</div><div class="row"><span class="bd pl">In progress</span></div></div>
+<div class="ar"><i></i><b></b></div><div class="ar"><i></i><b></b></div>
+<div class="c" style="--k:#fbbf24"><div class="h"><span class="ic">▣</span><span class="t">Exact mesh + STEP</span></div><div class="s">A few seconds, printable</div></div>
+<div class="c dash" style="--k:#f472b6"><div class="h"><span class="ic">◌</span><span class="t">Live preview</span></div><div class="s">While you drag</div></div>
+<div class="ar full"><i></i><b></b></div>
+<a class="c full" style="--k:#4ade80" href="https://github.com/s4cha/code2CAD"><div class="h"><span class="ic">◉</span><span class="t">code2CAD viewer</span></div><div class="s">Preview while you drag, exact model when ready, edits saved back to your code</div><div class="row"><span class="lk">s4cha/code2CAD ↗</span></div></a>
+<div class="ar full"><i></i><b></b></div>
+<a class="c full" style="--k:#38bdf8" href="https://github.com/mrdoob/three.js"><div class="h"><span class="ic">△</span><span class="t">three.js</span></div><div class="s">3D rendering in the browser, under the viewer</div><div class="row"><span class="bd os">Open source</span><span class="lk">MIT ↗</span></div></a>
+</div></main></body></html>
