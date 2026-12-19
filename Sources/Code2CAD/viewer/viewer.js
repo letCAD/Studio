@@ -535,19 +535,71 @@ function makeSizes(values) {
     const tick = Object.assign(document.createElement('span'), { className: 'tick' });
     tick.style.setProperty('--at', Math.min(1, Math.max(0, (v.standard - v.min) / (v.max - v.min))));
     row.append(label, restore, number, slider, tick);
-    let box;
+    let box, pick;
     if (v.toggle) {
       box = Object.assign(document.createElement('input'), { type: 'checkbox', id: v.key });
       box.onchange = () => { number.value = slider.value = Number(box.checked); changed(); };
       row.classList.add('switch');
       row.replaceChildren(box, label, restore);
+    } else if (v.choices) {
+      pick = choicePicker(v, value => { edited = true; number.value = slider.value = value; mark(); changed(); });
+      row.classList.add('choices');
+      row.replaceChildren(label, restore, pick.element);
+      label.htmlFor = pick.element.tagName === 'SELECT' ? v.key : '';
+      restore.onclick = () => { number.value = slider.value = v.standard; pick.element.focus(); changed(); };
     }
     for (const event of ['focusin', 'pointerdown']) row.addEventListener(event, () => { showSizeCode(v.key); pointAt(box ? undefined : v.key); });
     sections.get(v.group).append(row);
-    inputs.set(v.key, { row, number, slider, box, standard: v.standard });
+    inputs.set(v.key, { row, number, slider, box, pick, choices: v.choices, standard: v.standard });
   }
   mark();
   filterSizes();
+}
+
+// a size that can only be one of a few values: buttons side by side, or a menu when there are many
+const choiceText = n => String(Number(n));
+function choicePicker(v, choose) {
+  const many = v.choices.length > 6 || v.choices.some(c => choiceText(c).length > 5);
+  let shown = []; // the values on offer: the choices, and the current value when the code has another one
+  let element;
+  if (many) {
+    element = Object.assign(document.createElement('select'), { id: v.key });
+    element.onchange = () => choose(Number(element.value));
+  } else {
+    element = Object.assign(document.createElement('div'), { className: 'segments', role: 'radiogroup' });
+    element.setAttribute('aria-label', v.label);
+    element.onkeydown = e => {  // arrows move between the choices, like radio buttons
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const buttons = [...element.children], at = buttons.indexOf(document.activeElement);
+      const next = buttons[Math.min(buttons.length - 1, Math.max(0, at + step))];
+      next?.focus();
+      next?.click();
+    };
+  }
+  const draw = value => {
+    const values = v.choices.includes(value) || !Number.isFinite(value) ? v.choices : [...v.choices, value].sort((a, b) => a - b);
+    if (String(values) !== String(shown)) {
+      shown = values;
+      element.replaceChildren(...values.map(c => {
+        const off = !v.choices.includes(c);  // only written in the code, not one of the choices
+        if (many) return Object.assign(document.createElement('option'), { value: c, textContent: choiceText(c) + (off ? ' (not a choice)' : '') });
+        const b = Object.assign(document.createElement('button'), { type: 'button', textContent: choiceText(c), className: off ? 'off' : '' });
+        b.setAttribute('role', 'radio');
+        if (off) b.title = 'In the code, but not one of the choices';
+        b.onclick = () => choose(c);
+        return b;
+      }));
+    }
+    if (many) element.value = value;
+    else [...element.children].forEach((b, i) => {
+      const on = values[i] === value;
+      b.setAttribute('aria-checked', on);
+      b.tabIndex = on || (!values.includes(value) && i === 0) ? 0 : -1;
+    });
+  };
+  return { element, draw };
 }
 
 // while a layer or part is isolated, only the sizes its code reads (its function and those it calls) are listed
@@ -581,6 +633,7 @@ function mark() {
   for (const [key, i] of inputs) {
     i.row.classList.toggle('changed', key in now);
     if (i.box) i.box.checked = Number(i.number.value) > 0.5;
+    i.pick?.draw(Number(i.number.value));
   }
   for (const section of $('sizes').children) section.firstChild.dataset.changed = section.querySelectorAll('.changed').length || '';
   $('save').disabled = unsaved().length === 0;
@@ -795,7 +848,7 @@ async function poll() {
     if (state.code !== codeVersion) await loadCode(state.code);
     markError(error);
     if (report) {
-      const now = JSON.stringify(report.values.map(v => [v.key, v.group, v.label, v.min, v.max, v.standard])); // the JSON order varies
+      const now = JSON.stringify(report.values.map(v => [v.key, v.group, v.label, v.min, v.max, v.standard, v.choices])); // the JSON order varies
       if (now !== definitions) {
         const kept = edited && current();
         definitions = now;
@@ -1053,7 +1106,8 @@ function editNumber(number) {
   const fit = () => { input.style.width = `${input.value.length + 2}ch`; };
   const key = [...inputs.keys()].find(k => { const p = placeOf(k); return p?.file === place.file && p.line === place.line; });
   if (key) pointAt(key);
-  const pop = key && !inputs.get(key).box ? codeSlider(inputs.get(key), input, () => fit()) : null;
+  const size = key && inputs.get(key);
+  const pop = !size || size.box ? null : size.choices ? codeChoices(size, input, () => fit()) : codeSlider(size, input, () => fit());
   let open = true;
   editing = true;
   notice = '';
@@ -1131,6 +1185,44 @@ function codeSlider(size, input, fit) {
     $('source').removeEventListener('scroll', place);
     if (!keep && size.number.value !== was) { size.number.value = size.slider.value = was; mark(); changed(); }  // Escape takes the try back
   };
+  document.body.append(pop);
+  requestAnimationFrame(place);
+  return pop;
+}
+
+// a size's choices under its number in the code: a click tries the value, closing saves it to the code
+function codeChoices(size, input, fit) {
+  const pop = Object.assign(document.createElement('div'), { id: 'code-slider', className: 'segments' });
+  const was = size.number.value;
+  const draw = () => [...pop.children].forEach(b => b.setAttribute('aria-checked', Number(b.textContent) === Number(input.value.replace(',', '.'))));
+  for (const c of size.choices) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: choiceText(c), tabIndex: -1 });
+    b.setAttribute('role', 'radio');
+    b.onclick = () => {
+      input.value = choiceText(c);
+      fit();
+      draw();
+      edited = true;
+      size.number.value = size.slider.value = c;
+      mark();
+      changed();
+      input.focus();
+    };
+    pop.append(b);
+  }
+  pop.addEventListener('pointerdown', e => e.preventDefault());  // keeps the focus in the number
+  pop.follow = draw;
+  const place = () => {
+    const at = input.getBoundingClientRect();
+    Object.assign(pop.style, { left: `${Math.max(8, Math.min(at.left - 8, innerWidth - pop.offsetWidth - 8))}px`, top: `${at.bottom + 6}px` });
+  };
+  $('source').addEventListener('scroll', place);
+  pop.close = keep => {
+    pop.remove();
+    $('source').removeEventListener('scroll', place);
+    if (!keep && size.number.value !== was) { size.number.value = size.slider.value = was; mark(); changed(); }  // Escape takes the try back
+  };
+  draw();
   document.body.append(pop);
   requestAnimationFrame(place);
   return pop;

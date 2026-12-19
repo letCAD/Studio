@@ -55,6 +55,15 @@ details[open] > summary::before { transform: rotate(90deg); }
 .size label { color: light-dark(#3f3f46, #d4d4d8); font-size: 12.5px; }
 .size input[type=range] { grid-area: 2 / 1 / 3 / 4; width: 100%; margin: 6px 0 0; }
 .size.switch { grid-template-columns: auto 1fr 24px; gap: 0 10px; }
+.size.choices .segments, .size.choices select { grid-area: 2 / 1 / 3 / 4; margin-top: 6px; }
+/* a few choices as buttons side by side */
+.segments { display: flex; padding: 2px; gap: 2px; border-radius: 7px; background: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.segments button { flex: 1; min-width: 0; height: 24px; padding: 0 6px; border: none; border-radius: 5px; background: none; box-shadow: none; font-variant-numeric: tabular-nums; color: light-dark(#52525b, #a1a1aa); }
+.segments button:hover:enabled { background: var(--hover); }
+.segments button[aria-checked=true] { background: var(--bg); color: inherit; box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.size.changed .segments button[aria-checked=true] { background: var(--warn-soft); color: var(--warn); font-weight: 600; }
+.segments button.off { font-style: italic; opacity: .7; }
+.size.changed select { border-color: light-dark(#fdba74, #9a3412); background-color: var(--warn-soft); }
 .size.changed label { color: var(--warn); font-weight: 600; }
 .size.changed input[type=range] { --fill: var(--warn); }
 .size.changed input[type=number] { border-color: light-dark(#fdba74, #9a3412); background: var(--warn-soft); }
@@ -304,3 +313,5 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 .tree span.folder, .tree button.model { display: inline-flex; align-items: center; }
 .tree button.file { display: flex; align-items: center; }
 .tree button.file[aria-current] { color: var(--accent); background: var(--accent-soft); }
+#code-slider.segments { gap: 2px; padding: 4px; }
+#code-slider.segments button { min-width: 28px; }

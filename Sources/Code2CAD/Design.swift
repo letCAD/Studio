@@ -27,10 +27,13 @@ public struct Parameter<D> {
     public let range: ClosedRange<Double>
     public let path: WritableKeyPath<D, Double>
     public let toggle: Bool  // 0 or 1, shown as a checkbox
+    public let choices: [Double]?  // the only values allowed, shown as buttons or a menu
 
-    public init(_ key: String, _ group: String, _ label: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<D, Double>, toggle: Bool = false) {
-        (self.key, self.group, self.label, self.range, self.path, self.toggle) = (key, group, label, range, path, toggle)
+    public init(_ key: String, _ group: String, _ label: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<D, Double>, toggle: Bool = false, choices: [Double]? = nil) {
+        (self.key, self.group, self.label, self.range, self.path, self.toggle, self.choices) = (key, group, label, range, path, toggle, choices)
     }
+
+    public func allows(_ value: Double) -> Bool { choices?.contains(value) ?? range.contains(value) }
 
     public static func size(_ key: String, _ group: String, _ label: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<D, Double>) -> Self {
         Self(key, group, label, range, path)
@@ -38,6 +41,11 @@ public struct Parameter<D> {
 
     public static func toggle(_ key: String, _ group: String, _ label: String, _ path: WritableKeyPath<D, Double>) -> Self {
         Self(key, group, label, 0...1, path, toggle: true)
+    }
+
+    // choices from small to large, at least two
+    public static func choice(_ key: String, _ group: String, _ label: String, _ choices: [Double], _ path: WritableKeyPath<D, Double>) -> Self {
+        Self(key, group, label, choices.first!...choices.last!, path, choices: choices)
     }
 }
 
@@ -63,7 +71,10 @@ extension Design {
         let known = Self.parameters
         for (key, value) in values {
             guard let p = known.first(where: { $0.key == key }) else { throw BuildError("\(file.lastPathComponent), unknown size \(key)") }
-            guard !checked || p.range.contains(value) else {
+            guard !checked || p.allows(value) else {
+                if let choices = p.choices {
+                    throw BuildError("\(p.group), \(p.label): \(value) is not one of \(choices.map { "\($0)" }.joined(separator: ", "))")
+                }
                 throw BuildError("\(p.group), \(p.label): \(value) is outside \(p.range.lowerBound) to \(p.range.upperBound) mm")
             }
             self[keyPath: p.path] = value

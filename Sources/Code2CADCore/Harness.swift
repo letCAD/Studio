@@ -164,7 +164,8 @@ private func runnerMain(_ project: Project, code2cad: URL) throws -> (String, [S
         }
         let keyPath = "\\.\((path + [mark.field]).joined(separator: "."))"
         let kind = mark.toggle ? "toggle(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), \(keyPath))"
-            : "size(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), (\(mark.min))...(\(mark.max)), \(keyPath))"
+            : mark.choices.map { list in "choice(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), [\(list.map { "\($0)" }.joined(separator: ", "))], \(keyPath))" }
+            ?? "size(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), (\(mark.min))...(\(mark.max)), \(keyPath))"
         sizes.append("            .\(kind),")
     }
     let axes = (config.anchors ?? [:]).sorted { $0.key < $1.key }
