@@ -35,7 +35,25 @@ h1 { font-size: 15px; font-weight: 600; letter-spacing: -.015em; margin: 0 0 6px
 #status::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: light-dark(#22c55e, #4ade80); box-shadow: 0 0 0 3px light-dark(rgb(34 197 94 / .15), rgb(74 222 128 / .15)); }
 #status.busy { color: var(--accent); }
 #status.busy::before { background: var(--tint); box-shadow: 0 0 0 3px var(--ring); animation: pulse 1.2s ease-in-out infinite; }
-#status.bad { color: var(--bad); }
+#status/* how near parts come: overlaps in red, gaps below the one asked for in orange */
+#fit { margin-top: 10px; font-size: 12.5px; }
+#fit .fit-head { display: flex; align-items: center; gap: 8px; }
+#fit .fit-head span { color: var(--dim); flex: 1; }
+#fit label { color: var(--dim); display: flex; align-items: center; gap: 4px; }
+#fit input { width: 56px; font: inherit; padding: 2px 4px; border: 1px solid var(--input); border-radius: 4px; background: var(--bg); color: var(--text); }
+#fit ul { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; max-height: 180px; overflow-y: auto; scrollbar-width: thin; }
+#fit ul:empty { display: none; }
+#fit li { padding: 5px 8px 5px 22px; border-radius: 6px; cursor: pointer; position: relative; background: var(--muted); }
+#fit li::before { content: ''; position: absolute; left: 8px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; }
+#fit li.overlap { background: light-dark(#fef2f2, #2a1215); }
+#fit li.overlap::before { background: #e11d1d; }
+#fit li.close { background: var(--warn-soft); }
+#fit li.close::before { background: #f97316; }
+#fit li.expected { color: var(--dim); }
+#fit li.expected::before { background: var(--dim); }
+#fit li:hover, #fit li.picked { outline: 1px solid var(--line); }
+#fit li small { color: var(--dim); margin-left: 4px; }
+.bad { color: var(--bad); }
 #status.bad::before { background: var(--bad); box-shadow: 0 0 0 3px light-dark(rgb(220 38 38 / .15), rgb(248 113 113 / .15)); }
 @keyframes pulse { 50% { opacity: .35; } }
 #messages { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }

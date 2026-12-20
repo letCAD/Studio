@@ -40,6 +40,11 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
             for part in report.parts { print("\(part.name): \(mm(part.volume)) cm3") }
             for line in report.info { print(line) }
             for note in report.notes { print("note: \(note)") }
+            if let c = report.clearance {  // overlaps are in the problems; what sits closer than the gap, as a warning
+                for f in c.fits where f.kind != "overlap" && !f.expected && f.distance < c.gap {
+                    print(f.kind == "touch" ? "close: \(f.a) touches \(f.b)" : "close: \(f.a) / \(f.b) \(mm(f.distance)) mm apart, below \(mm(c.gap)) mm")
+                }
+            }
             print(report.problems.isEmpty ? (draft ? "draft built, not checked" : "all checks passed") : "PROBLEMS: " + report.problems.joined(separator: "; "))
             exit(report.problems.isEmpty ? 0 : 1)
         case "sketch":

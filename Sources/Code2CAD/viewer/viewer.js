@@ -32,6 +32,10 @@ let sketched = new Set();  // the parts the preview draws, whose meshes are hidd
 
 const plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
 let pieces = [];
+const fitRoot = new THREE.Group(); // how near parts come, drawn by drawFit
+scene.add(fitRoot);
+let fit; // the shown report's clearance: gap and reach in mm, fits, and the model's title
+let fitShapes = new Map(); // overlap STL file: geometry
 let bounds = new THREE.Box3(new THREE.Vector3(-25, -50, -30), new THREE.Vector3(25, 40, 30));
 let dirty = true;
 const redraw = () => { dirty = true; };
@@ -313,6 +317,8 @@ function arrange() {
     }
   }
   for (const m of marks) m.clippingPlanes = axis ? [plane] : null;
+  fitRoot.visible = spread === 0;  // measured where the parts are put together
+  fitRoot.traverse(o => { if (o.material) o.material.clippingPlanes = axis ? [plane] : null; });
   drawSelection();
 }
 
@@ -540,23 +546,114 @@ async function show(state) {
   const loadStep = () => drawSteps(buildSteps.length && document.querySelector('main').classList.contains('loading')
     ? [...buildSteps.map(s => ({ ...s, state: 'done' })), { key: 'load', label: 'Loading into the viewer', state: 'active', done: count, total: files.length }] : null);
   loadStep();
+  const overlaps = (report.clearance?.fits ?? []).filter(f => f.file).map(f => f.file);
+  let overlapShapes;
   try {
-    loaded = await Promise.all(files.map(f => loader.loadAsync(base + f.file).then(g => { count++; loadStep(); return g; })));
+    [loaded, overlapShapes] = await Promise.all([
+      Promise.all(files.map(f => loader.loadAsync(base + f.file).then(g => { count++; loadStep(); return g; }))),
+      Promise.all(overlaps.map(f => loader.loadAsync(base + f))),
+    ]);
   } catch {
     shownId = undefined; // replaced while loading, the next poll retries
     return;
   }
-  if (shownId !== report.id) return loaded.forEach(g => g.dispose());
+  if (shownId !== report.id) return [...loaded, ...overlapShapes].forEach(g => g.dispose());
   const first = pieces.length === 0;
   makeLayers(report);
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], i + 1));
   if (sketchView.tree && builtAsShown(report)) hideSketch();  // the model for these sizes is here
+  fitShapes.forEach(g => g.dispose());
+  fitShapes = new Map(overlaps.map((f, i) => [f, overlapShapes[i]]));
+  fit = report.clearance && { ...report.clearance, title: report.title };
   arrange();
+  drawFit();
   paintColors();
   drawMarks();
   if (first) look(new THREE.Vector3(...(report.views[0]?.direction ?? [1, -1.3, 0.8])));
 }
+
+// ---- fit between parts: overlaps in red, parts nearer than the gap asked for in orange, both listed in the panel
+
+let picked; // the pair clicked in the list, "a / b"
+const fitColors = { overlap: 0xe11d1d, close: 0xf97316, expected: 0x9ca3af };
+const fitStore = () => `code2cad.gap:${fit?.title ?? ''}`;
+const pairName = f => [f.a, f.b].filter(Boolean).map(n => n.replaceAll('_', ' ')).join(' / ');
+
+function fitGap() {
+  const kept = localStorage.getItem(fitStore());
+  return Math.min(kept === null || isNaN(+kept) ? fit.gap : +kept, fit.reach);
+}
+
+// overlap, close or expected (meant to touch or to press in, in code2cad.json), or nothing when it isn't nearer than the gap
+function fitKind(f, gap) {
+  if (f.kind === 'overlap') return f.expected ? 'expected' : 'overlap';
+  if (f.distance >= gap) return null;
+  return f.expected ? 'expected' : 'close';
+}
+
+function drawFit() {
+  for (const o of [...fitRoot.children]) {
+    fitRoot.remove(o);
+    if (!o.userData.shared) o.geometry?.dispose();
+    o.material?.dispose();
+  }
+  $('fit').hidden = !fit;
+  if (!fit) return redraw();
+  const gap = fitGap();
+  if (document.activeElement !== $('gap')) $('gap').value = +gap.toFixed(3);
+  $('gap').max = fit.reach;
+  const list = fit.fits.map(f => ({ f, kind: fitKind(f, gap), key: pairName(f) })).filter(x => x.kind);
+  const overlaps = list.filter(x => x.kind === 'overlap').length, close = list.filter(x => x.kind === 'close').length;
+  $('fit').querySelector('span').textContent = !overlaps && !close ? 'no clashes'
+    : [overlaps && `${overlaps} overlap${overlaps > 1 ? 's' : ''}`, close && `${close} too close`].filter(Boolean).join(', ');
+  const r = Math.max(bounds.getSize(new THREE.Vector3()).length() * 0.004, 0.12);
+  const axis = $('axis').value;
+  const add = o => { if (o.material) o.material.clippingPlanes = axis ? [plane] : null; o.renderOrder = 102; fitRoot.add(o); };
+  for (const { f, kind, key } of list) {
+    const color = fitColors[kind], big = key === picked ? 1.8 : 1;
+    if (f.file && fitShapes.has(f.file)) {
+      const geometry = fitShapes.get(f.file);
+      // solid where it can be seen, and faintly through the parts in front
+      add(Object.assign(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.6, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })), { userData: { shared: true } }));
+      add(Object.assign(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: key === picked ? 0.6 : 0.35, depthTest: false, depthWrite: false })), { userData: { shared: true } }));
+      continue;
+    }
+    if (!f.points) continue;
+    const [p, q] = f.points.map(a => new THREE.Vector3(...a));
+    for (const at of f.distance > 0 ? [p, q] : [p]) {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(r * big, 16, 12), new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.9 }));
+      dot.position.copy(at);
+      add(dot);
+    }
+    if (f.distance > 0) add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p, q]), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true })));
+  }
+  fitRoot.visible = Number($('explode').value) === 0;
+  $('fit').querySelector('ul').replaceChildren(...list.map(({ f, kind, key }) => {
+    const li = document.createElement('li');
+    li.className = kind + (key === picked ? ' picked' : '');
+    li.title = kind === 'expected' ? f.kind === 'overlap' ? 'Meant to overlap, listed in code2cad.json under clearance.pressed' : 'Meant to touch, listed in code2cad.json under clearance.touching' : 'Click to look at it';
+    li.append(key, Object.assign(document.createElement('small'), {
+      textContent: f.kind === 'overlap' ? `${f.volume.toFixed(2)} mm³` : f.kind === 'touch' ? 'touching' : `${f.distance.toFixed(2)} mm`,
+    }));
+    li.onclick = () => {
+      picked = picked === key ? undefined : key;
+      if (picked && f.points) {
+        controls.target.copy(new THREE.Vector3(...f.points[0]).add(new THREE.Vector3(...f.points[1])).multiplyScalar(0.5));
+        controls.update();
+      }
+      drawFit();
+    };
+    return li;
+  }));
+  redraw();
+}
+$('gap').oninput = () => {
+  const value = Number($('gap').value);
+  if ($('gap').value === '' || !(value >= 0)) return;
+  localStorage.setItem(fitStore(), value);
+  drawFit();
+};
 
 // ---- sizes
 
@@ -1094,7 +1191,7 @@ async function poll() {
       : report.focus ? `Built only ${report.focus.length === 1 ? report.focus[0].replaceAll('_', ' ') : `${report.focus.length} parts`}, no checks (${report.seconds.toFixed(1)} s)`
       : report.draft ? 'Draft, not checked'
       : report.problems.length ? 'Built, but checks failed' : `All checks passed (${report.seconds.toFixed(0)} s)`;
-    message([...(notice ? [['bad', notice]] : []), ...(error ? [['bad', error]] : []), ...(report?.problems ?? []).map(p => ['bad', p]), ...(report?.notes ?? []).map(n => ['note', n])]);
+    message([...(notice ? [['bad', notice]] : []), ...(error ? [['bad', error]] : []), ...(report?.problems ?? []).filter(p => !report.clearance || !/^(overlap|gap) .*: |touch, keep /.test(p)).map(p => ['bad', p]), ...(report?.notes ?? []).map(n => ['note', n])]);
   } catch {
     offline(true);
   }

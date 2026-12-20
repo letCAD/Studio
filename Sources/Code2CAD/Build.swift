@@ -16,6 +16,19 @@ public struct Report: Codable {
         public let toggle: Bool
         public var choices: [Double]? = nil  // the only values allowed
     }
+    // how near two parts come, for the viewer to colour and list
+    public struct Fit: Codable {
+        public let a, b: String
+        public let kind: String  // overlap, touch or gap
+        public let distance, volume: Double  // mm and mm³
+        public let points: [[Double]]?  // the nearest point on each, or the middle of the overlap
+        public let file: String?  // the overlap as STL
+        public let expected: Bool  // meant to touch, or to overlap when pressed, in code2cad.json
+    }
+    public struct Clearance: Codable {
+        public let gap, reach: Double  // mm: the gap asked for, and how far pairs were measured
+        public let fits: [Fit]
+    }
     public let id: String
     public let draft: Bool
     public var title = ""
@@ -32,6 +45,7 @@ public struct Report: Codable {
     public var steps: [String: Double]? = nil  // seconds each step took, to time the next build's progress
     public var views: [View] = []
     public var anchors: [String: [Double]]?
+    public var clearance: Clearance? = nil  // nil in drafts and focused builds, which aren't checked
 
     func write(to folder: URL) throws {
         try JSONEncoder().encode(self).write(to: folder.appendingPathComponent("report.json"), options: .atomic)
@@ -114,14 +128,12 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, into
         if !draft { try cache.file("step", into: out.appendingPathComponent("reference/\(name).step")) { try Exporter.writeSTEP(shape: shape, to: $0, name: name) } }
     }
     finish("references")
-    let clashes = draft ? [] : a.clashes
-    for (n, (name, first, second)) in clashes.enumerated() {
-        progress("checks", n, clashes.count, since: stepStart)
-        guard let volume = overlap(first, second) else { report.problems.append("could not check \(name)"); continue }
-        if volume > 0.01 { report.problems.append("overlap \(name): \(mm(volume)) mm3") }
+    if !draft && only == nil {
+        let (clearance, problems) = try checkFit(a, config.clearance, into: out, since: stepStart)
+        report.clearance = clearance
+        report.problems += problems
     }
-
-    if !draft { finish("checks") }
+    if !draft && only == nil { finish("checks") }
     report.steps = steps
     report.layers = layers
     report.notes = a.notes
