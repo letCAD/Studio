@@ -4,7 +4,7 @@ A live viewer for parametric CAD written in plain Swift with [OCCTSwift](https:/
 
 - A slider for every size you mark, a draft in a few seconds, then the exact model
 - Colours marked in the code too, changed with a colour picker without a rebuild
-- The code next to the model: click a part to see its code, click a number to change it (⌘Z undoes), "Save to code" writes slider values into your Swift files
+- The code next to the model: click a part to see its code, click a number to change it. Moving a slider writes its value into your Swift file when you let go, so git shows the file as changed (⌘Z undoes)
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page
 - Pink marks on what a size changes, layers with transparency, a section cut, an exploded view, STL export
 - Checks: each part is one valid, watertight solid, and the pairs you list don't overlap
@@ -38,7 +38,7 @@ Either way you get the `c2c` command. It needs Swift 6.2 or later (Xcode 26 or i
 c2c
 ```
 
-opens your browser at http://localhost:8787. Inside a project it shows the project. Anywhere else it shows a page to choose one: a folder picker, your recent projects, or a path to paste. Any folder or file inside a project works. The first time a project is opened takes a minute or two, to compile OpenCascade.
+opens your browser at http://localhost:8787. Inside a project it shows the project. Anywhere else it shows a page to choose one: a folder picker, your recent projects, or a path to paste. Any folder or file inside a project works. If another model is already shown on that port, it uses the next free one; the same model just opens again. The first time a project is opened takes a minute or two, to compile OpenCascade.
 
 - `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
 - `c2c build [project] [folder] [--params file] [--draft]`: writes the STL and STEP files to `project/out` and runs the checks, without the viewer
@@ -193,7 +193,7 @@ a.notes += built.issues
 
 ### Instant preview
 
-When the model's `body` is written with Shapes (a `var body: some Solid`, or a `func body(...)` whose arguments all have defaults, in `Model`), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2, so Metal on a Mac) until the draft's meshes arrive. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview while sliding*.
+When the model's `body` is written with Shapes (a `var body: some Solid`, or a `func body(...)` whose arguments all have defaults, in `Model`), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2, so Metal on a Mac) until the draft's meshes arrive. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview while sliding*. When a part is isolated and the `body` takes `only:` (like `func body(only: Set<String>? = nil)`), the preview describes just the shown parts too, so a big model previews as fast as the part you're working on.
 
 - **Exact**: the building blocks, `Stack`, placing, mirroring, the booleans, `cut(on:)` profiles, and rounding `.all`, `.vertical`, `.top`, `.bottom` or `.horizontal` edges of a box or a cylinder.
 - **Close**: `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.

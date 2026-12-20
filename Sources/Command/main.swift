@@ -50,6 +50,8 @@ do {
     } catch where command == "view" && modelTree(target) != nil {
         first = target.path  // several models here: the start page shows them as a tree
     }
+    // no model in or above, but some below, like `c2c .` in the folder that holds the package: shown as a tree too
+    if command == "view", project == nil, first == nil, !choose, modelTree(target) != nil { first = target.path }
     if command == "view", project == nil, given == nil || first != nil {
         let port = arguments.first.flatMap(UInt16.init) ?? 8787
         try StartPage(code2cad: code2cad, port: port, open: !arguments.contains("--no-open"), from: from, first: first).run()

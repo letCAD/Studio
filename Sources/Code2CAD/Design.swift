@@ -6,12 +6,13 @@ public protocol Design: SendableMetatype {
     init()
     static var parameters: [Parameter<Self>] { get }
     func assemble(draft: Bool, only: Set<String>?) throws -> Assembly  // only: the parts to build, nil for all
-    // the instant preview as JSON, from the Shapes library, for a model whose `body` is written with it
-    func preview() -> String?
+    // the instant preview as JSON, from the Shapes library, for a model whose `body` is written with it.
+    // only: the parts focused in the viewer, nil for all; a body that takes `only:` describes just those
+    func preview(only: Set<String>?) -> String?
 }
 
 extension Design {
-    public func preview() -> String? { nil }
+    public func preview(only: Set<String>?) -> String? { nil }
 }
 
 // everything one build of the model gives

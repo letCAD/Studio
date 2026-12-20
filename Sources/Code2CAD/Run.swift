@@ -27,7 +27,10 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
         let place = Project(root: root, folder: URL(fileURLWithPath: folder), sources: URL(fileURLWithPath: sources), module: module)
         switch arguments.first {
         case "view":
-            try Server<D>(project: place, code2cad: URL(fileURLWithPath: code2cad), open: open, port: arguments.dropFirst().first.flatMap(UInt16.init) ?? 8787).run()
+            let asked = arguments.dropFirst().first.flatMap(UInt16.init) ?? 8787
+            let port = viewerPort(for: place, from: asked)
+            if port != asked { print("Port \(asked) shows another model, this one is on \(port)") }
+            try Server<D>(project: place, code2cad: URL(fileURLWithPath: code2cad), open: open, port: port).run()
         case "build":
             Messenger.setDefaultTraceLevel(.warning)
             let out = URL(fileURLWithPath: arguments.dropFirst().first ?? "out")
@@ -57,6 +60,7 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
 private struct SketchRequest: Decodable {
     let values: [String: Double]
     let defaults: [String: Double]?  // sizes in newer code than this program
+    let only: [String]?  // the parts focused in the viewer, nil for all
 }
 
 private func sketch<D: Design>(_ design: D.Type) -> Never {
@@ -70,7 +74,7 @@ private func sketch<D: Design>(_ design: D.Type) -> Never {
             let request = try JSONDecoder().decode(SketchRequest.self, from: Data(line.utf8))
             let standard = try D(values: request.defaults ?? [:], checked: false)
             let model = try D(values: request.values, on: standard)
-            answer(model.preview() ?? #"{"none":true}"#)
+            answer(model.preview(only: request.only.map(Set.init)) ?? #"{"none":true}"#)
         } catch {
             let text = String(decoding: (try? JSONEncoder().encode(["error": "\(error)"])) ?? Data(), as: UTF8.self)
             answer(text)
@@ -78,3 +82,46 @@ private func sketch<D: Design>(_ design: D.Type) -> Never {
     }
     exit(0)
 }
+
+// The port to show the model on: the one asked for when it's free or already shows this model (the server then
+// just opens it), otherwise the next one that is, so `c2c` in another model doesn't open the one already running
+func viewerPort(for project: Project, from asked: UInt16) -> UInt16 {
+    let folder = project.folder.standardizedFileURL.path
+    var port = asked
+    while port < asked &+ 20 {
+        switch shown(on: port) {
+        case .free: return port
+        case .model(let other) where other == folder: return port
+        default: port += 1
+        }
+    }
+    return asked
+}
+
+enum PortUse: Equatable {
+    case free
+    case model(String)  // a code2CAD viewer, showing the model in this folder
+    case other  // something else: the start page, another server
+}
+
+// asks the viewer that may be running there which model it shows
+func shown(on port: UInt16) -> PortUse {
+    guard let url = URL(string: "http://localhost:\(port)/folders") else { return .other }
+    let answer = Answer()
+    let done = DispatchSemaphore(value: 0)
+    URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 2)) { data, _, error in
+        if let error = error as? URLError, error.code == .cannotConnectToHost {
+            answer.use = .free
+        } else if let data, let folders = try? JSONDecoder().decode(Shown.self, from: data) {
+            answer.use = .model(URL(fileURLWithPath: folders.current).standardizedFileURL.path)
+        }
+        done.signal()
+    }.resume()
+    done.wait()
+    return answer.use
+}
+
+private struct Shown: Decodable { let current: String }
+
+// set once by the request, read after it has finished
+private final class Answer: @unchecked Sendable { var use = PortUse.other }

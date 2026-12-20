@@ -194,13 +194,15 @@ function paintColors() {
     const shared = mine.length && mine.map(p => partColor(p.name)).reduce((a, b) => a === b ? a : undefined);
     g.mark = own || shared || undefined;
     const shown = g.mark ? hex(g.mark.value) : mine[0]?.tint ?? g.color;
-    g.swatch.style.background = `#${shown.toString(16).padStart(6, '0')}`;
+    g.shown = `#${shown.toString(16).padStart(6, '0')}`;
+    g.swatch.style.background = g.shown;
     g.swatch.classList.toggle('editable', !!g.mark);
     g.picker.hidden = !g.mark;
     if (g.mark && !picking) g.picker.value = g.mark.value.toLowerCase();
     g.swatch.title = g.mark ? `Colour, saved to ${g.mark.file}` : 'Mark a colour in the code to change it here: // code2cad: color part';
   }
   drawSelection();
+  tintSizes();
 }
 
 async function pickColor(g, value, save) {
@@ -680,6 +682,7 @@ function filterSizes() {
     if (!hide) count++;
   }
   for (const section of $('sizes').children) section.classList.toggle('unrelated', !section.querySelector('.size:not(.unrelated)'));
+  tintSizes();
   const filtering = !!(layer?.file && relatedSizes(code, layer.file, layer.find, 1));
   $('size-filter').hidden = !filtering;
   if (!filtering) return;
@@ -687,6 +690,20 @@ function filterSizes() {
   $('size-filter').lastChild.textContent = allSizes ? `Only ${layer.label}'s` : 'Show all sizes';
 }
 $('size-filter').lastChild.onclick = () => { allSizes = !allSizes; filterSizes(); };
+
+// a slider that only one layer's code reads, through the functions it calls, takes that layer's colour, changed or not;
+// sizes several layers share, or none reads, keep the usual one
+function tintSizes() {
+  const readers = groups.filter(g => g.file && g.shown).map(g => ({ g, reads: relatedSizes(code, g.file, g.find) })).filter(r => r.reads);
+  for (const [key, i] of inputs) {
+    const place = places.get(key);
+    const mine = readers.filter(r => r.reads(place.owner, place.field));
+    const tint = mine.length === 1 ? mine[0].g.shown : '';
+    if (tint) i.slider.style.setProperty('--fill', tint);  // on the slider itself, so its copy in the code has it too
+    else i.slider.style.removeProperty('--fill');
+    i.slider.title = tint ? `Changes ${mine[0].g.label}` : '';
+  }
+}
 
 // only the sizes that differ from the Swift defaults
 function current() {
@@ -701,7 +718,7 @@ function mark() {
     i.pick?.draw(Number(i.number.value));
   }
   for (const section of $('sizes').children) section.firstChild.dataset.changed = section.querySelectorAll('.changed').length || '';
-  $('save').disabled = unsaved().length === 0;
+  $('save').hidden = $('save').disabled = unsaved().length === 0;  // sizes write themselves, this is left for a write that failed
   $('reset').disabled = Object.keys(now).length === 0;
   if (JSON.stringify(now) !== drawnTrials) drawCode();
 }
@@ -876,7 +893,29 @@ function changed() {
   mark();
   sketch();
   if ($('live').checked) rebuild();
+  writeLater();
 }
+
+// a size let go of goes into its Swift file, so git sees it; a short wait keeps arrow-key steps to one write and one ⌘Z
+let writeTimer;
+function writeLater() {
+  clearTimeout(writeTimer);
+  writeTimer = setTimeout(() => {
+    if (editing || holding) return writeLater();  // the code's own number saves itself, a drag writes when it ends
+    steps = steps.then(async () => {
+      const edits = unsaved();
+      if (!edits.length) return;
+      notice = '';
+      if (await saveNumbers(edits)) keepHistory([...history.undo, edits], []);
+      drawCode();
+      mark();
+    });
+  }, 400);
+}
+// while a size's slider is held, the panel isn't rebuilt under it
+let holding = false;
+$('sizes').addEventListener('pointerdown', () => { holding = true; });
+for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => { holding = false; }, true);
 
 // ---- instant preview: the model drawn on the GPU from its Shapes tree, while a slider moves and until the draft is built
 
@@ -886,12 +925,13 @@ async function sketch() {
   if (!sketchable || !$('instant').checked) return;
   if (sketching) { sketchAgain = true; return; }  // one at a time, the latest sizes next
   sketching = true;
-  const asked = JSON.stringify(current());
   try {
     const response = await post('/sketch', current());
     const tree = response.ok ? await response.json() : null;
     if (tree?.none) sketchable = false;
-    else if (tree && !tree.error && asked === JSON.stringify(current()) && !(shown.report && builtAsShown(shown.report))) showSketch(tree);
+    // shown even when the slider has moved on meanwhile, as it always has during a drag: it is newer than what is
+    // on screen, and the next answer, for the latest sizes, follows straight after
+    else if (tree && !tree.error && !(shown.report && builtAsShown(shown.report))) showSketch(tree);
   } catch { /* the builder is away, the poll says so */ }
   sketching = false;
   if (sketchAgain) { sketchAgain = false; sketch(); }
@@ -977,7 +1017,7 @@ async function poll() {
     markError(error);
     if (report) {
       const now = JSON.stringify(report.values.map(v => [v.key, v.group, v.label, v.min, v.max, v.standard, v.choices])); // the JSON order varies
-      if (now !== definitions) {
+      if (now !== definitions && !holding) {
         const kept = edited && current();
         definitions = now;
         makeSizes(report.values.map(v => ({ ...v, value: kept ? kept[v.key] ?? v.standard : v.value })));
