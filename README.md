@@ -8,7 +8,7 @@ A live viewer for parametric CAD written in plain Swift with [OCCTSwift](https:/
 - Pink marks on what a size changes, layers with transparency, a section cut, an exploded view, STL export
 - Checks: each part is one valid, watertight solid, and the pairs you list don't overlap
 
-macOS 13 or later, Swift 6.1.
+macOS 13 or later, Swift 6.2.
 
 ## Install
 
@@ -29,7 +29,7 @@ make install
 
 `make install` links `c2c` into `~/.local/bin` (`make install PREFIX=/usr/local` for another place) and keeps using the clone, so `git pull` and `make install` again to update, and keep the folder where it is. `make uninstall` removes the link.
 
-Either way you get the `c2c` command. It needs Swift 6.1 or later (Xcode 16.3 or its command line tools), because it compiles the project you open.
+Either way you get the `c2c` command. It needs Swift 6.2 or later (Xcode 26 or its command line tools), because it compiles the project you open.
 
 ## Use
 
