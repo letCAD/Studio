@@ -45,10 +45,9 @@ struct CamCover: Solid {
         Revolved(halfSection)
             .subtracting {
                 // each box crosses the skirt, so it makes two slots: the skirt squeezes in, then springs back
-                let pairs = Int(slots.rounded()) / 2
-                for i in 0..<pairs {
-                    Box(diameter, 1.2, length * 0.8).offset(z: -length - 0.01).rotated(180 / Double(pairs) * Double(i))
-                }
+                Box(diameter, 1.2, length * 0.8)
+                    .offset(z: -length - 0.01)
+                    .repeated(Int(slots.rounded()) / 2, over: 180)
             }
     }
 }

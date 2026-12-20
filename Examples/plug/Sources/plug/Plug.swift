@@ -44,12 +44,10 @@ struct Plug: Solid {
         }
         .adding {
             // each box crosses the stem, so it makes two ribs, opposite each other
-            let pairs = Int(ribPairs.rounded())
-            for i in 0..<pairs {
-                Box(hole + 2 * grip, 0.6, length - tip)
-                    .offset(z: tip)
-                    .rotated(45 + 180 / Double(pairs) * Double(i))
-            }
+            Box(hole + 2 * grip, 0.6, length - tip)
+                .offset(z: tip)
+                .repeated(Int(ribPairs.rounded()), over: 180)
+                .rotated(45)
         }
         .subtracting {
             if split > 0.5 {
