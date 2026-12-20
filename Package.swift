@@ -8,6 +8,7 @@ let package = Package(
         .executable(name: "c2c", targets: ["Command"]),
         .library(name: "Code2CAD", targets: ["Code2CAD"]),
         .library(name: "Shapes", targets: ["Shapes"]),
+        .library(name: "Parts", targets: ["Parts"]),
     ],
     dependencies: [
         .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", exact: "4.0.2")
@@ -20,6 +21,10 @@ let package = Package(
         .target(name: "Code2CAD", dependencies: ["Code2CADCore", .product(name: "OCCTSwift", package: "OCCTSwift")], exclude: ["viewer"]),
         // a declarative way to write the model, like SwiftUI. It uses OCCTSwift only, never code2CAD, so it can move to its own package
         .target(name: "Shapes", dependencies: [.product(name: "OCCTSwift", package: "OCCTSwift")]),
+        // standard parts with their real sizes: screws, nuts, inserts, holes, bearings, extrusion, connectors.
+        // It uses Shapes only, so it can move to its own package with it
+        .target(name: "Parts", dependencies: ["Shapes"]),
+        .testTarget(name: "PartsTests", dependencies: ["Parts", "Shapes"]),
         .testTarget(name: "ShapesTests", dependencies: ["Shapes", .product(name: "OCCTSwift", package: "OCCTSwift")]),
     ]
 )
