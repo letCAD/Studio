@@ -597,9 +597,9 @@ function makeSizes(values) {
       slider.value = number.value;
       changed();
     });
-    const restore = Object.assign(document.createElement('button'), { className: 'restore', textContent: '×', title: `Back to ${v.standard}`, ariaLabel: `${v.label}, back to ${v.standard}` });
+    const restore = Object.assign(document.createElement('button'), { className: 'restore', textContent: '×' });
     restore.onclick = () => {
-      number.value = slider.value = v.standard;
+      number.value = slider.value = committed(v.key);
       (box ?? slider).focus(); // the button is hidden now
       changed();
     };
@@ -626,11 +626,11 @@ function makeSizes(values) {
       row.classList.add('choices');
       row.replaceChildren(name, restore, pick.element);
       label.htmlFor = pick.element.tagName === 'SELECT' ? v.key : '';
-      restore.onclick = () => { number.value = slider.value = v.standard; pick.element.focus(); changed(); };
+      restore.onclick = () => { number.value = slider.value = committed(v.key); pick.element.focus(); changed(); };
     }
     for (const event of ['focusin', 'pointerdown']) row.addEventListener(event, e => { if (!e.target.closest('.eye')) showSizeCode(v.key); });
     sections.get(v.group).append(row);
-    inputs.set(v.key, { row, number, slider, box, pick, choices: v.choices, standard: v.standard });
+    inputs.set(v.key, { row, number, slider, box, pick, restore, tick, label: v.label, min: v.min, max: v.max, choices: v.choices, standard: v.standard });
   }
   mark();
   filterSizes();
@@ -723,16 +723,34 @@ function current() {
   return Object.fromEntries([...inputs].filter(([, i]) => Number(i.number.value) !== i.standard).map(([k, i]) => [k, Number(i.number.value)]));
 }
 
+// the code is what counts: a size is changed when its value isn't the one in the last commit
+function committed(key) {
+  const place = placeOf(key);
+  if (!place) return inputs.get(key)?.standard;
+  const hunk = gitLines.get(place.file)?.hunks?.find(h => place.line >= h.at && place.line < h.at + h.count);
+  if (!hunk) return Number(place.old);
+  const pattern = new RegExp(`^\\s*(?:public )?var ${places.get(key).field}: Double = ([\\d.]+)`);
+  const old = (hunk.old.length === hunk.count ? [hunk.old[place.line - hunk.at]] : hunk.old).map(l => l?.match(pattern)).find(Boolean);
+  return old ? Number(old[1]) : Number(place.old);  // a line the last commit didn't have: what the file says now
+}
+function committedSizes() {
+  return Object.fromEntries([...inputs.keys()].map(k => [k, committed(k)]));
+}
+
 function mark() {
   const now = current();
   for (const [key, i] of inputs) {
-    i.row.classList.toggle('changed', key in now);
+    const base = committed(key);
+    i.row.classList.toggle('changed', Number(i.number.value) !== base);
+    i.restore.title = `Back to ${base}, as in the last commit`;
+    i.restore.ariaLabel = `${i.label}, back to ${base}`;
+    i.tick.style.setProperty('--at', Math.min(1, Math.max(0, (base - i.min) / (i.max - i.min))));
     if (i.box) i.box.checked = Number(i.number.value) > 0.5;
     i.pick?.draw(Number(i.number.value));
   }
   for (const section of $('sizes').children) section.firstChild.dataset.changed = section.querySelectorAll('.changed').length || '';
   $('save').hidden = $('save').disabled = unsaved().length === 0;  // sizes write themselves, this is left for a write that failed
-  $('reset').disabled = Object.keys(now).length === 0;
+  $('reset').disabled = !$('sizes').querySelector('.size.changed');
   if (JSON.stringify(now) !== drawnTrials) drawCode();
 }
 
@@ -1003,7 +1021,7 @@ function hideSketch() {
 $('instant').onchange = () => { if ($('instant').checked) sketch(); else { hideSketch(); arrange(); } };
 
 $('build').onclick = rebuild;
-$('reset').onclick = () => { setSizes({}); changed(); };
+$('reset').onclick = () => { setSizes(committedSizes()); changed(); };  // every size back to the last commit
 $('save').onclick = () => {
   steps = steps.then(async () => {
     const edits = unsaved();
@@ -1103,6 +1121,7 @@ async function loadCode(version) {
   gitLines = new Map(files.map(f => [f.name, f.git]));
   refreshGit();
   filterSizes();
+  mark();  // changed or not comes from the last commit
   drawCode();
 }
 
