@@ -32,11 +32,12 @@ struct Plug: Solid {
         Stack(.down) {
             Cylinder(d: headDiameter, h: headHeight)
                 .rounded(headHeight * dome, edges: .top)
-            stemBody
+            shank
         }
     }
 
-    @SolidBuilder var stemBody: some Solid {
+    // the stem with its ribs, standing on its tip
+    private var shank: some Solid {
         Stack(.up) {
             Cone(d1: stem - tip, d2: stem, h: tip)
             Cylinder(d: stem, h: length - tip)

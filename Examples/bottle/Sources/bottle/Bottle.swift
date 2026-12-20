@@ -2,7 +2,7 @@ import Shapes
 
 // The bottle: a half section turned around the Z axis, rounded at the foot, hollowed and threaded at the neck.
 // It stands on z = 0.
-struct Bottle {
+struct Bottle: Solid {
     // code2cad: 30...90 Bottle: Diameter
     var diameter: Double = 56
     // code2cad: 60...220 Bottle: Height
@@ -14,7 +14,7 @@ struct Bottle {
     // code2cad: 0...12 Bottle: Foot rounding
     var foot: Double = 6
     // code2cad: color
-    var color = "#7fb8d8"
+    var color = "#d6d6d6"
 
     // code2cad: 20, 24, 28, 33, 38 Neck: Diameter
     var neckDiameter: Double = 28
@@ -22,6 +22,8 @@ struct Bottle {
     var neckHeight: Double = 16
     // code2cad: 2, 2.5, 3, 4 Neck: Thread pitch
     var pitch: Double = 3
+
+    var smooth = false  // without the thread, for a quick draft; set by the Model
 
     var threadDepth: Double { 1.2 }
     var neckRadius: Double { neckDiameter / 2 }
@@ -43,15 +45,15 @@ struct Bottle {
     // the outside alone, to measure what it holds
     var outside: some Solid { Revolved(halfSection) }
 
-    @SolidBuilder func body(threaded: Bool = true) -> some Solid {
+    var body: some Solid {
         let shell = outside
             .rounded(foot, edges: .bottom.and(.circles))
             .hollow(wall: wall, open: .top)
-        if threaded {
+        if smooth {
+            shell
+        } else {
             // turned so the revolved seam is away from where the thread starts
             shell.rotated(75).threaded(core: neckRadius, depth: threadDepth, pitch: pitch, from: threadFrom, to: threadTo)
-        } else {
-            shell
         }
     }
 }

@@ -1,7 +1,7 @@
 import Shapes
 
-// The cap, with a lip below it that slides into the cup.
-struct Cap {
+// The cap, with a lip below it that slides into the cup. It stands on the bottom of its lip at z = 0.
+struct Cap: Solid {
     // code2cad: 1...5 Cap: Top
     var top: Double = 2
     // code2cad: 2...15 Cap: Lip depth
@@ -13,13 +13,15 @@ struct Cap {
     // code2cad: color
     var color = "#e8994a"
 
-    @SolidBuilder func body(_ e: Enclosure) -> some Solid {
-        let lip = e.innerRadius - e.fit
-        let shell = e.innerHeight + top - e.splitHeight
+    var enclosure = Enclosure()  // the sizes it shares with the cup, set by the Model
 
+    var lip: Double { enclosure.innerRadius - enclosure.fit }
+    var shell: Double { enclosure.innerHeight + top - enclosure.splitHeight }  // above the lip
+
+    var body: some Solid {
         Stack(.up) {
             Cylinder(r: lip, h: lipDepth)
-            Cylinder(r: e.outerRadius, h: shell)
+            Cylinder(r: enclosure.outerRadius, h: shell)
         }
         .subtracting {
             // open at the bottom, closed by the top
@@ -27,14 +29,13 @@ struct Cap {
         }
         .chamfered(0.8, edges: .top)
         .cut(on: .top, depth: 0.6) {
-            if label > 0.5 { Text("LSH20", size: e.innerRadius * 0.45) }
+            if label > 0.5 { Text("LSH20", size: enclosure.innerRadius * 0.45) }
         }
-        .offset(z: e.splitHeight - lipDepth)
     }
 
     // the lip must not touch the battery
-    func notes(_ e: Enclosure) -> [String] {
-        let room = e.innerRadius - e.fit - lipWall - e.battery.radius
+    var notes: [String] {
+        let room = lip - lipWall - enclosure.battery.radius
         return room < 0 ? ["The cap's lip is \(mm(-room)) mm into the battery: more clearance or a thinner lip"] : []
     }
 }

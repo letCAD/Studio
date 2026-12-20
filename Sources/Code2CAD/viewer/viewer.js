@@ -704,17 +704,16 @@ function filterSizes() {
 }
 $('size-filter').lastChild.onclick = () => { allSizes = !allSizes; filterSizes(); };
 
-// a slider that only one layer's code reads, through the functions it calls, takes that layer's colour, changed or not;
-// sizes several layers share, or none reads, keep the usual one
+// a slider takes the colour of the layer whose struct declares its size, changed or not: `var diameter` in `struct Battery`
+// is the Battery layer's. Sizes of a struct that is no layer's, like the model or what parts share, keep the usual one
 function tintSizes() {
-  const readers = groups.filter(g => g.file && g.shown).map(g => ({ g, reads: relatedSizes(code, g.file, g.find) })).filter(r => r.reads);
+  const declared = g => g.shown && g.find?.match(/^(?:struct|extension|class|enum)\s+(\w+)/)?.[1];
   for (const [key, i] of inputs) {
-    const place = places.get(key);
-    const mine = readers.filter(r => r.reads(place.owner, place.field));
-    const tint = mine.length === 1 ? mine[0].g.shown : '';
-    if (tint) i.slider.style.setProperty('--fill', tint);  // on the slider itself, so its copy in the code has it too
+    const owner = places.get(key).owner;
+    const layer = groups.find(g => declared(g) === owner);
+    if (layer) i.slider.style.setProperty('--fill', layer.shown);  // on the slider itself, so its copy in the code has it too
     else i.slider.style.removeProperty('--fill');
-    i.slider.title = tint ? `Changes ${mine[0].g.label}` : '';
+    i.slider.title = layer ? `A size of ${layer.label}` : '';
   }
 }
 
@@ -1131,6 +1130,11 @@ function paint(line) {
   let html = '', at = 0;
   for (const m of line.matchAll(token)) {
     const tag = m[1] ? 'i' : m[2] ? 'q' : m[3] ? 'b' : m[4] ? 'var' : m[5] ? 'em' : m[6] ? 's' : 'u';
+    if (m[2] && /^"#[0-9A-Fa-f]{6}"$/.test(m[2])) {  // a colour: its opening quote is drawn as a swatch, same width, click to pick
+      html += `${escape(line.slice(at, m.index))}<q class="color" data-column="${m.index + 1}" data-value="${m[2].slice(1, -1)}"><b style="background:${m[2].slice(1, -1)}">"</b>${m[2].slice(1)}</q>`;
+      at = m.index + m[0].length;
+      continue;
+    }
     html += `${escape(line.slice(at, m.index))}<${tag}${m[4] ? ` data-column="${m.index}"` : ''}>${escape(m[0])}</${tag}>`;
     at = m.index + m[0].length;
   }
@@ -1321,11 +1325,50 @@ editor.addEventListener('click', e => {
     const at = Number(v.dataset.column);
     return column >= at && column <= at + (v.dataset.file ?? v.textContent).length;
   });
+  const color = [...(row?.querySelectorAll('q.color') ?? [])].find(q => {
+    const at = Number(q.dataset.column);
+    return column >= at - 1 && column <= at + 7;
+  });
+  if (color) return pickCodeColor(color, Number(lines.length - 1));
   if (!number) return;
   typingAt = null;
   editor.remove();  // the number's own field takes the click; the textarea comes back when it closes
   editNumber(number);
 });
+
+// a colour in the code, changed with the system's picker: shown while picking, saved when it closes
+function pickCodeColor(q, line) {
+  const file = shownFile, column = Number(q.dataset.column), old = q.dataset.value;
+  const mark = codeColors.find(c => c.file === file && c.line === line && c.column === column);
+  const input = Object.assign(document.createElement('input'), { type: 'color', value: old.toLowerCase(), ariaLabel: 'Colour' });
+  const chip = q.querySelector('b').getBoundingClientRect();
+  input.style.cssText = `position:fixed;left:${chip.left}px;top:${chip.bottom}px;width:1px;height:1px;opacity:0;border:0;padding:0`;
+  document.body.append(input);
+  const cased = v => old === old.toUpperCase() ? v.toUpperCase() : v.toLowerCase();
+  const show = v => {
+    q.querySelector('b').style.background = v;
+    if (mark) { picking ??= { old }; mark.value = cased(v); paintColors(); }
+  };
+  input.oninput = () => show(input.value);
+  let done = false;
+  const finish = async () => {
+    if (done) return;
+    done = true;
+    input.remove();
+    picking = undefined;
+    const value = cased(input.value);
+    if (value === old) { if (mark) { mark.value = old; paintColors(); } return; }
+    notice = '';
+    const edit = { file, line, column, old, new: value };
+    if (await saveNumbers([edit])) keepHistory([...history.undo, [edit]], []);
+    else { if (mark) { mark.value = old; paintColors(); } show(old); }
+    drawCode();
+  };
+  input.onchange = finish;
+  input.onblur = () => setTimeout(finish, 0);
+  setTimeout(() => addEventListener('pointerdown', finish, { once: true, capture: true }));  // the picker closed without a change
+  try { input.showPicker(); } catch { input.click(); }
+}
 
 async function saveDraft(file = shownFile) {
   const draft = drafts.get(file);

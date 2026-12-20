@@ -10,18 +10,29 @@ struct Model {
 }
 
 extension Model {
-    // the whole case: the parts that are printed, and the battery as a ghost
-    @SolidBuilder func body(only: Set<String>? = nil) -> some Solid {
-        if only?.contains("cup") ?? true { cup.body(enclosure).part("cup") }
-        if only?.contains("cap") ?? true { cap.body(enclosure).part("cap") }
-        enclosure.battery.ghost("battery")
+    // the same parts, each with the sizes they share
+    var fitted: Model {
+        var m = self
+        m.cup.enclosure = enclosure
+        m.cap.enclosure = enclosure
+        return m
+    }
+
+    // the whole case, put together around the battery standing on z = 0: the printed parts, and the battery as a ghost
+    func body(only: Set<String>? = nil) -> some Solid {
+        let m = fitted
+        return Group {
+            if only?.contains("cup") ?? true { m.cup.offset(z: -m.cup.floor).part("cup") }
+            if only?.contains("cap") ?? true { m.cap.offset(z: enclosure.splitHeight - m.cap.lipDepth).part("cap") }
+            enclosure.battery.ghost("battery")
+        }
     }
 
     // the viewer asks for one part ("cap") to show it alone, or nil for everything
     func build(draft: Bool, only: Set<String>? = nil) throws -> Assembly {
         let built = body(only: only).build()
         var a = Assembly(parts: built.printed, references: built.ghosts)
-        a.notes = cap.notes(enclosure) + built.issues
+        a.notes = fitted.cap.notes + built.issues
 
         if only == nil, let cupShape = built["cup"], let capShape = built["cap"], let battery = built["battery"] {  // checks need every part
             a.clashes = [("cap / cup", capShape, cupShape), ("battery / cup", battery, cupShape), ("battery / cap", battery, capShape)]

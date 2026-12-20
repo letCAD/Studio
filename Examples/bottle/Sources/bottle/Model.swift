@@ -11,10 +11,22 @@ struct Model {
 }
 
 extension Model {
-    // the draft skips the threads, the slowest step, so sliding stays quick
-    @SolidBuilder func body(only: Set<String>? = nil, draft: Bool = false) -> some Solid {
-        if only?.contains("bottle") ?? true { bottle.body(threaded: !draft).part("bottle") }
-        if only?.contains("cap") ?? true { cap.body(bottle, threaded: !draft).part("cap") }
+    // the same parts, each with what it shares: the cap gets the bottle's neck. A draft leaves out the threads,
+    // the slowest step, so sliding stays quick
+    func fitted(draft: Bool = false) -> Model {
+        var m = self
+        m.bottle.smooth = draft
+        m.cap.bottle = m.bottle
+        m.cap.smooth = draft
+        return m
+    }
+
+    func body(only: Set<String>? = nil, draft: Bool = false) -> some Solid {
+        let m = fitted(draft: draft)
+        return Group {
+            if only?.contains("bottle") ?? true { m.bottle.part("bottle") }
+            if only?.contains("cap") ?? true { m.cap.part("cap") }
+        }
     }
 
     func build(draft: Bool, only: Set<String>? = nil) throws -> Assembly {

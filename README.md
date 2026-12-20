@@ -43,7 +43,7 @@ opens your browser at http://localhost:8787. Inside a project it shows the proje
 - `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
 - `c2c build [project] [folder] [--params file] [--draft]`: writes the STL and STEP files to `project/out` and runs the checks, without the viewer
 
-Try it on the examples: `c2c Examples/box` (written with OCCTSwift directly), or `c2c Examples/lsh20`, `Examples/plug` and `Examples/bottle` for ones written with Shapes. Without installing, run `swift run c2c Examples/box` in this folder.
+Try it on the examples: `c2c Examples/box` (written with OCCTSwift directly), or `c2c Examples/cube`, `Examples/lsh20`, `Examples/plug`, `Examples/cam-cover` and `Examples/bottle` for ones written with Shapes. Without installing, run `swift run c2c Examples/box` in this folder.
 
 ## What your project needs
 
@@ -191,7 +191,7 @@ Box(60, 40, 25)
 
 ```swift
 let built = Group {
-    cup.body(enclosure).part("cup")
+    cup.part("cup")
     enclosure.battery.ghost("battery")
 }.build()
 a.parts = built.printed
@@ -207,7 +207,7 @@ When the model's `body` is written with Shapes (a `var body: some Solid`, or a `
 - **Close**: curves of an `Outline` are drawn as short lines, a `Loft` goes straight from outline to outline, a `Cable` has tight corners; `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.
 - **Not drawn**: threads; chamfers, drafts, other edge rules and several radii in one step show sharp or upright; `Swept` and `Imported` keep their mesh from the last build; `.applying` steps are skipped, and a part containing a raw OCCTSwift `Shape` keeps its mesh from the last build. Edges aren't outlined. On a high-resolution screen the preview draws fewer pixels while it can't keep up.
 
-`Examples/lsh20` is a round case for a D cell written this way: `c2c Examples/lsh20`. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `c2c Examples/bottle`. A project of your own depends on this repository for it, `.package(url: "https://github.com/s4cha/code2CAD.git", branch: "main")` and `.product(name: "Shapes", package: "code2CAD")`, and c2c compiles it with the model.
+`Examples/cube` is the smallest model, a cube with rounded edges: start there. `Examples/lsh20` is a round case for a D cell: each part is a `Solid` with its own sizes and a `var body`, the sizes the parts agree on are in one `Enclosure` struct, and the `Model` hands them out and puts the parts in place, so any part also builds on its own. `Examples/plug` and `Examples/cam-cover` are covers for flat-pack furniture, a push-in plug for a screw hole and a snap-in cover for a cam lock. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `c2c Examples/bottle`. A project of your own depends on this repository for it, `.package(url: "https://github.com/s4cha/code2CAD.git", branch: "main")` and `.product(name: "Shapes", package: "code2CAD")`, and c2c compiles it with the model.
 
 ## How it works
 

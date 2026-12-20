@@ -1,8 +1,9 @@
 import Shapes
 
 // The screw cap: a knurled cylinder with the thread's groove inside, the name engraved on top and a loop to
-// clip it to a bag. The threads are fixed to z = 0, so the groove drawn at the bottle's height fits its thread.
-struct Cap {
+// clip it to a bag. The threads are fixed to z = 0, so the cap is drawn where it sits on the bottle, and its groove
+// fits the bottle's thread.
+struct Cap: Solid {
     // code2cad: 1...4 Cap: Wall
     var wall: Double = 2
     // code2cad: 1...4 Cap: Top
@@ -14,15 +15,19 @@ struct Cap {
     // code2cad: toggle Cap: Loop
     var loop: Double = 1
     // code2cad: color
-    var color = "#e8994a"
+    var color = "#000000"
 
-    func hole(_ b: Bottle) -> Double { b.neckRadius + fit }
-    func outerRadius(_ b: Bottle) -> Double { hole(b) + b.threadDepth + wall }
-    func bottom(_ b: Bottle) -> Double { b.neckStart + 1 }  // a little above the shoulder
+    var bottle = Bottle()  // the neck it screws on, set by the Model
+    var smooth = false  // without the groove, for a quick draft
 
-    @SolidBuilder func body(_ b: Bottle, threaded: Bool = true) -> some Solid {
-        let r = outerRadius(b)
-        let height = b.height - bottom(b) + top
+    var hole: Double { bottle.neckRadius + fit }
+    var outerRadius: Double { hole + bottle.threadDepth + wall }
+    var bottom: Double { bottle.neckStart + 1 }  // a little above the shoulder
+
+    var body: some Solid {
+        let b = bottle
+        let r = outerRadius
+        let height = b.height - bottom + top
         let ribCount = Int(ribs.rounded())
 
         Cylinder(r: r, h: height)
@@ -33,14 +38,14 @@ struct Cap {
                 }
             }
             .chamfered(0.8, edges: .top)
-            .offset(z: bottom(b))
+            .offset(z: bottom)
             .subtracting {
-                let groove = Cylinder(r: hole(b), h: b.height - bottom(b) + 1).offset(z: bottom(b) - 1)
-                if threaded {
-                    groove.rotated(75).threaded(core: hole(b), depth: b.threadDepth, pitch: b.pitch,
-                                                from: b.threadFrom - 0.5, to: b.threadTo + 0.5)
-                } else {
+                let groove = Cylinder(r: hole, h: b.height - bottom + 1).offset(z: bottom - 1)
+                if smooth {
                     groove
+                } else {
+                    groove.rotated(75).threaded(core: hole, depth: b.threadDepth, pitch: b.pitch,
+                                                from: b.threadFrom - 0.5, to: b.threadTo + 0.5)
                 }
             }
             // a lead-in on the rim the cut just made, to find the thread

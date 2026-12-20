@@ -5,16 +5,24 @@ import Shapes
 // One plug, with a piece of panel around it to try the fit. All sizes in mm.
 struct Model {
     var plug = Plug()
+    var panel = Panel()
 }
 
 extension Model {
-    @SolidBuilder var body: some Solid {
-        plug.part("plug")
-        // 16 mm chipboard with the hole, shown and never printed
-        Box(30, 30, 16)
-            .subtracting { Cylinder(d: plug.hole, h: plug.depth + 1).offset(z: 16 - plug.depth) }
-            .offset(z: -16)
-            .ghost("panel")
+    // the panel has the plug's hole
+    var fitted: Model {
+        var m = self
+        m.panel.hole = plug.hole
+        m.panel.depth = plug.depth
+        return m
+    }
+
+    var body: some Solid {
+        let m = fitted
+        return Group {
+            m.plug.part("plug")
+            m.panel.offset(z: -m.panel.thickness).ghost("panel")  // its face at z = 0, where the head sits
+        }
     }
 
     func build(draft: Bool) throws -> Assembly {
