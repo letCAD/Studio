@@ -691,17 +691,16 @@ function filterSizes() {
 }
 $('size-filter').lastChild.onclick = () => { allSizes = !allSizes; filterSizes(); };
 
-// a slider that only one layer's code reads, through the functions it calls, takes that layer's colour, changed or not;
-// sizes several layers share, or none reads, keep the usual one
+// a slider takes the colour of the layer whose struct declares its size, changed or not: `var diameter` in `struct Battery`
+// is the Battery layer's. Sizes of a struct that is no layer's, like the model or what parts share, keep the usual one
 function tintSizes() {
-  const readers = groups.filter(g => g.file && g.shown).map(g => ({ g, reads: relatedSizes(code, g.file, g.find) })).filter(r => r.reads);
+  const declared = g => g.shown && g.find?.match(/^(?:struct|extension|class|enum)\s+(\w+)/)?.[1];
   for (const [key, i] of inputs) {
-    const place = places.get(key);
-    const mine = readers.filter(r => r.reads(place.owner, place.field));
-    const tint = mine.length === 1 ? mine[0].g.shown : '';
-    if (tint) i.slider.style.setProperty('--fill', tint);  // on the slider itself, so its copy in the code has it too
+    const owner = places.get(key).owner;
+    const layer = groups.find(g => declared(g) === owner);
+    if (layer) i.slider.style.setProperty('--fill', layer.shown);  // on the slider itself, so its copy in the code has it too
     else i.slider.style.removeProperty('--fill');
-    i.slider.title = tint ? `Changes ${mine[0].g.label}` : '';
+    i.slider.title = layer ? `A size of ${layer.label}` : '';
   }
 }
 
