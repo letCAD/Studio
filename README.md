@@ -84,6 +84,23 @@ opens your browser at http://localhost:8787. Inside a project it shows the proje
 
 Try it on the examples: `c2c Examples/box` (written with OCCTSwift directly), or `c2c Examples/cube`, `Examples/lsh20`, `Examples/plug`, `Examples/cam-cover` and `Examples/bottle` for ones written with Shapes, and `Examples/controller` for one built on the Parts library (`plug` and `cam-cover` use its `Hole.drilled` for their panels). Without installing, run `swift run c2c Examples/box` in this folder.
 
+### The Mac app
+
+The same viewer as a native Mac app, in SwiftUI with the model drawn by SceneKit (Metal). The browser viewer keeps working as before, and both can show the same model at once.
+
+```bash
+make app            # builds .build/code2CAD.app, open it or drag it to Applications
+swift run code2CADApp   # or straight from this folder
+```
+
+- Open a project with ⌘O, from Open Recent (shared with `c2c`'s start page), or by dropping its folder on a window. A folder that holds several models offers a list.
+- File → New from Template (⌘N) copies one of the examples as a new project.
+- Sizes as sliders, menus and switches on the left, with a draft while you drag and the exact model after. Parts with their colours, to hide, show alone, or export one as STL or STEP.
+- The model's code on the right, with Swift colours, ⌘S to save and rebuild, ⌘/ to comment, ⌘[ ⌘] to indent, and completion with Esc or ⌃Space.
+- ⌘E exports every part as STL and STEP with the checks (`c2c build` with the sizes shown), ⌘R rebuilds, ⌘0 fits the model, ⇧⌘B opens the same model in the browser, ⇧⌘X in Xcode.
+
+Like `make install`, the app keeps using this folder: it runs this folder's `c2c` for each window, which compiles the model and builds it, and reads the same JSON as the browser page. Slider values are not written back into the code yet, and the browser's instant preview, picking, sections and compare views are still browser only.
+
 ## What your project needs
 
 A Swift package that depends on OCCTSwift, with:
