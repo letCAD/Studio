@@ -31,7 +31,12 @@ struct Cover: Solid {
 
 **Local, free, yours.** It runs on your Mac, opens any folder, and your project never depends on it. `c2c build` writes STL and STEP files from a script, so exports can run in CI too.
 
-**Made for working with AI.** A model is text, so an AI assistant can read it, change it, build it and run its tests, the same way it works on any other code.
+**Made for working with AI.** A model is text, so an AI assistant can read it, change it, build it and run its tests, the same way it works on any other code. Shapes makes that work cheaper and more reliable:
+
+- **Fewer tokens.** The box with a lid from `Examples/box` takes 30 lines and about 1,440 characters written with OCCTSwift alone, and 23 lines and 700 characters in Shapes: half the size, and every line says what it means instead of spelling out corner coordinates. Shorter code is cheaper to read and edit, and more of a model fits in the assistant's context. [`SameBoxTests`](Tests/ShapesTests/SameBoxTests.swift) builds both and checks they give the same solids.
+- **Less geometry in its head.** Assistants are weak at mental geometry: corner coordinates, tangent points, which edge is the top one. With Shapes the code states the intent, `Stack(.down)`, `.rounded(3, edges: .vertical)`, `.cut(on: .front)`, and the library works out where things are.
+- **It can check its own work.** Volume tests, `gap` and `clashes`, and the watertight-solid checks of `c2c build` let an assistant prove a change did what it meant, and CI catches it when it didn't.
+- **A language it knows.** Swift and SwiftUI-style builders are all over the code it learned from, so it writes them fluently.
 
 ## What you get
 
