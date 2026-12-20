@@ -8,6 +8,8 @@ struct Cap {
     var lipDepth: Double = 6
     // code2cad: 0.8...3 Cap: Lip wall
     var lipWall: Double = 1.2
+    // code2cad: toggle Cap: Engraved label
+    var label: Double = 1
     // code2cad: color
     var color = "#e8994a"
 
@@ -22,6 +24,10 @@ struct Cap {
         .subtracting {
             // open at the bottom, closed by the top
             Cylinder(r: lip - lipWall, h: lipDepth + shell - top + 1).offset(z: -1)
+        }
+        .chamfered(0.8, edges: .top)
+        .cut(on: .top, depth: 0.6) {
+            if label > 0.5 { Text("LSH20", size: e.innerRadius * 0.45) }
         }
         .offset(z: e.splitHeight - lipDepth)
     }
