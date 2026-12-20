@@ -228,6 +228,19 @@ Box(60, 40, 25)
 
 - **Building blocks** `Box`, `Cylinder`, `Cone` and `Sphere` are centred on the Z axis and stand on z = 0 (the sphere is centred on the origin). `d:` gives a diameter and `r:` a radius, like `Cylinder(d: 33.3, h: 59.4)`.
 - **Your own outlines**: `Outline(from: [0, 0], .line(to:), .corner(_:r:), .arc(through:to:), .curve(_:_:to:))`, where a `.corner` is a point the sides turn round with a radius, `Outline(corners: [([0, 0], r: 2), …])` for straight sides with round corners, `Outline([points])` for straight sides, and `.regular(6, acrossFlats: 5.5)` for a nut. `Extruded(outline, h: 4)` stands one up, or any profile like `Extruded(Slot(20, 6), h: 3)`. `Loft([(z: 0, outline: a), (z: 8, outline: b)])` is a smooth skin through several with the same segments.
+- **Outlines from rules**, like a CAD sketch: draw lines and arcs, say how they relate, and a solver works out every point. They join end to start in the order you make them, and the outline works anywhere an `Outline` does:
+
+  ```swift
+  Outline(mirroredAcross: .y) {  // the right half, from the axis back to it
+      let tube = Arc("tube"), bend = Arc("bend"), lid = Line("lid")
+      tube.start == [0, -r]; tube.center == .origin
+      bend.tangent(to: tube)  // no kink, whatever radius that takes
+      bend.end == [halfW, straight]; bend.endHeading == 90
+      lid.horizontal; lid.end.x == 0
+  }
+  ```
+
+  The rules are `.horizontal`, `.vertical`, `.parallel(to:)` and `.perpendicular(to:)` for a `Line`, `.tangent(to:)` where two meet, and any equation with `==` of lengths, points, headings in degrees, an `Arc`'s `radius`, `center` and `sweep`, or `distance(a, b)`. `Arc(r: 2)` has a fixed radius, `Arc()` bends as much as the rules need, either way. A rule decided twice, sizes nothing decides, and rules that can't all hold are named in the notes. A sketch solves in well under a millisecond, so sliders drive the rules.
 - **Turned and swept**: `Revolved(halfSection)` turns an outline drawn as x from the axis and y up around Z, like a lathe; `degrees:` for part of a turn. `Swept(outline, along: .lines(points))`, `.smooth(points)` or `.helix(radius:pitch:turns:)` sweeps a profile along a path, for rails, handles, gaskets and springs; `Swept(Circle(d: 2), along: …)` for a round one.
 - **`Cable(through: points, d: 1.7)`** is a round wire with soft corners.
 - **Lettering**: `Text("FAHLO", size: 8, font: "Helvetica-Bold")` is a profile, so `.cut(on: .top, depth: 0.6) { Text(…) }` engraves it and `Extruded(Text(…), h: 1)` embosses it. Any font on the Mac, holes in letters included.
