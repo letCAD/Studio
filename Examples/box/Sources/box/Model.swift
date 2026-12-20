@@ -40,6 +40,8 @@ struct Size {
     var wall: Double = 2
     // code2cad: 0...10 Box: Corner rounding
     var corner: Double = 3
+    // code2cad: color
+    var color = "#5b8ec4"
 
     // open at the top, the floor at height 0 is the inside
     func body(_ notes: inout [String]) throws -> Shape {
@@ -59,6 +61,8 @@ struct Lid {
     var label: Double = 1
     // code2cad: 1...10 Lid: Plug depth
     var plug: Double = 3
+    // code2cad: color lid
+    var color = "#e8994a"
 
     func build(_ s: Size) throws -> Shape {
         let (w, d) = (s.width / 2 + s.wall, s.depth / 2 + s.wall)

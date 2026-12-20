@@ -158,11 +158,66 @@ function stencil(geometry, side, op) {
   return new THREE.Mesh(geometry, material);
 }
 
+// ---- colours marked in the Swift files: { key, owner, file, line, column, value, parts }, read by the server without a build
+let codeColors = [];
+let picking; // a colour picker is open, its colour is shown before it is saved
+const hex = value => parseInt(value.slice(1), 16);
+const like = (pattern, name) => new RegExp(`^${pattern.split('*').map(t => t.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(name);
+const partColor = name => codeColors.find(c => c.parts.some(p => like(p, name)));
+// a mark without part names colours the layer whose code is in its struct
+const layerColor = g => g.file && codeColors.find(c => !c.parts.length && c.file === g.file && new RegExp(`\\b(?:struct|extension)\\s+${c.owner}\\b`).test(g.find ?? ''));
+// a colour named for the part, then code2cad.json's for the part, then the layer's in the code, then in code2cad.json
+function tintOf(name, json, group) {
+  const mark = partColor(name) ?? (json === undefined || json === null ? layerColor(group) : undefined);
+  return mark ? hex(mark.value) : json ?? group.color;
+}
+
+function setColors(colors) {
+  if (picking || JSON.stringify(colors) === JSON.stringify(codeColors)) return;
+  codeColors = colors;
+  paintColors();
+}
+
+// the pieces and the layer swatches; a layer's picker changes its own mark, or the one all its parts share
+function paintColors() {
+  for (const p of pieces) p.tint = tintOf(p.name, p.json, p.group);
+  for (const g of groups) {
+    if (!g.swatch) continue;
+    const own = layerColor(g);
+    const mine = pieces.filter(p => p.group === g);
+    const shared = mine.length && mine.map(p => partColor(p.name)).reduce((a, b) => a === b ? a : undefined);
+    g.mark = own || shared || undefined;
+    const shown = g.mark ? hex(g.mark.value) : mine[0]?.tint ?? g.color;
+    g.swatch.style.background = `#${shown.toString(16).padStart(6, '0')}`;
+    g.swatch.classList.toggle('editable', !!g.mark);
+    g.picker.hidden = !g.mark;
+    if (g.mark && !picking) g.picker.value = g.mark.value.toLowerCase();
+    g.swatch.title = g.mark ? `Colour, saved to ${g.mark.file}` : 'Mark a colour in the code to change it here: // code2cad: color part';
+  }
+  drawSelection();
+}
+
+async function pickColor(g, value, save) {
+  const mark = g.mark;
+  if (!mark) return;
+  const old = picking?.old ?? mark.value;
+  picking ??= { old };
+  mark.value = value;
+  paintColors();
+  if (!save) return;
+  picking = undefined;
+  if (value.toLowerCase() === old.toLowerCase()) return;
+  notice = '';
+  const edit = { file: mark.file, line: mark.line, column: mark.column, old, new: value };
+  if (await saveNumbers([edit])) keepHistory([...history.undo, [edit]], []);
+  else { mark.value = old; paintColors(); }
+}
+
 // part: name, layer, color and explode offset from the report
 function makePiece(part, geometry, order) {
   const name = part.name;
   const group = groups.find(g => g.label === part.layer) ?? { label: part.layer, color: 0x999999, on: true, clear: 0 };
-  const tint = part.color ?? group.color;
+  const tint = tintOf(name, part.color, group);
   const root = new THREE.Group();
   const solid = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: tint, roughness: 0.65, side: THREE.DoubleSide }));
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 32), new THREE.LineBasicMaterial({ color: 0x10151d, transparent: true, opacity: 0.35 }));
@@ -177,7 +232,7 @@ function makePiece(part, geometry, order) {
   solid.renderOrder = edges.renderOrder = 100;
   root.add(solid, edges, ...counters);
   scene.add(root, face);
-  return { marks: [], name, group, tint, move: part.explode, root, solid, edges, counters, face, box: new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position')) };
+  return { marks: [], name, group, tint, json: part.color, move: part.explode, root, solid, edges, counters, face, box: new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position')) };
 }
 
 function removePiece(p) {
@@ -483,6 +538,7 @@ async function show(state) {
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], i + 1));
   arrange();
+  paintColors();
   drawMarks();
   if (first) look(new THREE.Vector3(...(report.views[0]?.direction ?? [1, -1.3, 0.8])));
 }
@@ -535,19 +591,71 @@ function makeSizes(values) {
     const tick = Object.assign(document.createElement('span'), { className: 'tick' });
     tick.style.setProperty('--at', Math.min(1, Math.max(0, (v.standard - v.min) / (v.max - v.min))));
     row.append(label, restore, number, slider, tick);
-    let box;
+    let box, pick;
     if (v.toggle) {
       box = Object.assign(document.createElement('input'), { type: 'checkbox', id: v.key });
       box.onchange = () => { number.value = slider.value = Number(box.checked); changed(); };
       row.classList.add('switch');
       row.replaceChildren(box, label, restore);
+    } else if (v.choices) {
+      pick = choicePicker(v, value => { edited = true; number.value = slider.value = value; mark(); changed(); });
+      row.classList.add('choices');
+      row.replaceChildren(label, restore, pick.element);
+      label.htmlFor = pick.element.tagName === 'SELECT' ? v.key : '';
+      restore.onclick = () => { number.value = slider.value = v.standard; pick.element.focus(); changed(); };
     }
     for (const event of ['focusin', 'pointerdown']) row.addEventListener(event, () => { showSizeCode(v.key); pointAt(box ? undefined : v.key); });
     sections.get(v.group).append(row);
-    inputs.set(v.key, { row, number, slider, box, standard: v.standard });
+    inputs.set(v.key, { row, number, slider, box, pick, choices: v.choices, standard: v.standard });
   }
   mark();
   filterSizes();
+}
+
+// a size that can only be one of a few values: buttons side by side, or a menu when there are many
+const choiceText = n => String(Number(n));
+function choicePicker(v, choose) {
+  const many = v.choices.length > 6 || v.choices.some(c => choiceText(c).length > 5);
+  let shown = []; // the values on offer: the choices, and the current value when the code has another one
+  let element;
+  if (many) {
+    element = Object.assign(document.createElement('select'), { id: v.key });
+    element.onchange = () => choose(Number(element.value));
+  } else {
+    element = Object.assign(document.createElement('div'), { className: 'segments', role: 'radiogroup' });
+    element.setAttribute('aria-label', v.label);
+    element.onkeydown = e => {  // arrows move between the choices, like radio buttons
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const buttons = [...element.children], at = buttons.indexOf(document.activeElement);
+      const next = buttons[Math.min(buttons.length - 1, Math.max(0, at + step))];
+      next?.focus();
+      next?.click();
+    };
+  }
+  const draw = value => {
+    const values = v.choices.includes(value) || !Number.isFinite(value) ? v.choices : [...v.choices, value].sort((a, b) => a - b);
+    if (String(values) !== String(shown)) {
+      shown = values;
+      element.replaceChildren(...values.map(c => {
+        const off = !v.choices.includes(c);  // only written in the code, not one of the choices
+        if (many) return Object.assign(document.createElement('option'), { value: c, textContent: choiceText(c) + (off ? ' (not a choice)' : '') });
+        const b = Object.assign(document.createElement('button'), { type: 'button', textContent: choiceText(c), className: off ? 'off' : '' });
+        b.setAttribute('role', 'radio');
+        if (off) b.title = 'In the code, but not one of the choices';
+        b.onclick = () => choose(c);
+        return b;
+      }));
+    }
+    if (many) element.value = value;
+    else [...element.children].forEach((b, i) => {
+      const on = values[i] === value;
+      b.setAttribute('aria-checked', on);
+      b.tabIndex = on || (!values.includes(value) && i === 0) ? 0 : -1;
+    });
+  };
+  return { element, draw };
 }
 
 // while a layer or part is isolated, only the sizes its code reads (its function and those it calls) are listed
@@ -581,6 +689,7 @@ function mark() {
   for (const [key, i] of inputs) {
     i.row.classList.toggle('changed', key in now);
     if (i.box) i.box.checked = Number(i.number.value) > 0.5;
+    i.pick?.draw(Number(i.number.value));
   }
   for (const section of $('sizes').children) section.firstChild.dataset.changed = section.querySelectorAll('.changed').length || '';
   $('save').disabled = unsaved().length === 0;
@@ -793,9 +902,10 @@ async function poll() {
       setTimeout(rebuild);
     }
     if (state.code !== codeVersion) await loadCode(state.code);
+    setColors(state.colors ?? []);
     markError(error);
     if (report) {
-      const now = JSON.stringify(report.values.map(v => [v.key, v.group, v.label, v.min, v.max, v.standard])); // the JSON order varies
+      const now = JSON.stringify(report.values.map(v => [v.key, v.group, v.label, v.min, v.max, v.standard, v.choices])); // the JSON order varies
       if (now !== definitions) {
         const kept = edited && current();
         definitions = now;
@@ -1039,7 +1149,7 @@ async function revert(file, hunk) {
 let steps = Promise.resolve(); // one at a time, even when the keys are pressed quickly
 addEventListener('keydown', e => {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 'z') return;
-  if (e.target.matches('input:not([type=range], [type=checkbox])')) return; // undoes the typing instead
+  if (e.target.matches('input:not([type=range], [type=checkbox], [type=color])')) return; // undoes the typing instead
   e.preventDefault();
   steps = steps.then(() => stepHistory(!e.shiftKey));
 });
@@ -1053,7 +1163,8 @@ function editNumber(number) {
   const fit = () => { input.style.width = `${input.value.length + 2}ch`; };
   const key = [...inputs.keys()].find(k => { const p = placeOf(k); return p?.file === place.file && p.line === place.line; });
   if (key) pointAt(key);
-  const pop = key && !inputs.get(key).box ? codeSlider(inputs.get(key), input, () => fit()) : null;
+  const size = key && inputs.get(key);
+  const pop = !size || size.box ? null : size.choices ? codeChoices(size, input, () => fit()) : codeSlider(size, input, () => fit());
   let open = true;
   editing = true;
   notice = '';
@@ -1131,6 +1242,44 @@ function codeSlider(size, input, fit) {
     $('source').removeEventListener('scroll', place);
     if (!keep && size.number.value !== was) { size.number.value = size.slider.value = was; mark(); changed(); }  // Escape takes the try back
   };
+  document.body.append(pop);
+  requestAnimationFrame(place);
+  return pop;
+}
+
+// a size's choices under its number in the code: a click tries the value, closing saves it to the code
+function codeChoices(size, input, fit) {
+  const pop = Object.assign(document.createElement('div'), { id: 'code-slider', className: 'segments' });
+  const was = size.number.value;
+  const draw = () => [...pop.children].forEach(b => b.setAttribute('aria-checked', Number(b.textContent) === Number(input.value.replace(',', '.'))));
+  for (const c of size.choices) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: choiceText(c), tabIndex: -1 });
+    b.setAttribute('role', 'radio');
+    b.onclick = () => {
+      input.value = choiceText(c);
+      fit();
+      draw();
+      edited = true;
+      size.number.value = size.slider.value = c;
+      mark();
+      changed();
+      input.focus();
+    };
+    pop.append(b);
+  }
+  pop.addEventListener('pointerdown', e => e.preventDefault());  // keeps the focus in the number
+  pop.follow = draw;
+  const place = () => {
+    const at = input.getBoundingClientRect();
+    Object.assign(pop.style, { left: `${Math.max(8, Math.min(at.left - 8, innerWidth - pop.offsetWidth - 8))}px`, top: `${at.bottom + 6}px` });
+  };
+  $('source').addEventListener('scroll', place);
+  pop.close = keep => {
+    pop.remove();
+    $('source').removeEventListener('scroll', place);
+    if (!keep && size.number.value !== was) { size.number.value = size.slider.value = was; mark(); changed(); }  // Escape takes the try back
+  };
+  draw();
   document.body.append(pop);
   requestAnimationFrame(place);
   return pop;
@@ -1217,6 +1366,11 @@ function makeLayers(report) {
       draw();
       const swatch = Object.assign(document.createElement('div'), { className: 'swatch' });
       swatch.style.background = `#${g.color.toString(16).padStart(6, '0')}`;
+      g.picker = Object.assign(document.createElement('input'), { type: 'color', hidden: true, ariaLabel: `${g.label}, colour` });
+      g.picker.oninput = () => pickColor(g, g.picker.value, false);
+      g.picker.onchange = g.picker.onblur = () => { if (picking) pickColor(g, g.picker.value, true); };
+      swatch.append(g.picker);
+      g.swatch = swatch;
       g.slider = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 1, step: 0.01, value: g.clear, title: 'Transparency', ariaLabel: `${g.label}, transparency` });
       g.slider.oninput = () => { g.clear = Number(g.slider.value); drawSelection(); };
       g.alone = Object.assign(document.createElement('button'), { className: 'alone', innerHTML: target, title: `Only ${g.label}`, ariaLabel: `Show only ${g.label}` });

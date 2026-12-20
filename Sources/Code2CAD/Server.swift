@@ -12,6 +12,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let code: Double  // changes when a source file does
         let steps: [Step]?
         let focus: [String]?
+        let colors: [ColorMark]  // marked in the code, painted by the page over the report's colours
     }
     // a step of the build under way, for the loader
     private struct Step: Encodable {
@@ -295,6 +296,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let before = latest
         latest = SizeCode(texts())
         guard latest != before else { return }
+        if latest.differsOnlyInColors(from: before) { return }  // the page picks them up with the state
         for key in latest.changes(from: before).keys { values[key] = nil }  // the code was changed last, so it wins over the slider
         generation += 1
         dropNudges()
@@ -308,12 +310,14 @@ final class Server<D: Design>: @unchecked Sendable {
         if !waiting { rebuild(values) }
     }
 
-    // the page can only swap numbers for numbers, and only if the files still have the old ones there. All of them or none
+    // the page can only swap numbers for numbers or colours for colours, and only if the files still have the old ones there. All of them or none
     private func change(_ edits: [NumberEdit]) -> Bool {
         var before: [String: String] = [:]
         var after: [String: [String]] = [:]
         for edit in edits {
-            guard code[edit.file] != nil, edit.old.wholeMatch(of: /\d+(\.\d+)?/) != nil, edit.new.wholeMatch(of: /\d{1,6}(\.\d{1,6})?/) != nil else { return false }
+            let number = edit.old.wholeMatch(of: /\d+(\.\d+)?/) != nil && edit.new.wholeMatch(of: /\d{1,6}(\.\d{1,6})?/) != nil
+            let color = edit.old.wholeMatch(of: /#[0-9A-Fa-f]{6}/) != nil && edit.new.wholeMatch(of: /#[0-9A-Fa-f]{6}/) != nil
+            guard code[edit.file] != nil, number || color else { return false }
             if after[edit.file] == nil {
                 guard let text = try? String(contentsOf: sources.appendingPathComponent(edit.file), encoding: .utf8) else { return false }
                 before[edit.file] = text
@@ -527,7 +531,10 @@ final class Server<D: Design>: @unchecked Sendable {
               let report = try? JSONDecoder().decode(Report.self, from: Data(contentsOf: shown.folder.appendingPathComponent("report.json"))),
               let size = report.values.first(where: { $0.key == key }) else { return send(connection, 409, "text/plain", Data("not now".utf8)) }
         let step = min(1, max(0.4, 0.04 * (size.max - size.min)))
-        let tries = [step, -step, step / 2, -step / 2].map { size.value + $0 }.filter((size.min...size.max).contains)
+        var tries = [step, -step, step / 2, -step / 2].map { size.value + $0 }.filter((size.min...size.max).contains)
+        if let choices = size.choices {  // the next choice up, then down
+            tries = Array(choices.filter { $0 > size.value }.prefix(1) + choices.filter { $0 < size.value }.suffix(1))
+        }
         nudges += 1
         nudge = Nudge(connection: connection, key: key, folder: previews.appendingPathComponent("nudge-\(nudges)"),
                       values: tries.map { values.merging([key: $0]) { $1 } })
@@ -643,7 +650,7 @@ final class Server<D: Design>: @unchecked Sendable {
             refresh()
             let report = shown.flatMap { try? JSONDecoder().decode(Report.self, from: Data(contentsOf: $0.folder.appendingPathComponent("report.json"))) }
             let state = State(building: stage, error: codeError ?? failure, base: report == nil ? nil : shown?.base, report: report,
-                              code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 }, steps: steps(), focus: focus?.sorted())
+                              code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 }, steps: steps(), focus: focus?.sorted(), colors: latest.colors)
             send(connection, 200, "application/json", (try? JSONEncoder().encode(state)) ?? Data())
         case ("GET", "/folders"):
             let folders = Folders(current: project.folder.standardizedFileURL.path, top: modelTree(top), changes: gitStatus(top))

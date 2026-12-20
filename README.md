@@ -3,12 +3,13 @@
 A live viewer for parametric CAD written in plain Swift with [OCCTSwift](https://github.com/SecondMouseAU/OCCTSwift) (OpenCascade). Your project doesn't depend on code2CAD: you open its folder, the way an editor opens a file.
 
 - A slider for every size you mark, a draft in a few seconds, then the exact model
+- Colours marked in the code too, changed with a colour picker without a rebuild
 - The code next to the model: click a part to see its code, click a number to change it (⌘Z undoes), "Save to code" writes slider values into your Swift files
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page
 - Pink marks on what a size changes, layers with transparency, a section cut, an exploded view, STL export
 - Checks: each part is one valid, watertight solid, and the pairs you list don't overlap
 
-macOS 13 or later, Swift 6.1.
+macOS 13 or later, Swift 6.2.
 
 ## Install
 
@@ -29,7 +30,7 @@ make install
 
 `make install` links `c2c` into `~/.local/bin` (`make install PREFIX=/usr/local` for another place) and keeps using the clone, so `git pull` and `make install` again to update, and keep the folder where it is. `make uninstall` removes the link.
 
-Either way you get the `c2c` command. It needs Swift 6.1 or later (Xcode 16.3 or its command line tools), because it compiles the project you open.
+Either way you get the `c2c` command. It needs Swift 6.2 or later (Xcode 26 or its command line tools), because it compiles the project you open.
 
 ## Use
 
@@ -42,7 +43,7 @@ opens your browser at http://localhost:8787. Inside a project it shows the proje
 - `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
 - `c2c build [project] [folder] [--params file] [--draft]`: writes the STL and STEP files to `project/out` and runs the checks, without the viewer
 
-Try it on the example: `c2c Examples/box`. Without installing, run `swift run c2c Examples/box` in this folder.
+Try it on the examples: `c2c Examples/box`, or `c2c Examples/lsh20` for one written with Shapes. Without installing, run `swift run c2c Examples/box` in this folder.
 
 ## What your project needs
 
@@ -92,10 +93,23 @@ struct Body {
     var width: Double = 40
     // code2cad: toggle Body: Rounded corners
     var rounded: Double = 1
+    // code2cad: 3, 4, 5, 6, 8 Body: Screw size
+    var screw: Double = 4
 }
 ```
 
-That's `// code2cad: <min>...<max> <Group>: <Label>`, or `toggle` instead of a range for a 0 or 1 checkbox. Without `Group:`, the struct name is the group.
+That's `// code2cad: <min>...<max> <Group>: <Label>`, `toggle` instead of a range for a 0 or 1 checkbox, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. Without `Group:`, the struct name is the group.
+
+**Optionally, colours in the code**, marked the same way:
+
+```swift
+struct Lid {
+    // code2cad: color lid, lid_*
+    var color = "#e8994a"
+}
+```
+
+That's `// code2cad: color <parts>`, followed by a `var` or `let` with a `"#rrggbb"` string. It colours the parts named (`*` matches anything). Without part names, it colours the layer whose `code` in `code2cad.json` points at its struct. The colour is read from the text, so changing it repaints the model without compiling or building, and clicking a layer's swatch in the viewer opens a colour picker that saves to this line (⌘Z undoes). A part gets its colour in the code first, then its colour in `code2cad.json`, then its layer's colour in the code, then in `code2cad.json`. It has to be a literal, so it can't depend on a size.
 
 **Optionally a `code2cad.json`** next to `Package.swift`, for what isn't geometry:
 
@@ -132,11 +146,58 @@ targets: [
 
 `Examples/box/Sources/box/Geometry.swift` has helpers worth copying. OpenCascade can report success after a cut or join that did nothing, so its `cut` and `join` check the volume, `round` and `fillet` fall back to smaller radii, and `tube` sweeps a round wire along points.
 
+## Shapes: the model written like SwiftUI
+
+The package also has `Shapes`, a small declarative layer over OCCTSwift, in its own library so it can move to its own repository later. It uses OCCTSwift only, never code2CAD. Solids are structs with a `body`, and they stack the way views do:
+
+```swift
+import Shapes
+
+struct Battery: Solid {
+    var body: some Solid {
+        Stack(.up) {
+            Cylinder(⌀33.3, h: 59.4)
+            Cylinder(⌀8, h: 2.1)  // starts where the first one ends
+        }
+    }
+}
+
+Box(60, 40, 25)
+    .rounded(3, edges: .vertical)
+    .hollow(wall: 2, open: .top)
+    .cut(on: .front, from: .bottom) {
+        Slot(9, 3.5).at(y: 6)  // a USB-C port, through the front wall only
+    }
+```
+
+- **Building blocks** `Box`, `Cylinder`, `Cone` and `Sphere` are centred on the Z axis and stand on z = 0 (the sphere is centred on the origin). `⌀33.3` is a diameter, `d:` and `r:` work too.
+- **`Stack(.up)`**, `.down`, `.left`, `.right`, `.front`, `.back`, with `spacing:`, places each solid against the one before, so positions follow the sizes. `Group` joins solids where they are. `if` and `for` work inside both.
+- **Modifiers** `.offset(x:y:z:)`, `.rotated(_:around:)`, `.mirrored(_:)`, `.adding { }`, `.subtracting { }`, `.intersecting { }`.
+- **Edges by rule**: `.rounded(2)`, `.rounded(2, edges: .vertical)`, `.top`, `.front` (edges in that side of the bounding box), `.horizontal`, `.parallel(to: .x)`, `[.top, .bottom]` for either, `.top.excluding(.front)`, `.vertical.and(.front)`, or your own test.
+- **Sides**: `.hollow(wall:open:)` is OpenCascade's shelling. `.cut(on:from:depth:)` cuts `Rectangle`, `Circle` and `Slot` profiles through one side, drawn as you look at it, through the hollow's wall by default.
+- **Roles**: `.part("cup")` names a part that is made, `.ghost("battery")` one that is only shown.
+- **Geometry doesn't throw.** A step OpenCascade refuses is left out and reported in `issues`; a rounding that is too big is tried smaller first. Pass them to `notes` and the viewer shows them.
+- **Both ways to OCCTSwift**: a raw `Shape` goes anywhere a solid does, `.applying { $0.something() }` runs any OCCTSwift operation, and `solid.shape` or `solid.build()` gives plain `Shape`s back.
+
+`build()` gives the parts by name, ready for the `Assembly`:
+
+```swift
+let built = Group {
+    cup.body(enclosure).part("cup")
+    enclosure.battery.ghost("battery")
+}.build()
+a.parts = built.printed
+a.references = built.ghosts
+a.notes += built.issues
+```
+
+`Examples/lsh20` is a round case for a D cell written this way: `c2c Examples/lsh20`. A project of your own depends on this repository for it, `.package(url: "https://github.com/s4cha/code2CAD.git", branch: "main")` and `.product(name: "Shapes", package: "code2CAD")`, and c2c compiles it with the model.
+
 ## Stack
 
 <a href="docs/stack.html"><img src="docs/stack.png" alt="code2CAD stack: your Swift model, the Shapes DSL, then OCCTSwift and OpenCascade for the exact model or an SDF tree and GPU raymarch for the instant preview, then the code2CAD viewer on three.js" width="360"></a>
 
-Your Swift model is built with the Shapes DSL ([PR 3](https://github.com/s4cha/code2CAD/pull/3)), then goes two ways: [OCCTSwift](https://github.com/SecondMouseAU/OCCTSwift) and [OpenCascade](https://github.com/Open-Cascade-SAS/OCCT) for the exact mesh and STEP, and an SDF tree raymarched on the GPU for a live preview while you drag (in progress). The viewer shows both, on [three.js](https://github.com/mrdoob/three.js). The full diagram with links is [docs/stack.html](docs/stack.html).
+Your Swift model is built with [Shapes](#shapes-the-model-written-like-swiftui), then goes two ways: [OCCTSwift](https://github.com/SecondMouseAU/OCCTSwift) and [OpenCascade](https://github.com/Open-Cascade-SAS/OCCT) for the exact mesh and STEP, and an SDF tree raymarched on the GPU for a live preview while you drag (in progress). The viewer shows both, on [three.js](https://github.com/mrdoob/three.js). The full diagram with links is [docs/stack.html](docs/stack.html).
 
 ## How it works
 
