@@ -49,8 +49,8 @@ public enum Path: Sendable {
         switch self {
         case .lines(let p), .smooth(let p): p
         case .helix(let r, let pitch, let turns):
-            (0...max(Int(turns * 24), 2)).map { i in
-                let a = Double(i) / 24 * 2 * .pi
+            (0...max(Int(turns * 48), 2)).map { i in
+                let a = Double(i) / 48 * 2 * .pi
                 return SIMD3(r * cos(a), r * sin(a), pitch * a / (2 * .pi))
             }
         }
@@ -71,16 +71,12 @@ public enum Path: Sendable {
         switch self {
         case .lines(let p):
             return Wire.path(p)
+        // no end tangents: given ones bend the curve away between the points, a helix came out 10% longer
         case .smooth(let p):
-            guard p.count > 1 else { return nil }
-            let last = p.count - 1
-            return Wire.interpolate(through: p, startTangent: p[1] - p[0], endTangent: p[last] - p[last - 1])
+            return p.count > 1 ? Wire.interpolate(through: p) : nil
         case .helix(let r, let pitch, let turns):
             guard r > 0, pitch > 0, turns > 0 else { return nil }
-            let p = points
-            let end = Double(p.count - 1) / 24 * 2 * .pi
-            return Wire.interpolate(through: p, startTangent: SIMD3(0, 2 * .pi * r, pitch),
-                                    endTangent: SIMD3(-sin(end) * 2 * .pi * r, cos(end) * 2 * .pi * r, pitch))
+            return Wire.interpolate(through: points)
         }
     }
 }
@@ -103,8 +99,9 @@ public struct Swept: Solid, Primitive {
     }
 
     // the plane the outline is drawn in, at the start of the path
-    private var frame: (origin: SIMD3<Double>, u: SIMD3<Double>, v: SIMD3<Double>)? {
-        guard let start = path.points.first, let t = path.startDirection else { return nil }
+    private func frame(_ spine: Wire?) -> (origin: SIMD3<Double>, u: SIMD3<Double>, v: SIMD3<Double>)? {
+        guard let start = path.points.first, let along = spine?.tangent(at: 0) ?? path.startDirection, length(along) > 1e-12 else { return nil }
+        let t = along / length(along)
         let reference: SIMD3<Double> = abs(t.z) > 0.999 ? SIMD3(0, 1, 0) : SIMD3(0, 0, 1)
         let up = reference - t * (reference * t).sum()
         let v = up / length(up)
@@ -114,7 +111,8 @@ public struct Swept: Solid, Primitive {
 
     func render() -> Rendered {
         let what = "\(outline) swept along \(path.points.count) points"
-        guard let frame, let spine = path.wire, let section = outline.wire(origin: frame.origin, u: frame.u, v: frame.v) else {
+        let spine = path.wire
+        guard let frame = frame(spine), let spine, let section = outline.wire(origin: frame.origin, u: frame.u, v: frame.v) else {
             return Rendered(issues: ["\(what) could not be made"])
         }
         // the first that gives one clean solid: OpenCascade can fold a sweep over itself at a tight corner
