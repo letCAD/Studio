@@ -194,13 +194,15 @@ function paintColors() {
     const shared = mine.length && mine.map(p => partColor(p.name)).reduce((a, b) => a === b ? a : undefined);
     g.mark = own || shared || undefined;
     const shown = g.mark ? hex(g.mark.value) : mine[0]?.tint ?? g.color;
-    g.swatch.style.background = `#${shown.toString(16).padStart(6, '0')}`;
+    g.shown = `#${shown.toString(16).padStart(6, '0')}`;
+    g.swatch.style.background = g.shown;
     g.swatch.classList.toggle('editable', !!g.mark);
     g.picker.hidden = !g.mark;
     if (g.mark && !picking) g.picker.value = g.mark.value.toLowerCase();
     g.swatch.title = g.mark ? `Colour, saved to ${g.mark.file}` : 'Mark a colour in the code to change it here: // code2cad: color part';
   }
   drawSelection();
+  tintSizes();
 }
 
 async function pickColor(g, value, save) {
@@ -680,6 +682,7 @@ function filterSizes() {
     if (!hide) count++;
   }
   for (const section of $('sizes').children) section.classList.toggle('unrelated', !section.querySelector('.size:not(.unrelated)'));
+  tintSizes();
   const filtering = !!(layer?.file && relatedSizes(code, layer.file, layer.find, 1));
   $('size-filter').hidden = !filtering;
   if (!filtering) return;
@@ -687,6 +690,20 @@ function filterSizes() {
   $('size-filter').lastChild.textContent = allSizes ? `Only ${layer.label}'s` : 'Show all sizes';
 }
 $('size-filter').lastChild.onclick = () => { allSizes = !allSizes; filterSizes(); };
+
+// a slider that only one layer's code reads, through the functions it calls, takes that layer's colour, changed or not;
+// sizes several layers share, or none reads, keep the usual one
+function tintSizes() {
+  const readers = groups.filter(g => g.file && g.shown).map(g => ({ g, reads: relatedSizes(code, g.file, g.find) })).filter(r => r.reads);
+  for (const [key, i] of inputs) {
+    const place = places.get(key);
+    const mine = readers.filter(r => r.reads(place.owner, place.field));
+    const tint = mine.length === 1 ? mine[0].g.shown : '';
+    if (tint) i.slider.style.setProperty('--fill', tint);  // on the slider itself, so its copy in the code has it too
+    else i.slider.style.removeProperty('--fill');
+    i.slider.title = tint ? `Changes ${mine[0].g.label}` : '';
+  }
+}
 
 // only the sizes that differ from the Swift defaults
 function current() {
