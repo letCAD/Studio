@@ -193,7 +193,7 @@ a.notes += built.issues
 
 ### Instant preview
 
-When the model's `body` is written with Shapes (a `var body: some Solid`, or a `func body(...)` whose arguments all have defaults, in `Model`), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2, so Metal on a Mac) until the draft's meshes arrive. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview while sliding*.
+When the model's `body` is written with Shapes (a `var body: some Solid`, or a `func body(...)` whose arguments all have defaults, in `Model`), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2, so Metal on a Mac) until the draft's meshes arrive. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview while sliding*. When a part is isolated and the `body` takes `only:` (like `func body(only: Set<String>? = nil)`), the preview describes just the shown parts too, so a big model previews as fast as the part you're working on.
 
 - **Exact**: the building blocks, `Stack`, placing, mirroring, the booleans, `cut(on:)` profiles, and rounding `.all`, `.vertical`, `.top`, `.bottom` or `.horizontal` edges of a box or a cylinder.
 - **Close**: `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.

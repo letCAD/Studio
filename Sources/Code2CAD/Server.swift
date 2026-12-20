@@ -639,7 +639,7 @@ final class Server<D: Design>: @unchecked Sendable {
         guard (sketcher?.waiting.count ?? 0) < 4 else { return send(connection, 429, "text/plain", Data("busy".utf8)) }
         if sketcher == nil { startSketcher() }
         guard sketcher != nil else { return send(connection, 503, "text/plain", Data("no preview".utf8)) }
-        guard var line = try? JSONEncoder().encode(SketchRequest(values: values, defaults: latest.changes(from: compiled))) else {
+        guard var line = try? JSONEncoder().encode(SketchRequest(values: values, defaults: latest.changes(from: compiled), only: focus?.sorted())) else {
             return send(connection, 400, "text/plain", Data("bad request".utf8))
         }
         line.append(0x0a)
@@ -859,6 +859,7 @@ final class Server<D: Design>: @unchecked Sendable {
 // a line to the preview process: the sizes, and defaults newer than its program
 private struct SketchRequest: Encodable {
     let values, defaults: [String: Double]
+    let only: [String]?  // the focused parts, so a focused model is described alone, as it's built alone
 }
 
 private struct Folders: Codable {

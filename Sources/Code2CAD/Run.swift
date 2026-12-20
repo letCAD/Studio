@@ -60,6 +60,7 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
 private struct SketchRequest: Decodable {
     let values: [String: Double]
     let defaults: [String: Double]?  // sizes in newer code than this program
+    let only: [String]?  // the parts focused in the viewer, nil for all
 }
 
 private func sketch<D: Design>(_ design: D.Type) -> Never {
@@ -73,7 +74,7 @@ private func sketch<D: Design>(_ design: D.Type) -> Never {
             let request = try JSONDecoder().decode(SketchRequest.self, from: Data(line.utf8))
             let standard = try D(values: request.defaults ?? [:], checked: false)
             let model = try D(values: request.values, on: standard)
-            answer(model.preview() ?? #"{"none":true}"#)
+            answer(model.preview(only: request.only.map(Set.init)) ?? #"{"none":true}"#)
         } catch {
             let text = String(decoding: (try? JSONEncoder().encode(["error": "\(error)"])) ?? Data(), as: UTF8.self)
             answer(text)
