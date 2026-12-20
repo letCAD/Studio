@@ -124,11 +124,28 @@ That's `// code2cad: color <parts>`, followed by a `var` or `let` with a `"#rrgg
     { "label": "Body", "color": "#5b8ec4", "code": ["Body.swift", "struct Body"], "parts": ["body"] },
     { "label": "Screws", "color": "#8d939e", "printed": false, "visible": false, "parts": ["screw_*"] }
   ],
-  "parts": [{ "match": "lid", "explode": [0, 0, 30], "color": "#e8994a" }]
+  "parts": [{ "match": "lid", "explode": [0, 0, 30], "color": "#e8994a" }],
+  "clearance": { "gap": 0.2, "touching": ["body / lid"], "skip": ["screw_*"] }
 }
 ```
 
-`groups` orders the sliders, `anchors` lists, per axis, model properties that are positions, so the pink marks can tell a part that only moved along with one from a part that changed shape, `parts` sets the exploded-view offset and colour of matching parts (`*` matches anything, the first match wins).
+`clearance` sets how parts are checked against each other, see below. `groups` orders the sliders, `anchors` lists, per axis, model properties that are positions, so the pink marks can tell a part that only moved along with one from a part that changed shape, `parts` sets the exploded-view offset and colour of matching parts (`*` matches anything, the first match wins).
+
+### Clearance and clashes
+
+Every exact build measures every pair of parts: each printed part against the others and against the bought ones. A pair that overlaps fails the build, `c2c build` exits with 1, so CI catches it. In the viewer the shared volume is drawn in red, through the parts in front, and parts nearer than the gap you keep (0.2 mm by default, set in the panel's **Fit** list) get orange dots on their nearest points, with a line between them. Click a line of the list to look at it. Drafts and focused builds aren't checked.
+
+In `code2cad.json`, `clearance` takes:
+
+- `gap`: the gap in mm to keep, the default for the panel's setting. Pairs up to the larger of it and 1 mm are measured, so the panel can go that high without building again.
+- `strict`: `true` fails the build on a gap below `gap` too, or on parts that touch, not only on overlaps. Without it they are listed by `c2c build` as `close:` lines.
+- `touching`: pairs meant to touch or sit close, such as a lid on its box, shown in grey. `"lid / body"` is that pair either way round, a single name every pair it's in, `*` matches anything. An overlap is never expected.
+- `skip`: pairs or parts never measured, such as a thread that is meant to bite.
+- `references`: `true` also measures bought parts against each other.
+
+The pairs in `Assembly.clashes` are still checked for overlap when they aren't already, such as two bought parts.
+
+In a model's own tests, `built.fits(within: 0.2)` from Shapes gives the same list: `#expect(built.fits(within: 0.2).filter { $0.kind == .overlap }.isEmpty)`.
 
 ### Several models in one package
 
@@ -183,7 +200,7 @@ Box(60, 40, 25)
 - **Chamfers and drafts**: `.chamfered(1, edges: .top)` bevels at 45°, `.rounded(from: 1, to: 4, edges: …)` grows along each edge, `.drafted(2)` tilts the upright sides inward going up for moulding.
 - **Sides**: `.hollow(wall:open:)` is OpenCascade's shelling. `.cut(on:from:depth:)` cuts `Rectangle`, `Circle` and `Slot` profiles through one side, drawn as you look at it, through the hollow's wall by default; `depth: 5` is 5 mm deep.
 - **Roles**: `.part("cup")` names a part that is made, `.ghost("battery")` one that is only shown. `let shell = body.once()` makes a solid that several parts use only once.
-- **Measuring**: `solid.volume`, `solid.size`, `a.gap(to: b)`, `a.overlap(with: b)`, and on a build `built.volume(of: "cup")`, `built.size(of:)`, `built.gap("cap", "battery")` and `built.clashes()`, every pair of parts that overlap.
+- **Measuring**: `solid.volume`, `solid.size`, `a.gap(to: b)`, `a.overlap(with: b)`, and on a build `built.volume(of: "cup")`, `built.size(of:)`, `built.gap("cap", "battery")`, `built.clashes()`, every pair of parts that overlap, and `built.fits(within: 0.2)`, every pair that overlaps, touches or is nearer than 0.2 mm.
 - **Geometry doesn't throw.** A step OpenCascade refuses is left out and reported in `issues`; a rounding that is too big is tried smaller first. Pass them to `notes` and the viewer shows them.
 - **Both ways to OCCTSwift**: a raw `Shape` goes anywhere a solid does, `.applying { $0.something() }` runs any OCCTSwift operation, and `solid.shape` or `solid.build()` gives plain `Shape`s back.
 

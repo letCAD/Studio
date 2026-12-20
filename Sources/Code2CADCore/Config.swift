@@ -19,6 +19,14 @@ public struct Config: Codable, Sendable {
         public var label: String
         public var from: [Double]
     }
+    // how near parts may come, checked between every pair in exact builds
+    public struct ClearanceRule: Codable, Sendable {
+        public var gap: Double?  // mm: parts nearer than this are shown in orange, 0.2 by default
+        public var strict: Bool?  // a gap below it fails the build too, not only an overlap
+        public var touching: [String]?  // pairs meant to touch or sit close, "battery / housing", * matches anything
+        public var skip: [String]?  // pairs or parts never checked, "wiring_*" or "cap / thread*"
+        public var references: Bool?  // check bought parts against each other too, not only against printed parts
+    }
     public var title: String?
     public var model: String?  // the type holding all sizes, Model by default
     public var groups: [String]?  // order of the size groups
@@ -26,6 +34,7 @@ public struct Config: Codable, Sendable {
     public var views: [ViewRule]?
     public var layers: [LayerRule]?
     public var parts: [PartRule]?
+    public var clearance: ClearanceRule?
 
     public static func file(in project: URL) -> URL { project.appendingPathComponent("code2cad.json") }
 
@@ -56,6 +65,13 @@ public func matches(_ pattern: String, _ name: String) -> Bool {
         rest = rest[found.upperBound...]
     }
     return true
+}
+
+// "a / b" matches that pair either way round, a single name any pair it is in
+public func matches(pair pattern: String, _ a: String, _ b: String) -> Bool {
+    let sides = pattern.components(separatedBy: "/").map { $0.trimmingCharacters(in: .whitespaces) }
+    if sides.count == 2 { return (matches(sides[0], a) && matches(sides[1], b)) || (matches(sides[0], b) && matches(sides[1], a)) }
+    return matches(pattern, a) || matches(pattern, b)
 }
 
 public func color(_ hex: String) -> Int? { Int(hex.hasPrefix("#") ? String(hex.dropFirst()) : hex, radix: 16) }
