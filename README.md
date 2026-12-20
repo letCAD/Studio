@@ -171,11 +171,14 @@ Box(60, 40, 25)
 ```
 
 - **Building blocks** `Box`, `Cylinder`, `Cone` and `Sphere` are centred on the Z axis and stand on z = 0 (the sphere is centred on the origin). `⌀33.3` is a diameter, `d:` and `r:` work too.
+- **Your own outlines**: `Outline(from: [0, 0], .line(to:), .arc(through:to:), .curve(_:_:to:))`, `Outline([points])` for straight sides, and `.regular(6, acrossFlats: 5.5)` for a nut. `Extruded(outline, h: 4)` stands one up, or any profile like `Extruded(Slot(20, 6), h: 3)`. `Loft([(z: 0, outline: a), (z: 8, outline: b)])` is a smooth skin through several with the same segments.
+- **`Cable(through: points, ⌀1.7)`** is a round wire with soft corners.
+- **`.threaded(core:depth:pitch:from:to:)`** joins a right-handed 45° thread to a round core standing around Z. The turns are fixed to z = 0, so a screw and a hole drawn from the same height line up. OpenCascade often gets threads wrong without saying so, so each try is measured; turn the core (`.rotated(75)`) if a later cut would cross its seam.
 - **`Stack(.up)`**, `.down`, `.left`, `.right`, `.front`, `.back`, with `spacing:`, places each solid against the one before, so positions follow the sizes. `Group` joins solids where they are. `if` and `for` work inside both.
 - **Modifiers** `.offset(x:y:z:)`, `.rotated(_:around:)`, `.mirrored(_:)`, `.adding { }`, `.subtracting { }`, `.intersecting { }`.
-- **Edges by rule**: `.rounded(2)`, `.rounded(2, edges: .vertical)`, `.top`, `.front` (edges in that side of the bounding box), `.horizontal`, `.parallel(to: .x)`, `[.top, .bottom]` for either, `.top.excluding(.front)`, `.vertical.and(.front)`, or your own test.
+- **Edges by rule**: `.rounded(2)`, `.rounded(2, edges: .vertical)`, `.top`, `.front` (edges in that side of the bounding box), `.horizontal`, `.parallel(to: .x)`, `[.top, .bottom]` for either, `.top.excluding(.front)`, `.vertical.and(.front)`, or your own test. Edges that meet with different radii go in one step: `.rounded([(4, .vertical), (2, .top)])`, where an edge takes the first radius it matches. `.withoutSeams()` before it removes the lines between flush blocks.
 - **Sides**: `.hollow(wall:open:)` is OpenCascade's shelling. `.cut(on:from:depth:)` cuts `Rectangle`, `Circle` and `Slot` profiles through one side, drawn as you look at it, through the hollow's wall by default.
-- **Roles**: `.part("cup")` names a part that is made, `.ghost("battery")` one that is only shown.
+- **Roles**: `.part("cup")` names a part that is made, `.ghost("battery")` one that is only shown. `let shell = body.once()` makes a solid that several parts use only once.
 - **Geometry doesn't throw.** A step OpenCascade refuses is left out and reported in `issues`; a rounding that is too big is tried smaller first. Pass them to `notes` and the viewer shows them.
 - **Both ways to OCCTSwift**: a raw `Shape` goes anywhere a solid does, `.applying { $0.something() }` runs any OCCTSwift operation, and `solid.shape` or `solid.build()` gives plain `Shape`s back.
 
@@ -195,9 +198,9 @@ a.notes += built.issues
 
 When the model's `body` is written with Shapes (a `var body: some Solid`, or a `func body(...)` whose arguments all have defaults, in `Model`), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2, so Metal on a Mac) until the draft's meshes arrive. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview while sliding*. When a part is isolated and the `body` takes `only:` (like `func body(only: Set<String>? = nil)`), the preview describes just the shown parts too, so a big model previews as fast as the part you're working on.
 
-- **Exact**: the building blocks, `Stack`, placing, mirroring, the booleans, `cut(on:)` profiles, and rounding `.all`, `.vertical`, `.top`, `.bottom` or `.horizontal` edges of a box or a cylinder.
-- **Close**: `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.
-- **Not drawn**: other edge rules show sharp, `.applying` steps are skipped, and a part containing a raw OCCTSwift `Shape` keeps its mesh from the last build. Edges aren't outlined.
+- **Exact**: the building blocks, `Extruded`, `Stack`, placing, mirroring, the booleans, `cut(on:)` profiles, and rounding `.all`, `.vertical`, `.top`, `.bottom` or `.horizontal` edges of a box or a cylinder.
+- **Close**: curves of an `Outline` are drawn as short lines, a `Loft` goes straight from outline to outline, a `Cable` has tight corners; `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.
+- **Not drawn**: threads; other edge rules and several radii in one step show sharp; `.applying` steps are skipped, and a part containing a raw OCCTSwift `Shape` keeps its mesh from the last build. Edges aren't outlined. On a high-resolution screen the preview draws fewer pixels while it can't keep up.
 
 `Examples/lsh20` is a round case for a D cell written this way: `c2c Examples/lsh20`. A project of your own depends on this repository for it, `.package(url: "https://github.com/s4cha/code2CAD.git", branch: "main")` and `.product(name: "Shapes", package: "code2CAD")`, and c2c compiles it with the model.
 

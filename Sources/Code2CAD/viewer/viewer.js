@@ -12,7 +12,8 @@ let groups = [];
 // ---- scene
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, alpha: true, stencil: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const sharp = Math.min(devicePixelRatio, 2);
+renderer.setPixelRatio(sharp);
 renderer.localClippingEnabled = true;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(32, 1, 1, 3000);
@@ -25,7 +26,7 @@ lamp.position.set(60, 80, 100);
 scene.add(camera);
 const sketchView = new SketchView(scene, renderer.capabilities.maxFragmentUniforms);  // the instant preview
 sketchView.lamp = lamp;
-let sketchable = true;  // false when the model isn't written with Shapes, or is too big for the preview, until the code changes
+let sketchable = true;  // false when the model isn't written with Shapes, until the code changes
 let sketching = false, sketchAgain = false;
 let sketched = new Set();  // the parts the preview draws, whose meshes are hidden meanwhile
 
@@ -44,7 +45,10 @@ new ResizeObserver(() => {
   redraw();
 }).observe(renderer.domElement.parentElement);
 
-renderer.setAnimationLoop(() => {
+let drawnAt = 0;  // when the last frame was drawn, 0 if nothing changed since
+renderer.setAnimationLoop(now => {
+  if (drawnAt) keepUp(now - drawnAt);
+  drawnAt = dirty ? now : 0;
   if (!dirty) return;
   dirty = false;
   renderer.render(scene, camera);
@@ -964,14 +968,25 @@ function placeSketch() {
       offset: piece ? piece.root.position.toArray() : [0, 0, 0],
     };
   }, $('axis').value ? plane : null);
-  if (names === null) sketchable = false;  // too big for one shader, the meshes stay
-  sketched = new Set(names ?? []);
+  sketched = new Set(names);
   if (!sketched.size) hideSketch();
+  redraw();
+}
+
+// a high-resolution screen has four times the pixels to trace: while the preview can't keep up, it draws a quarter of them
+let slowFrames = 0;
+function keepUp(time) {
+  if (!sketchView.tree || renderer.getPixelRatio() === 1) return;
+  slowFrames = time > 30 && time < 500 ? slowFrames + 1 : 0;  // longer is a shader being compiled, or a pause
+  if (slowFrames < 3) return;
+  renderer.setPixelRatio(1);
   redraw();
 }
 
 function hideSketch() {
   sketchView.hide();
+  slowFrames = 0;
+  if (renderer.getPixelRatio() !== sharp) renderer.setPixelRatio(sharp);
   sketched = new Set();
   $('instant-badge').hidden = true;
   redraw();
