@@ -8,6 +8,8 @@ struct Cap {
     var lipDepth: Double = 6
     // code2cad: 0.8...3 Cap: Lip wall
     var lipWall: Double = 1.2
+    // code2cad: color
+    var color = "#e8994a"
 
     @SolidBuilder func body(_ e: Enclosure) -> some Solid {
         let lip = e.innerRadius - e.fit

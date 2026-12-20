@@ -519,7 +519,7 @@ $('copy-path').onclick = () => {
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!$('menu').hidden || !$('file-menu').hidden) $('menu').hidden = $('file-menu').hidden = true;
-  else if (e.target.matches('#source input, #code-slider input')) return;
+  else if (e.target.matches('#source input, #code-slider input, #source textarea')) return;
   else if (selected) select();
   else if (isolated) isolate();
 });
@@ -1063,21 +1063,30 @@ function drawCode(scroll) {
   if (!code.has(shownFile) && !others.has(shownFile)) shownFile = [...code.keys()][0];
   const tabs = [...code.keys()].map(name => [name, name.replace('.swift', '')]);
   if (others.has(shownFile)) tabs.push([shownFile, `${others.get(shownFile).label} (read-only)`]);
-  $('files').replaceChildren(...tabs.map(([name, label]) => {
-    const button = Object.assign(document.createElement('button'), { textContent: label, onclick: () => showCode(name) });
+  // the same buttons stay while the files do, so a click isn't lost to a redraw between press and release
+  if ([...$('files').children].map(b => b.dataset.file).join('\n') !== tabs.map(t => t[0]).join('\n')) {
+    $('files').replaceChildren(...tabs.map(([name, label]) => {
+      const button = Object.assign(document.createElement('button'), { textContent: label, onclick: () => showCode(name) });
+      button.dataset.file = name;
+      return button;
+    }));
+  }
+  for (const button of $('files').children) {
+    const name = button.dataset.file, label = button.textContent;
     button.setAttribute('aria-pressed', name === shownFile);
+    button.classList.toggle('unsaved', drafts.has(name));
     const git = gitLines.get(name);
-    if (git && (git.added.length || git.changed.length || git.deleted.length)) {
-      button.classList.add('uncommitted');
-      button.title = `${label}, changed since the last commit`;
-      button.setAttribute('aria-label', button.title);
-    }
-    return button;
-  }));
+    const changed = !!git && !!(git.added.length || git.changed.length || git.deleted.length);
+    button.classList.toggle('uncommitted', changed);
+    if (changed) button.setAttribute('aria-label', button.title = `${label}, changed since the last commit`);
+    else { button.removeAttribute('title'); button.removeAttribute('aria-label'); }
+  }
   markTreeFile();
-  const lines = (code.get(shownFile) ?? others.get(shownFile)?.text ?? '').trimEnd().split('\n');
+  const draft = drafts.get(shownFile);
+  typingAt = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null;  // the redraw takes the editor out
+  const lines = (draft?.text ?? code.get(shownFile) ?? others.get(shownFile)?.text ?? '').trimEnd().split('\n');
   const on = shownLine ? lines.findIndex(l => l.includes(shownLine)) : -1;
-  const git = gitLines.get(shownFile);
+  const git = draft ? null : gitLines.get(shownFile);  // its lines are the saved file's
   $('source').replaceChildren(...lines.map((text, i) => {
     const row = document.createElement('div');
     row.innerHTML = paint(text);
@@ -1101,7 +1110,9 @@ function drawCode(scroll) {
     }
     return row;
   }));
-  showTrials();
+  placeEditor();
+  if (!draft && !editMode) showTrials();
+  else drawnTrials = JSON.stringify(current());  // the slider values aren't painted over typed text
   if (!scroll) return;
   const target = $('source').querySelector(scroll);
   $('source').scrollTo({ left: 0, top: target ? target.offsetTop - $('source').offsetTop - $('source').clientHeight / 3 : 0 });
@@ -1145,6 +1156,111 @@ function showSizeCode(key) {
 
 // puts the slider values in the shown code, the file still has its own number
 let drawnTrials;
+// ---- the whole file, typed in a textarea over the painted lines
+
+const drafts = new Map(); // file name: { base: the file when typing started, text }
+let typingAt = null; // the caret, kept across a redraw
+let editMode = false;
+const editor = Object.assign(document.createElement('textarea'), { id: 'editor', spellcheck: false, wrap: 'off', ariaLabel: 'Code' });
+editor.setAttribute('autocapitalize', 'off');
+editor.setAttribute('autocomplete', 'off');
+
+function placeEditor() {
+  const editable = code.has(shownFile);
+  $('code-bar').hidden = !editable;
+  const draft = drafts.get(shownFile);
+  $('edit-code').textContent = editMode ? 'Done' : 'Edit file';
+  $('save-code').hidden = $('discard-code').hidden = !draft;
+  $('code-bar').querySelector('span').textContent = draft ? 'Not saved' : editMode ? 'Editing, saved when you click away or press ⌘S' : '';
+  $('code').classList.toggle('typing', editMode && editable);
+  if (!editMode || !editable) return editor.remove();
+  const text = draft?.text ?? code.get(shownFile);
+  const sameFile = editor.dataset.file === shownFile;
+  if (!sameFile || editor.value !== text) editor.value = text;
+  editor.dataset.file = shownFile;
+  sizeEditor();
+  $('source').append(editor);
+  if (typingAt && sameFile) { editor.focus({ preventScroll: true }); editor.setSelectionRange(...typingAt); }
+}
+function sizeEditor() {
+  const lines = editor.value.split('\n');
+  editor.style.setProperty('--rows', lines.length);
+  editor.style.setProperty('--cols', Math.max(...lines.map(l => l.length)) + 2);
+}
+// only the lines are painted again, so the textarea keeps its caret
+function repaint() {
+  const rows = editor.value.trimEnd().split('\n').map(text => {
+    const row = document.createElement('div');
+    row.innerHTML = paint(text);
+    return row;
+  });
+  for (const old of $('source').querySelectorAll(':scope > div')) old.remove();
+  $('source').prepend(...rows);
+  sizeEditor();
+}
+editor.oninput = () => {
+  const file = editor.dataset.file, base = drafts.get(file)?.base ?? code.get(file);
+  if (editor.value === base) drafts.delete(file); else drafts.set(file, { base, text: editor.value });
+  repaint();
+  const tab = [...$('files').children].find(b => b.dataset.file === file);
+  tab?.classList.toggle('unsaved', drafts.has(file));
+  const draft = drafts.has(file);
+  $('save-code').hidden = $('discard-code').hidden = !draft;
+  $('code-bar').querySelector('span').textContent = draft ? 'Not saved' : 'Editing, saved when you click away or press ⌘S';
+};
+editor.onkeydown = e => {
+  const type = text => { e.preventDefault(); document.execCommand('insertText', false, text); };  // keeps the textarea's own undo
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveDraft(); }
+  else if (e.key === 'Tab' && !e.shiftKey) type('    ');
+  else if (e.key === 'Enter' && !e.metaKey) {
+    const line = editor.value.slice(0, editor.selectionStart).split('\n').pop();
+    type('\n' + line.match(/^\s*/)[0] + (/[{(\[]\s*$/.test(line) ? '    ' : ''));
+  } else if (e.key === 'Escape') { e.preventDefault(); if (!drafts.has(editor.dataset.file)) leaveEditor(); }
+};
+
+async function saveDraft(file = shownFile) {
+  const draft = drafts.get(file);
+  if (!draft) return true;
+  notice = '';
+  const reply = await post('/text', { file, old: draft.base, new: draft.text }).catch(() => undefined);
+  if (!reply?.ok) {
+    notice = !reply ? "Not saved, the builder isn't running" : reply.status === 409 ? `Not saved, ${file} changed on disk since you started typing: copy your text, then Discard` : 'Not saved, restart the viewer first';
+    $('code-bar').querySelector('span').textContent = 'Not saved, see the message above';
+    return false;
+  }
+  if (drafts.get(file) === draft) drafts.delete(file);  // unless typed into meanwhile
+  code.set(file, draft.text);
+  drawCode();
+  return true;
+}
+// clicking anywhere else saves, except the bar's own buttons; a redraw takes the editor out without a click
+editor.addEventListener('blur', e => {
+  const file = editor.dataset.file;
+  if (!editor.isConnected || $('code-bar').contains(e.relatedTarget) || !drafts.has(file)) return;
+  saveDraft(file);
+});
+function leaveEditor() {
+  editMode = false;
+  drawCode();
+  $('source').focus({ preventScroll: true });
+}
+$('edit-code').onclick = async () => {
+  if (!editMode) {
+    editMode = true;
+    drawCode();
+    editor.focus({ preventScroll: true });
+    return;
+  }
+  if (await saveDraft()) leaveEditor();
+};
+$('save-code').onclick = () => saveDraft();
+$('discard-code').onclick = () => {
+  drafts.delete(shownFile);
+  drawCode();
+  if (editMode) editor.focus({ preventScroll: true });
+};
+addEventListener('beforeunload', e => { if (drafts.size) e.preventDefault(); });
+
 function showTrials() {
   drawnTrials = JSON.stringify(current());
   for (const place of unsaved()) {
@@ -1220,7 +1336,7 @@ async function revert(file, hunk) {
 let steps = Promise.resolve(); // one at a time, even when the keys are pressed quickly
 addEventListener('keydown', e => {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 'z') return;
-  if (e.target.matches('input:not([type=range], [type=checkbox], [type=color])')) return; // undoes the typing instead
+  if (e.target.matches('input:not([type=range], [type=checkbox], [type=color]), textarea')) return; // undoes the typing instead
   e.preventDefault();
   steps = steps.then(() => stepHistory(!e.shiftKey));
 });

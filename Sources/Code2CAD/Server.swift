@@ -53,6 +53,10 @@ final class Server<D: Design>: @unchecked Sendable {
         let at, count: Int
         var old: [String] = []
     }
+    // a whole file typed in the viewer, saved only if the file still has `old`
+    private struct TextEdit: Decodable {
+        let file, old, new: String
+    }
     // lines replaced in a file, only if they are still `remove`
     private struct LinesEdit: Decodable {
         let file: String
@@ -701,7 +705,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private func receive(_ connection: NWConnection, _ earlier: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [self] data, _, done, error in
             let all = earlier + (data ?? Data())
-            guard error == nil, all.count < 1 << 18 else { return connection.cancel() }
+            guard error == nil, all.count < 1 << 20 else { return connection.cancel() }  // a whole file and its earlier text
             if let end = all.range(of: Data("\r\n\r\n".utf8)) {
                 let head = String(decoding: all[..<end.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
                 var headers: [String: String] = [:]
@@ -782,6 +786,15 @@ final class Server<D: Design>: @unchecked Sendable {
             }
             let done = change(edits)
             send(connection, done ? 200 : 409, "application/json", Data("{}".utf8))
+        case ("POST", "/text"):
+            guard headers["content-type"] == "application/json", let edit = try? JSONDecoder().decode(TextEdit.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            let now = code[edit.file] == nil ? nil : try? String(contentsOf: sources.appendingPathComponent(edit.file), encoding: .utf8)
+            guard let now, now == edit.old, write(edit.new, to: edit.file) else { return send(connection, 409, "application/json", Data("{}".utf8)) }
+            code = codeDates()
+            codeChanged()
+            send(connection, 200, "application/json", Data("{}".utf8))
         case ("POST", "/lines"):
             guard headers["content-type"] == "application/json", let edit = try? JSONDecoder().decode(LinesEdit.self, from: body) else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))

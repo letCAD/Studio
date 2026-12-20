@@ -7,6 +7,8 @@ struct Battery: Solid {
     var diameter: Double = 33.3  // 33.1 ± 0.2
     // code2cad: 40...80 Battery: Height
     var height: Double = 61.5  // with the plus button
+    // code2cad: color
+    var color = "#1a9661"
 
     // the plus button on top
     var buttonDiameter: Double { 8 }

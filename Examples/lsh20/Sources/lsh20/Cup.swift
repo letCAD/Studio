@@ -4,6 +4,8 @@ import Shapes
 struct Cup {
     // code2cad: 1...5 Cup: Floor
     var floor: Double = 2
+    // code2cad: color
+    var color = "#5b8ec4"
 
     @SolidBuilder func body(_ e: Enclosure) -> some Solid {
         Cylinder(r: e.outerRadius, h: floor + e.splitHeight)
