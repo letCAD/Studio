@@ -7,6 +7,10 @@
     { "label": "Hardware", "color": "#9aa3ad", "printed": false, "parts": ["screws", "inserts", "mount screws"] },
     { "label": "Rail", "color": "#c8ccd2", "printed": false, "parts": ["rail"] }
   ],
+  "clearance": {
+    "touching": ["housing / lid", "housing / mount screws", "housing / rail", "lid / screws", "lid / inserts"],
+    "pressed": ["housing / inserts"]
+  },
   "parts": [
     { "match": "lid", "explode": [0, 0, 25] },
     { "match": "screws", "explode": [0, 0, 40] }
