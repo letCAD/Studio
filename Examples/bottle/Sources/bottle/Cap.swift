@@ -1,3 +1,4 @@
+import Foundation
 import Shapes
 
 // The screw cap: a knurled cylinder with the thread's groove inside, the name engraved on top and a loop to
@@ -55,9 +56,13 @@ struct Cap: Solid {
             }
         if loop > 0.5 {
             let base = b.height + top - 1
-            // an arch over the lettering, its feet sunk into the top
-            Swept(Circle(d: 3), along: .smooth([[-r * 0.75, 0, base], [-r * 0.6, 0, base + 8], [0, 0, base + 12],
-                                                [r * 0.6, 0, base + 8], [r * 0.75, 0, base]]))
+            // an arch over the lettering, its feet sunk into the top. Short straight pieces rather than a .smooth
+            // path, whose sweep doesn't mesh closed yet and would fail the open-edge check
+            let arch = (0...16).map { i -> SIMD3<Double> in
+                let t = Double(i) / 16
+                return [r * 0.75 * (2 * t - 1), 0, base + 12 * sin(.pi * t).squareRoot()]
+            }
+            Swept(Circle(d: 3), along: .lines(arch))
         }
     }
 }
