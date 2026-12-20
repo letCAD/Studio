@@ -2,13 +2,22 @@ import Code2CADCore
 import Foundation
 
 // the default sizes in the source files, so a new default can be used before it is compiled
+// and the colours, which are only read from the text
 struct SizeCode: Equatable {
     var defaults: [String: Double] = [:]
-    private var rest: [String: String] = [:]  // the code without those numbers
+    var colors: [ColorMark] = []
+    private var rest: [String: String] = [:]  // the code without those numbers and colours
 
     init(_ files: [String: String]) {
         rest = files
-        for mark in scanSizes(files).marks {
+        let scan = scanSizes(files)
+        colors = scan.colors
+        for mark in scan.colors {
+            var lines = rest[mark.file]!.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            lines[mark.line] = lines[mark.line].replacing(/"#[0-9A-Fa-f]{6}"/, with: "\"#\"", maxReplacements: 1)
+            rest[mark.file] = lines.joined(separator: "\n")
+        }
+        for mark in scan.marks {
             var lines = rest[mark.file]!.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             lines[mark.line] = lines[mark.line].replacing(/= *-?[0-9]+(?:\.[0-9]+)?/, with: "= #", maxReplacements: 1)
             rest[mark.file] = lines.joined(separator: "\n")
@@ -17,6 +26,9 @@ struct SizeCode: Equatable {
     }
 
     func differsOnlyInSizes(from other: SizeCode) -> Bool { rest == other.rest && defaults.keys == other.defaults.keys }
+
+    // the page repaints, nothing is compiled or built
+    func differsOnlyInColors(from other: SizeCode) -> Bool { rest == other.rest && defaults == other.defaults }
 
     // sizes with another default than in the other code
     func changes(from other: SizeCode) -> [String: Double] { defaults.filter { other.defaults[$0.key] != $0.value } }

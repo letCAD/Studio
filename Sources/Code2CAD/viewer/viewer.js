@@ -158,11 +158,66 @@ function stencil(geometry, side, op) {
   return new THREE.Mesh(geometry, material);
 }
 
+// ---- colours marked in the Swift files: { key, owner, file, line, column, value, parts }, read by the server without a build
+let codeColors = [];
+let picking; // a colour picker is open, its colour is shown before it is saved
+const hex = value => parseInt(value.slice(1), 16);
+const like = (pattern, name) => new RegExp(`^${pattern.split('*').map(t => t.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(name);
+const partColor = name => codeColors.find(c => c.parts.some(p => like(p, name)));
+// a mark without part names colours the layer whose code is in its struct
+const layerColor = g => g.file && codeColors.find(c => !c.parts.length && c.file === g.file && new RegExp(`\\b(?:struct|extension)\\s+${c.owner}\\b`).test(g.find ?? ''));
+// a colour named for the part, then code2cad.json's for the part, then the layer's in the code, then in code2cad.json
+function tintOf(name, json, group) {
+  const mark = partColor(name) ?? (json === undefined || json === null ? layerColor(group) : undefined);
+  return mark ? hex(mark.value) : json ?? group.color;
+}
+
+function setColors(colors) {
+  if (picking || JSON.stringify(colors) === JSON.stringify(codeColors)) return;
+  codeColors = colors;
+  paintColors();
+}
+
+// the pieces and the layer swatches; a layer's picker changes its own mark, or the one all its parts share
+function paintColors() {
+  for (const p of pieces) p.tint = tintOf(p.name, p.json, p.group);
+  for (const g of groups) {
+    if (!g.swatch) continue;
+    const own = layerColor(g);
+    const mine = pieces.filter(p => p.group === g);
+    const shared = mine.length && mine.map(p => partColor(p.name)).reduce((a, b) => a === b ? a : undefined);
+    g.mark = own || shared || undefined;
+    const shown = g.mark ? hex(g.mark.value) : mine[0]?.tint ?? g.color;
+    g.swatch.style.background = `#${shown.toString(16).padStart(6, '0')}`;
+    g.swatch.classList.toggle('editable', !!g.mark);
+    g.picker.hidden = !g.mark;
+    if (g.mark && !picking) g.picker.value = g.mark.value.toLowerCase();
+    g.swatch.title = g.mark ? `Colour, saved to ${g.mark.file}` : 'Mark a colour in the code to change it here: // code2cad: color part';
+  }
+  drawSelection();
+}
+
+async function pickColor(g, value, save) {
+  const mark = g.mark;
+  if (!mark) return;
+  const old = picking?.old ?? mark.value;
+  picking ??= { old };
+  mark.value = value;
+  paintColors();
+  if (!save) return;
+  picking = undefined;
+  if (value.toLowerCase() === old.toLowerCase()) return;
+  notice = '';
+  const edit = { file: mark.file, line: mark.line, column: mark.column, old, new: value };
+  if (await saveNumbers([edit])) keepHistory([...history.undo, [edit]], []);
+  else { mark.value = old; paintColors(); }
+}
+
 // part: name, layer, color and explode offset from the report
 function makePiece(part, geometry, order) {
   const name = part.name;
   const group = groups.find(g => g.label === part.layer) ?? { label: part.layer, color: 0x999999, on: true, clear: 0 };
-  const tint = part.color ?? group.color;
+  const tint = tintOf(name, part.color, group);
   const root = new THREE.Group();
   const solid = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: tint, roughness: 0.65, side: THREE.DoubleSide }));
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 32), new THREE.LineBasicMaterial({ color: 0x10151d, transparent: true, opacity: 0.35 }));
@@ -177,7 +232,7 @@ function makePiece(part, geometry, order) {
   solid.renderOrder = edges.renderOrder = 100;
   root.add(solid, edges, ...counters);
   scene.add(root, face);
-  return { marks: [], name, group, tint, move: part.explode, root, solid, edges, counters, face, box: new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position')) };
+  return { marks: [], name, group, tint, json: part.color, move: part.explode, root, solid, edges, counters, face, box: new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position')) };
 }
 
 function removePiece(p) {
@@ -483,6 +538,7 @@ async function show(state) {
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], i + 1));
   arrange();
+  paintColors();
   drawMarks();
   if (first) look(new THREE.Vector3(...(report.views[0]?.direction ?? [1, -1.3, 0.8])));
 }
@@ -846,6 +902,7 @@ async function poll() {
       setTimeout(rebuild);
     }
     if (state.code !== codeVersion) await loadCode(state.code);
+    setColors(state.colors ?? []);
     markError(error);
     if (report) {
       const now = JSON.stringify(report.values.map(v => [v.key, v.group, v.label, v.min, v.max, v.standard, v.choices])); // the JSON order varies
@@ -1092,7 +1149,7 @@ async function revert(file, hunk) {
 let steps = Promise.resolve(); // one at a time, even when the keys are pressed quickly
 addEventListener('keydown', e => {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 'z') return;
-  if (e.target.matches('input:not([type=range], [type=checkbox])')) return; // undoes the typing instead
+  if (e.target.matches('input:not([type=range], [type=checkbox], [type=color])')) return; // undoes the typing instead
   e.preventDefault();
   steps = steps.then(() => stepHistory(!e.shiftKey));
 });
@@ -1309,6 +1366,11 @@ function makeLayers(report) {
       draw();
       const swatch = Object.assign(document.createElement('div'), { className: 'swatch' });
       swatch.style.background = `#${g.color.toString(16).padStart(6, '0')}`;
+      g.picker = Object.assign(document.createElement('input'), { type: 'color', hidden: true, ariaLabel: `${g.label}, colour` });
+      g.picker.oninput = () => pickColor(g, g.picker.value, false);
+      g.picker.onchange = g.picker.onblur = () => { if (picking) pickColor(g, g.picker.value, true); };
+      swatch.append(g.picker);
+      g.swatch = swatch;
       g.slider = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 1, step: 0.01, value: g.clear, title: 'Transparency', ariaLabel: `${g.label}, transparency` });
       g.slider.oninput = () => { g.clear = Number(g.slider.value); drawSelection(); };
       g.alone = Object.assign(document.createElement('button'), { className: 'alone', innerHTML: target, title: `Only ${g.label}`, ariaLabel: `Show only ${g.label}` });

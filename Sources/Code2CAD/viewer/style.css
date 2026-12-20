@@ -185,6 +185,11 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 .eye[aria-pressed=true] .slash { display: none; }
 .eye[aria-pressed=false] { color: var(--dim); }
 .swatch { width: 12px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12); }
+.swatch { position: relative; flex: none; }
+.swatch.editable { cursor: pointer; }
+.swatch.editable:hover { box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12), 0 0 0 2px var(--accent-soft); }
+.swatch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.swatch input[hidden] { display: none; }
 #see-through { display: flex; gap: 10px; align-items: center; margin: 8px -14px -2px; padding: 10px 14px 0; border-top: 1px solid var(--line); font-size: 12.5px; font-weight: 500; color: light-dark(#3f3f46, #d4d4d8); }
 #see-through input { flex: 1; min-width: 60px; }
 #hint[hidden] { display: none; }
