@@ -605,21 +605,30 @@ function makeSizes(values) {
     };
     const tick = Object.assign(document.createElement('span'), { className: 'tick' });
     tick.style.setProperty('--at', Math.min(1, Math.max(0, (v.standard - v.min) / (v.max - v.min))));
-    row.append(label, restore, number, slider, tick);
+    // hovering the eye marks in pink what the size changes on the model, only while it is pointed at
+    const eye = Object.assign(document.createElement('button'), { type: 'button', className: 'eye', title: 'Show what this changes', ariaLabel: `Show what ${v.label} changes` });
+    const look = on => { eye.classList.toggle('on', on); pointAt(on ? v.key : size === v.key ? undefined : size); };
+    eye.addEventListener('pointerenter', () => look(true));
+    eye.addEventListener('pointerleave', () => { if (document.activeElement !== eye) look(false); });
+    eye.addEventListener('focus', () => look(true));
+    eye.addEventListener('blur', () => look(false));
+    const name = Object.assign(document.createElement('span'), { className: 'name' });
+    name.append(label, eye);
+    row.append(name, restore, number, slider, tick);
     let box, pick;
     if (v.toggle) {
       box = Object.assign(document.createElement('input'), { type: 'checkbox', id: v.key });
       box.onchange = () => { number.value = slider.value = Number(box.checked); changed(); };
       row.classList.add('switch');
-      row.replaceChildren(box, label, restore);
+      row.replaceChildren(box, label, restore);  // a switch has no eye: on or off isn't a size to nudge
     } else if (v.choices) {
       pick = choicePicker(v, value => { edited = true; number.value = slider.value = value; mark(); changed(); });
       row.classList.add('choices');
-      row.replaceChildren(label, restore, pick.element);
+      row.replaceChildren(name, restore, pick.element);
       label.htmlFor = pick.element.tagName === 'SELECT' ? v.key : '';
       restore.onclick = () => { number.value = slider.value = v.standard; pick.element.focus(); changed(); };
     }
-    for (const event of ['focusin', 'pointerdown']) row.addEventListener(event, () => { showSizeCode(v.key); pointAt(box ? undefined : v.key); });
+    for (const event of ['focusin', 'pointerdown']) row.addEventListener(event, e => { if (!e.target.closest('.eye')) showSizeCode(v.key); });
     sections.get(v.group).append(row);
     inputs.set(v.key, { row, number, slider, box, pick, choices: v.choices, standard: v.standard });
   }
@@ -1404,7 +1413,6 @@ function editNumber(number) {
   const input = Object.assign(document.createElement('input'), { value: shown, inputMode: 'decimal', ariaLabel: `New value for ${shown}` });
   const fit = () => { input.style.width = `${input.value.length + 2}ch`; };
   const key = [...inputs.keys()].find(k => { const p = placeOf(k); return p?.file === place.file && p.line === place.line; });
-  if (key) pointAt(key);
   const size = key && inputs.get(key);
   const pop = !size || size.box ? null : size.choices ? codeChoices(size, input, () => fit()) : codeSlider(size, input, () => fit());
   let open = true;
