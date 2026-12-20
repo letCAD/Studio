@@ -1,3 +1,4 @@
+import Parts
 import Shapes
 
 // 16 mm chipboard with the cam lock in its hole, standing on its back. Shown, never printed.
@@ -8,7 +9,7 @@ struct Panel: Solid {
 
     var body: some Solid {
         Box(40, 40, thickness)
-            .subtracting { Cylinder(d: hole, h: 13).offset(z: thickness - 12) }
+            .subtracting { Hole.drilled(d: hole, depth: 12).offset(z: thickness) }
         // the cam, sunk `depth` below the face
         Cylinder(d: hole - 0.5, h: 12 - depth).offset(z: thickness - 12)
             .subtracting { Box(hole * 0.6, 1.2, 2).offset(z: thickness - depth - 1.5) }  // its slot
