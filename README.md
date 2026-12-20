@@ -2,6 +2,39 @@
 
 A live viewer for parametric CAD written in plain Swift with [OCCTSwift](https://github.com/SecondMouseAU/OCCTSwift) (OpenCascade). Your project doesn't depend on code2CAD: you open its folder, the way an editor opens a file.
 
+## Why code2CAD
+
+**Your model is plain Swift.** It lives in git like the rest of your code: readable diffs, branches, pull requests, code review, and tests in CI that catch a part that broke. Share parts as Swift packages.
+
+**Parameters are code, and they still get sliders.** Mark a property with a comment and it becomes a live slider. Behind it you have real logic: `if`, `for`, computed sizes, types. A whole family of parts is one struct.
+
+```swift
+struct Cover: Solid {
+    // code2cad: 12, 15, 20, 25 Cover: Hole diameter
+    var hole: Double = 12
+    // code2cad: 0.8...3 Cover: Height
+    var height: Double = 2.1
+
+    var body: some Solid {
+        Cylinder(d: hole + 7, h: height)
+            .rounded(0.6, edges: .top)
+            .adding { Cylinder(d: hole - 0.2, h: 4).offset(z: -4) }
+    }
+}
+
+@Test func everySizeBuilds() {
+    for hole in [12.0, 15, 20, 25] {
+        #expect(Cover(hole: hole).volume > 0)
+    }
+}
+```
+
+**Local, free, yours.** It runs on your Mac, opens any folder, and your project never depends on it. `c2c build` writes STL and STEP files from a script, so exports can run in CI too.
+
+**Made for working with AI.** A model is text, so an AI assistant can read it, change it, build it and run its tests, the same way it works on any other code.
+
+## What you get
+
 - A slider for every size you mark, a draft in a few seconds, then the exact model
 - Colours marked in the code too, changed with a colour picker without a rebuild
 - The code next to the model: click a part to see its code, click a number to change it. Moving a slider writes its value into your Swift file when you let go, so git shows the file as changed (⌘Z undoes)
