@@ -780,6 +780,14 @@ final class Server<D: Design>: @unchecked Sendable {
                 (try? String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)).map { Source(name: name, text: $0, git: git?[name] ?? git.map { _ in GitLines() }) }
             }
             send(connection, 200, "application/json", (try? JSONEncoder().encode(files)) ?? Data())
+        case ("GET", "/shapes"):
+            // the Shapes library's sources, for completion in the viewer's code
+            let folder = viewer.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Shapes")
+            let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".swift") }.sorted()
+            let files = names.compactMap { name in
+                (try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)).map { ["name": name, "text": $0] }
+            }
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(files)) ?? Data())
         case ("POST", "/numbers"):
             guard headers["content-type"] == "application/json", let edits = try? JSONDecoder().decode([NumberEdit].self, from: body) else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))

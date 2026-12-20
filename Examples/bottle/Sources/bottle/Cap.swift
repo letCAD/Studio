@@ -51,7 +51,7 @@ struct Cap {
         if loop > 0.5 {
             let base = b.height + top - 1
             // an arch over the lettering, its feet sunk into the top
-            Swept(Circle(⌀3), along: .smooth([[-r * 0.75, 0, base], [-r * 0.6, 0, base + 8], [0, 0, base + 12],
+            Swept(Circle(d: 3), along: .smooth([[-r * 0.75, 0, base], [-r * 0.6, 0, base + 8], [0, 0, base + 12],
                                                 [r * 0.6, 0, base + 8], [r * 0.75, 0, base]]))
         }
     }

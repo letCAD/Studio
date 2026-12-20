@@ -12,7 +12,7 @@ extension Model {
         plug.part("plug")
         // 16 mm chipboard with the hole, shown and never printed
         Box(30, 30, 16)
-            .subtracting { Cylinder(⌀plug.hole, h: plug.depth + 1).offset(z: 16 - plug.depth) }
+            .subtracting { Cylinder(d: plug.hole, h: plug.depth + 1).offset(z: 16 - plug.depth) }
             .offset(z: -16)
             .ghost("panel")
     }

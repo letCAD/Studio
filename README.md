@@ -156,8 +156,8 @@ import Shapes
 struct Battery: Solid {
     var body: some Solid {
         Stack(.up) {
-            Cylinder(⌀33.3, h: 59.4)
-            Cylinder(⌀8, h: 2.1)  // starts where the first one ends
+            Cylinder(d: 33.3, h: 59.4)
+            Cylinder(d: 8, h: 2.1)  // starts where the first one ends
         }
     }
 }
@@ -170,10 +170,10 @@ Box(60, 40, 25)
     }
 ```
 
-- **Building blocks** `Box`, `Cylinder`, `Cone` and `Sphere` are centred on the Z axis and stand on z = 0 (the sphere is centred on the origin). `⌀33.3` is a diameter, `d:` and `r:` work too.
+- **Building blocks** `Box`, `Cylinder`, `Cone` and `Sphere` are centred on the Z axis and stand on z = 0 (the sphere is centred on the origin). `d:` gives a diameter and `r:` a radius, like `Cylinder(d: 33.3, h: 59.4)`.
 - **Your own outlines**: `Outline(from: [0, 0], .line(to:), .arc(through:to:), .curve(_:_:to:))`, `Outline([points])` for straight sides, and `.regular(6, acrossFlats: 5.5)` for a nut. `Extruded(outline, h: 4)` stands one up, or any profile like `Extruded(Slot(20, 6), h: 3)`. `Loft([(z: 0, outline: a), (z: 8, outline: b)])` is a smooth skin through several with the same segments.
-- **Turned and swept**: `Revolved(halfSection)` turns an outline drawn as x from the axis and y up around Z, like a lathe; `degrees:` for part of a turn. `Swept(outline, along: .lines(points))`, `.smooth(points)` or `.helix(radius:pitch:turns:)` sweeps a profile along a path, for rails, handles, gaskets and springs; `Swept(Circle(⌀2), along: …)` for a round one.
-- **`Cable(through: points, ⌀1.7)`** is a round wire with soft corners.
+- **Turned and swept**: `Revolved(halfSection)` turns an outline drawn as x from the axis and y up around Z, like a lathe; `degrees:` for part of a turn. `Swept(outline, along: .lines(points))`, `.smooth(points)` or `.helix(radius:pitch:turns:)` sweeps a profile along a path, for rails, handles, gaskets and springs; `Swept(Circle(d: 2), along: …)` for a round one.
+- **`Cable(through: points, d: 1.7)`** is a round wire with soft corners.
 - **Lettering**: `Text("FAHLO", size: 8, font: "Helvetica-Bold")` is a profile, so `.cut(on: .top, depth: 0.6) { Text(…) }` engraves it and `Extruded(Text(…), h: 1)` embosses it. Any font on the Mac, holes in letters included.
 - **Bought parts**: `Imported("parts/pcb.step")` reads a STEP, IGES or STL file, relative to the Swift file that names it, once per change. Usually a `.ghost`.
 - **`.threaded(core:depth:pitch:from:to:)`** joins a right-handed 45° thread to a round core standing around Z. The turns are fixed to z = 0, so a screw and a hole drawn from the same height line up. OpenCascade often gets threads wrong without saying so, so each try is measured; turn the core (`.rotated(75)`) if a later cut would cross its seam.

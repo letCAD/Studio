@@ -18,8 +18,8 @@ struct Battery: Solid {
 
     var body: some Solid {
         Stack(.up) {
-            Cylinder(⌀diameter, h: height - buttonHeight)
-            Cylinder(⌀buttonDiameter, h: buttonHeight)
+            Cylinder(d: diameter, h: height - buttonHeight)
+            Cylinder(d: buttonDiameter, h: buttonHeight)
         }
     }
 }

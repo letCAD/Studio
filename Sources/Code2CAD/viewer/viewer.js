@@ -1166,11 +1166,11 @@ function drawCode(scroll) {
   }
   markTreeFile();
   const draft = drafts.get(shownFile);
-  typingAt = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null;  // the redraw takes the editor out
+  typingAt = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null;  // kept if the text is set again
   const lines = (draft?.text ?? code.get(shownFile) ?? others.get(shownFile)?.text ?? '').trimEnd().split('\n');
   const on = shownLine ? lines.findIndex(l => l.includes(shownLine)) : -1;
   const git = draft ? null : gitLines.get(shownFile);  // its lines are the saved file's
-  $('source').replaceChildren(...lines.map((text, i) => {
+  const rows = lines.map((text, i) => {
     const row = document.createElement('div');
     row.innerHTML = paint(text);
     row.classList.toggle('on', i === on);
@@ -1192,9 +1192,11 @@ function drawCode(scroll) {
       row.classList.toggle('git-deleted', git.deleted.includes(n) || (n === 1 && git.deleted.includes(0)));
     }
     return row;
-  }));
+  });
+  for (const old of $('source').querySelectorAll(':scope > div')) old.remove();  // the textarea stays, with its focus and undo
+  $('source').prepend(...rows);
   placeEditor();
-  if (!draft && !editMode) showTrials();
+  if (!draft) showTrials();
   else drawnTrials = JSON.stringify(current());  // the slider values aren't painted over typed text
   if (!scroll) return;
   const target = $('source').querySelector(scroll);
@@ -1239,31 +1241,41 @@ function showSizeCode(key) {
 
 // puts the slider values in the shown code, the file still has its own number
 let drawnTrials;
-// ---- the whole file, typed in a textarea over the painted lines
+// ---- the whole file, typed in a textarea over the painted lines: always there, like Xcode
 
 const drafts = new Map(); // file name: { base: the file when typing started, text }
-let typingAt = null; // the caret, kept across a redraw
-let editMode = false;
+let typingAt = null; // the caret, kept when the text is set again
+let typed = false; // the textarea's own ⌘Z has typing to undo; otherwise ⌘Z steps through the saved changes
+let saveFailed = false;
 const editor = Object.assign(document.createElement('textarea'), { id: 'editor', spellcheck: false, wrap: 'off', ariaLabel: 'Code' });
 editor.setAttribute('autocapitalize', 'off');
 editor.setAttribute('autocomplete', 'off');
+editor.setAttribute('autocorrect', 'off');
+let shapes = { globals: [], members: [] }; // the Shapes library's names, for completion
+fetch('/shapes').then(r => r.ok ? r.json() : []).then(files => { shapes = codeEditing.parseShapes(files); }).catch(() => {});
+const typing = codeEditing.attach(editor, { symbols: () => shapes, texts: () => [editor.value, ...[...code].filter(([name]) => name !== editor.dataset.file).map(([, text]) => text)] });
 
+function showBar() {
+  const draft = code.has(shownFile) && drafts.has(shownFile);
+  $('code-bar').hidden = !draft;
+  if (!draft) saveFailed = false;
+  $('code-bar').querySelector('span').textContent = saveFailed ? 'Not saved, see the message above' : 'Not saved, ⌘S or click away to save';
+}
 function placeEditor() {
-  const editable = code.has(shownFile);
-  $('code-bar').hidden = !editable;
-  const draft = drafts.get(shownFile);
-  $('edit-code').textContent = editMode ? 'Done' : 'Edit file';
-  $('save-code').hidden = $('discard-code').hidden = !draft;
-  $('code-bar').querySelector('span').textContent = draft ? 'Not saved' : editMode ? 'Editing, saved when you click away or press ⌘S' : '';
-  $('code').classList.toggle('typing', editMode && editable);
-  if (!editMode || !editable) return editor.remove();
-  const text = draft?.text ?? code.get(shownFile);
+  showBar();
+  if (!code.has(shownFile)) { typing.reset(); return editor.remove(); }  // read-only files
+  const text = drafts.get(shownFile)?.text ?? code.get(shownFile);
   const sameFile = editor.dataset.file === shownFile;
-  if (!sameFile || editor.value !== text) editor.value = text;
+  if (!sameFile || editor.value !== text) {
+    editor.value = text;  // also empties the textarea's own undo
+    typed = false;
+    typing.reset();
+  }
   editor.dataset.file = shownFile;
   sizeEditor();
-  $('source').append(editor);
-  if (typingAt && sameFile) { editor.focus({ preventScroll: true }); editor.setSelectionRange(...typingAt); }
+  if (!editor.isConnected) $('source').append(editor);
+  if (typingAt && sameFile && document.activeElement !== editor) editor.focus({ preventScroll: true });
+  if (typingAt && sameFile && (editor.selectionStart !== typingAt[0] || editor.selectionEnd !== typingAt[1])) editor.setSelectionRange(...typingAt);
 }
 function sizeEditor() {
   const lines = editor.value.split('\n');
@@ -1281,25 +1293,39 @@ function repaint() {
   $('source').prepend(...rows);
   sizeEditor();
 }
-editor.oninput = () => {
+editor.addEventListener('input', () => {
+  typed = true;
   const file = editor.dataset.file, base = drafts.get(file)?.base ?? code.get(file);
   if (editor.value === base) drafts.delete(file); else drafts.set(file, { base, text: editor.value });
   repaint();
   const tab = [...$('files').children].find(b => b.dataset.file === file);
   tab?.classList.toggle('unsaved', drafts.has(file));
-  const draft = drafts.has(file);
-  $('save-code').hidden = $('discard-code').hidden = !draft;
-  $('code-bar').querySelector('span').textContent = draft ? 'Not saved' : 'Editing, saved when you click away or press ⌘S';
-};
-editor.onkeydown = e => {
-  const type = text => { e.preventDefault(); document.execCommand('insertText', false, text); };  // keeps the textarea's own undo
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveDraft(); }
-  else if (e.key === 'Tab' && !e.shiftKey) type('    ');
-  else if (e.key === 'Enter' && !e.metaKey) {
-    const line = editor.value.slice(0, editor.selectionStart).split('\n').pop();
-    type('\n' + line.match(/^\s*/)[0] + (/[{(\[]\s*$/.test(line) ? '    ' : ''));
-  } else if (e.key === 'Escape') { e.preventDefault(); if (!drafts.has(editor.dataset.file)) leaveEditor(); }
-};
+  showBar();
+});
+editor.addEventListener('keydown', e => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (key === 's') { e.preventDefault(); saveDraft(); }
+  else if (key === 'z' && !typed && !drafts.has(editor.dataset.file)) {  // nothing typed to undo: the saved changes, like elsewhere
+    e.preventDefault();
+    steps = steps.then(() => stepHistory(!e.shiftKey));
+  }
+});
+// a click on a number, with nothing typed in the file, opens it with its slider as before
+editor.addEventListener('click', e => {
+  if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.detail > 1 || editor.selectionStart !== editor.selectionEnd || drafts.has(editor.dataset.file)) return;
+  const lines = editor.value.slice(0, editor.selectionStart).split('\n');
+  const column = lines.at(-1).length;
+  const row = $('source').children[lines.length - 1];
+  const number = [...(row?.querySelectorAll('var') ?? [])].find(v => {
+    const at = Number(v.dataset.column);
+    return column >= at && column <= at + (v.dataset.file ?? v.textContent).length;
+  });
+  if (!number) return;
+  typingAt = null;
+  editor.remove();  // the number's own field takes the click; the textarea comes back when it closes
+  editNumber(number);
+});
 
 async function saveDraft(file = shownFile) {
   const draft = drafts.get(file);
@@ -1308,7 +1334,8 @@ async function saveDraft(file = shownFile) {
   const reply = await post('/text', { file, old: draft.base, new: draft.text }).catch(() => undefined);
   if (!reply?.ok) {
     notice = !reply ? "Not saved, the builder isn't running" : reply.status === 409 ? `Not saved, ${file} changed on disk since you started typing: copy your text, then Discard` : 'Not saved, restart the viewer first';
-    $('code-bar').querySelector('span').textContent = 'Not saved, see the message above';
+    saveFailed = true;
+    showBar();
     return false;
   }
   if (drafts.get(file) === draft) drafts.delete(file);  // unless typed into meanwhile
@@ -1316,31 +1343,17 @@ async function saveDraft(file = shownFile) {
   drawCode();
   return true;
 }
-// clicking anywhere else saves, except the bar's own buttons; a redraw takes the editor out without a click
+// clicking anywhere else saves, except the bar's own buttons
 editor.addEventListener('blur', e => {
   const file = editor.dataset.file;
   if (!editor.isConnected || $('code-bar').contains(e.relatedTarget) || !drafts.has(file)) return;
   saveDraft(file);
 });
-function leaveEditor() {
-  editMode = false;
-  drawCode();
-  $('source').focus({ preventScroll: true });
-}
-$('edit-code').onclick = async () => {
-  if (!editMode) {
-    editMode = true;
-    drawCode();
-    editor.focus({ preventScroll: true });
-    return;
-  }
-  if (await saveDraft()) leaveEditor();
-};
 $('save-code').onclick = () => saveDraft();
 $('discard-code').onclick = () => {
   drafts.delete(shownFile);
   drawCode();
-  if (editMode) editor.focus({ preventScroll: true });
+  editor.focus({ preventScroll: true });
 };
 addEventListener('beforeunload', e => { if (drafts.size) e.preventDefault(); });
 
@@ -1456,7 +1469,7 @@ function editNumber(number) {
       else number.textContent = shown;
       drawLater = true;
     }
-    if (drawLater) { drawLater = false; drawCode(); }
+    if (drawLater || !editor.isConnected) { drawLater = false; drawCode(); }
   };
   input.oninput = () => { fit(); pop?.follow(); };
   const inside = e => pop && (pop.held || pop.contains(e.relatedTarget));  // Safari doesn't focus a slider that is pressed

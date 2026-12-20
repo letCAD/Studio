@@ -336,7 +336,19 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 #source { position: relative; }
 #editor { position: absolute; top: 6px; left: 4.7em; box-sizing: content-box; width: max(calc(100% - 4.7em), calc(var(--cols) * 1ch)); height: calc(var(--rows) * 1.7em); margin: 0; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; white-space: pre; font: inherit; line-height: inherit; tab-size: 4; color: transparent; background: transparent; caret-color: var(--tint); }
 #editor::selection { background: color-mix(in srgb, var(--tint) 35%, transparent); color: transparent; }
-#code.typing #source { box-shadow: inset 2px 0 var(--tint); }
+#source:has(#editor:focus) { box-shadow: inset 2px 0 var(--tint); }
+#completions { position: fixed; z-index: 30; max-height: 220px; min-width: 260px; max-width: min(560px, 90vw); margin: 0; padding: 4px; overflow: auto; list-style: none; color-scheme: dark; background: #1f2129; border: 1px solid #3a3e4a; border-radius: 8px; box-shadow: 0 10px 30px -6px rgb(0 0 0 / .5); font: 12px/1.5 "SF Mono", ui-monospace, Menlo, monospace; color: #fff; scrollbar-width: thin; }
+#completions[hidden] { display: none; }
+#completions li { display: flex; align-items: center; gap: 8px; padding: 2px 6px; border-radius: 4px; white-space: nowrap; cursor: default; }
+#completions li[aria-selected=true] { background: #3d6ae0; }
+#completions b { flex: none; width: 16px; height: 16px; border-radius: 3px; font: 600 10px/16px -apple-system, system-ui, sans-serif; text-align: center; color: #fff; background: #5d6170; }
+#completions b.struct, #completions b.init, #completions b.class { background: #8f6dc9; }
+#completions b.enum, #completions b.case { background: #c9a33f; }
+#completions b.protocol { background: #c96d8f; }
+#completions b.method, #completions b.static { background: #3f86c9; }
+#completions b.property { background: #3fa37a; }
+#completions span { overflow: hidden; text-overflow: ellipsis; }
+#completions small { margin-left: auto; padding-left: 12px; color: #8a8f9c; }
 #code-bar { display: flex; align-items: center; gap: 6px; margin: -4px 12px 6px; font-size: 12px; color: var(--dim); }
 #code-bar[hidden] { display: none; }
 #code-bar span { flex: 1; }

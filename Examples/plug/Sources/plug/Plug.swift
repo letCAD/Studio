@@ -30,7 +30,7 @@ struct Plug: Solid {
 
     var body: some Solid {
         Stack(.down) {
-            Cylinder(⌀headDiameter, h: headHeight)
+            Cylinder(d: headDiameter, h: headHeight)
                 .rounded(headHeight * dome, edges: .top)
             stemBody
         }
@@ -38,8 +38,8 @@ struct Plug: Solid {
 
     @SolidBuilder var stemBody: some Solid {
         Stack(.up) {
-            Cone(⌀(stem - tip), ⌀stem, h: tip)
-            Cylinder(⌀stem, h: length - tip)
+            Cone(d1: stem - tip, d2: stem, h: tip)
+            Cylinder(d: stem, h: length - tip)
         }
         .adding {
             // each box crosses the stem, so it makes two ribs, opposite each other
