@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { changes } from './compare.js';
 import { SketchView } from './sketch.js';
+import { picking } from './pick.js';
 
 const $ = id => document.getElementById(id);
 
@@ -435,21 +436,37 @@ function drawHint() {
       : `${result.parts[0].moves ? 'Moves' : 'Changes'}: ${labels.join(', ')}`));
 }
 
-function pieceAt(e) {
+function hitAt(e) {
   const r = renderer.domElement.getBoundingClientRect();
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
   const hits = ray.intersectObjects(pieces.filter(seen).map(p => p.solid), false)
     .filter(h => !$('axis').value || plane.distanceToPoint(h.point) >= 0)
-    .map(h => pieces.find(p => p.solid === h.object));
-  return hits.find(p => p.group.clear < 0.3) ?? hits[0]; // what shows through comes first
+    .map(hit => ({ hit, piece: pieces.find(p => p.solid === hit.object) }));
+  return hits.find(h => h.piece.group.clear < 0.3) ?? hits[0]; // what shows through comes first
 }
+const pieceAt = e => hitAt(e)?.piece;
+
+// ⌥-click an edge or face: its edge rule, written in the rounding the caret is in (see pick.js)
+const picker = picking({
+  camera, renderer, redraw, post: (...a) => post(...a), sizes: () => current(),
+  get editor() { return editor; },
+  file: () => code.has(shownFile) ? shownFile : undefined,
+  text: file => drafts.get(file)?.text ?? code.get(file),
+  saved: file => code.get(file),
+});
+addEventListener('keydown', e => { if (e.key === 'Escape') { picker.clear(); picker.say(''); } });
 
 // without dragging, a click shows the code of that part and a right-click its menu
 let pressed;
 renderer.domElement.addEventListener('pointerdown', e => { pressed = [e.clientX, e.clientY]; });
 renderer.domElement.addEventListener('pointerup', e => {
   if (!pressed || Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) > 4) return;
+  if (e.button === 0 && e.altKey) {
+    const found = hitAt(e);
+    if (found) picker.click(found.piece, found.hit, e.shiftKey);
+    return;
+  }
   const piece = pieceAt(e);
   select(piece?.name);
   if (!piece) return;

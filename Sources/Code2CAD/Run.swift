@@ -44,8 +44,10 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
             exit(report.problems.isEmpty ? 0 : 1)
         case "sketch":
             sketch(design)
+        case "pick":
+            pick(design)
         default:
-            print("usage: build <folder> [--params file] [--draft] | view [port] [--no-open] | sketch")
+            print("usage: build <folder> [--params file] [--draft] | view [port] [--no-open] | sketch | pick")
             exit(2)
         }
     } catch {
@@ -79,6 +81,33 @@ private func sketch<D: Design>(_ design: D.Type) -> Never {
             let text = String(decoding: (try? JSONEncoder().encode(["error": "\(error)"])) ?? Data(), as: UTF8.self)
             answer(text)
         }
+    }
+    exit(0)
+}
+
+// A click on the model, asked by the viewer's server: a line of sizes and a line of what was clicked in, a line
+// starting with PICK and a tab out, with the edge rule it means. OpenCascade builds the clicked part up to the
+// edge step asked about, so it takes a moment.
+private func pick<D: Design>(_ design: D.Type) -> Never {
+    Messenger.setDefaultTraceLevel(.warning)
+    func answer(_ json: String) {
+        print("PICK\t" + json)
+        fflush(stdout)
+        exit(0)
+    }
+    func fail(_ message: String) -> Never {
+        answer(String(decoding: (try? JSONEncoder().encode(["error": message])) ?? Data(), as: UTF8.self))
+        exit(0)
+    }
+    guard let sizes = readLine(), let clicked = readLine() else { fail("Nothing was asked") }
+    do {
+        let request = try JSONDecoder().decode(SketchRequest.self, from: Data(sizes.utf8))
+        let standard = try D(values: request.defaults ?? [:], checked: false)
+        let model = try D(values: request.values, on: standard)
+        guard let json = model.pick(clicked, only: request.only.map(Set.init)) else { fail("Picking edges needs a model whose body is written with Shapes") }
+        answer(json)
+    } catch {
+        fail("\(error)")
     }
     exit(0)
 }

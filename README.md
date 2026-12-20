@@ -4,6 +4,7 @@ A live viewer for parametric CAD written in plain Swift with [OCCTSwift](https:/
 
 - A slider for every size you mark, a draft in a few seconds, then the exact model
 - Colours marked in the code too, changed with a colour picker without a rebuild
+- Click an edge or a face to get its rule: with the caret in a `.rounded` or `.chamfered`, ⌥-click the model and the call gets the shortest rule that takes those edges, such as `.of("hole").at(.top)`, written by what the edges are so it still takes them when the sizes change
 - The code next to the model: click a part to see its code, click a number to change it. Moving a slider writes its value into your Swift file when you let go, so git shows the file as changed (⌘Z undoes)
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page
 - Pink marks on what a size changes, layers with transparency, a section cut, an exploded view, STL export
@@ -179,7 +180,7 @@ Box(60, 40, 25)
 - **`.threaded(core:depth:pitch:from:to:)`** joins a right-handed 45° thread to a round core standing around Z. The turns are fixed to z = 0, so a screw and a hole drawn from the same height line up. OpenCascade often gets threads wrong without saying so, so each try is measured; turn the core (`.rotated(75)`) if a later cut would cross its seam.
 - **`Stack(.up)`**, `.down`, `.left`, `.right`, `.front`, `.back`, with `spacing:`, places each solid against the one before, so positions follow the sizes. `Group` joins solids where they are. `if` and `for` work inside both.
 - **Modifiers** `.offset(x:y:z:)`, `.rotated(_:around:)`, `.mirrored(_:)`, `.adding { }`, `.subtracting { }`, `.intersecting { }`.
-- **Edges by rule**: `.rounded(2)`, `.rounded(2, edges: .vertical)`, `.top`, `.front` (edges in that side of the bounding box), `.horizontal`, `.parallel(to: .x)`, `[.top, .bottom]` for either, `.top.excluding(.front)`, `.vertical.and(.front)`, `.straight`, `.circles`, `.curved`, `.longer(than:)`, `.shorter(than:)`, `.within(x:y:z:)`, or your own test. `.new` takes the edges the last boolean or `cut(on:)` made, such as a hole's rims, wherever the sizes move them. Edges that meet with different radii go in one step: `.rounded([(4, .vertical), (2, .top)])`, where an edge takes the first radius it matches; `.rounded(firstOf: [[…], […]])` tries other radii when OpenCascade fails on the first, and `.ifAny` after a rule drops the note when no edge matches. `.withoutSeams()` before it removes the lines between flush blocks.
+- **Edges by rule**: `.rounded(2)`, `.rounded(2, edges: .vertical)`, `.top`, `.front` (edges in that side of the bounding box), `.horizontal`, `.parallel(to: .x)`, `[.top, .bottom]` for either, `.top.excluding(.front)`, `.vertical.and(.front)`, `.straight`, `.circles`, `.curved`, `.longer(than:)`, `.shorter(than:)`, `.within(x:y:z:)`, or your own test. `.new` takes the edges the last boolean or `cut(on:)` made, such as a hole's rims, wherever the sizes move them. `.tagged("hole")` names a solid, and `.of("hole")` takes the edges along its surface however many steps later, wherever it is; `.at(.top)` after any rule keeps the edges furthest that way, so `.of("hole").at(.top)` is the hole's top rim even when the hole stops inside the solid. Edges that meet with different radii go in one step: `.rounded([(4, .vertical), (2, .top)])`, where an edge takes the first radius it matches; `.rounded(firstOf: [[…], […]])` tries other radii when OpenCascade fails on the first, and `.ifAny` after a rule drops the note when no edge matches. `.withoutSeams()` before it removes the lines between flush blocks.
 - **Chamfers and drafts**: `.chamfered(1, edges: .top)` bevels at 45°, `.rounded(from: 1, to: 4, edges: …)` grows along each edge, `.drafted(2)` tilts the upright sides inward going up for moulding.
 - **Sides**: `.hollow(wall:open:)` is OpenCascade's shelling. `.cut(on:from:depth:)` cuts `Rectangle`, `Circle` and `Slot` profiles through one side, drawn as you look at it, through the hollow's wall by default; `depth: 5` is 5 mm deep.
 - **Roles**: `.part("cup")` names a part that is made, `.ghost("battery")` one that is only shown. `let shell = body.once()` makes a solid that several parts use only once.
@@ -198,6 +199,12 @@ a.parts = built.printed
 a.references = built.ghosts
 a.notes += built.issues
 ```
+
+### Picking edges in the viewer
+
+Writing an edge rule by hand is fiddly, so let the viewer write it. Put the caret in a `.rounded(…)` or `.chamfered(…)` call, then ⌥-click (Option-click) the model: on an edge, that edge; inside a face, the edges round it. ⇧⌥-click adds more to the same rule. The call's `edges:` is replaced with the shortest rule that takes exactly those edges, and they're drawn in orange on the model; ⌘S saves it. With the caret anywhere else, the rule is written at the caret, from the part as it is made.
+
+The edges are found where the call is, before the steps after it, and the rule is made of words about what they are: the sides of the solid at that step (`.top`, `.front`…), `.vertical`, `.horizontal`, `.circles`, `.new`, the solids you tagged (`.of("hole")`), combined with `.and`, `.excluding` and `.at(side)`. So it keeps taking the same edges when a slider changes the sizes. Tag the tools you cut and add, like `Cylinder(d: 3, h: 20).tagged("screw")`, and picks round them come out as `.of("screw")`. When no rule fits, it falls back to `.within(x:y:z:)` around where the edges are now, and says so, since that won't follow the sizes. It needs a model whose `body` is written with Shapes, and builds the clicked part up to that call, so it takes a moment.
 
 ### Instant preview
 

@@ -356,3 +356,8 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 #code-bar button { height: 26px; padding: 0 10px; font-size: 12px; }
 #code-bar kbd { font: inherit; opacity: .6; margin-left: 4px; }
 #files button.unsaved::after { content: '●'; margin-left: 5px; font-size: 9px; color: var(--tint); }
+
+/* what an ⌥-click on an edge or face wrote, see pick.js */
+#pick-note { position: absolute; z-index: 1; top: 14px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100% - 300px)); padding: 8px 14px; border: 1px solid var(--line); border-left: 3px solid #f97316; border-radius: 10px; background: var(--panel); backdrop-filter: blur(12px); box-shadow: var(--shadow); font-size: 12.5px; overflow-wrap: anywhere; }
+#pick-note.bad { border-left-color: #dc2626; }
+#pick-note[hidden] { display: none; }
