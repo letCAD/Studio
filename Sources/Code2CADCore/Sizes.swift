@@ -4,13 +4,15 @@ import Foundation
 //     // code2cad: 0.8...6 Box: Wall
 //     var wall: Double = 2.0
 // or `// code2cad: toggle Lid: Label recess` for 0 or 1,
-// or `// code2cad: 3, 4, 5, 6, 8 Screw: Diameter` for one of a few values. Without a group, the struct name is the group
+// or `// code2cad: 3, 4, 5, 6, 8 Screw: Diameter` for one of a few values. Without a group, the struct name is the group.
+// `advanced` in front, `// code2cad: advanced 0.1...0.5 Fit: Slip`, folds it away with the tuning sizes
 public struct SizeMark: Sendable, Equatable {
     public var key, owner, field, file, group, label: String
     public var min, max, value: Double
     public var toggle: Bool
     public var choices: [Double]? = nil  // the only values allowed, from small to large, nil for a range or a toggle
     public var line: Int  // of the var, from 0
+    public var advanced = false  // tuning, folded away in the viewer until asked for
 }
 
 // a colour marked in the code, read from the text only, so changing it needs no build:
@@ -24,9 +26,24 @@ public struct ColorMark: Sendable, Equatable, Codable {
     public var line, column: Int  // of the "#", from 0, in UTF-16 like the page counts
 }
 
+// a requirement marked in the code: what the design must meet, not a size to try. Read from the text only, never a slider:
+//     // code2cad: requirement wall(cup, cap) Print: Minimum wall
+//     let minimumWall = 1.2
+// `wall(parts)` checks that the parts are nowhere thinner, `gap(a / b, c)` that the pairs, or every pair a part is in,
+// are at least that far apart. Without either it drives the geometry, like a strap width, and is only shown
+public struct RequirementMark: Sendable, Equatable, Codable {
+    public enum Check: String, Sendable, Codable { case wall, gap }
+    public var key, owner, field, file, group, label: String
+    public var value: Double  // mm
+    public var check: Check?  // nil when it only drives the geometry
+    public var parts: [String]  // part names for wall, empty for every printed part; pairs "a / b" or names for gap. * matches anything
+    public var line: Int  // of the let or var, from 0
+}
+
 public struct SizeScan: Sendable {
     public var marks: [SizeMark] = []
     public var colors: [ColorMark] = []
+    public var requirements: [RequirementMark] = []
     public var problems: [String] = []
     public var children: [String: [(name: String, type: String)]] = [:]  // `var name = Type()` in each struct
 
@@ -52,6 +69,8 @@ nonisolated(unsafe) private let markLine = /^\s*\/\/\s*code2cad:\s*(.*?)\s*$/
 nonisolated(unsafe) private let sizeLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+):\s*Double\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)/
 nonisolated(unsafe) private let colorSpec = /^colou?r(?:\s+(.+))?$/
 nonisolated(unsafe) private let colorLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?(?:var|let)\s+(\w+)(?:\s*:\s*String)?\s*=\s*"(#[0-9A-Fa-f]{6})"/
+nonisolated(unsafe) private let requirementSpec = /^requirement(?:\s+(wall|gap)(?:\s*\(([^)]*)\)|(?=\s)))?(?:\s+(?:([^:]+?):\s+)?(.+))?$/
+nonisolated(unsafe) private let requirementLine = /^\s*(?:(?:public|private|fileprivate|internal|static|nonisolated)\s+)*(?:let|var)\s+(\w+)(?:\s*:\s*(?:Double|Int|Float|CGFloat))?\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)\s*(?:\/\/.*)?$/
 nonisolated(unsafe) private let specText = /^(?:toggle|(-?[0-9.]+)\s*\.\.\.\s*(-?[0-9.]+)|(-?[0-9.]+(?:\s*,\s*-?[0-9.]+)+))\s+(?:([^:]+?):\s+)?(.+)$/
 
 public func scanSizes(_ files: [String: String]) -> SizeScan {
@@ -81,12 +100,35 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
                                              value: String(color.2), parts: parts, line: i, column: column))
                 continue
             }
+            if mark.spec == "requirement" || mark.spec.hasPrefix("requirement ") {
+                guard let spec = mark.spec.firstMatch(of: requirementSpec), let label = spec.4 else {
+                    scan.problems.append("\(at): write `// code2cad: requirement Group: Label`, `// code2cad: requirement wall(part, part) Group: Label` or `// code2cad: requirement gap(part / part) Group: Label`")
+                    continue
+                }
+                guard let value = line.firstMatch(of: requirementLine) else {
+                    scan.problems.append("\(at): put `let name = 1.2` right after the code2cad: requirement comment, with a number, not a formula")
+                    continue
+                }
+                let check = spec.1.flatMap { RequirementMark.Check(rawValue: String($0)) }
+                let parts = (spec.2.map(String.init) ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                if check == .gap && parts.isEmpty {
+                    scan.problems.append("\(at): say which parts the gap is between, like `gap(battery / cup)`")
+                    continue
+                }
+                let field = String(value.1)
+                scan.requirements.append(RequirementMark(key: field, owner: owner, field: field, file: file, group: spec.3.map(String.init) ?? (owner.isEmpty ? "Requirements" : owner),
+                                                         label: String(label), value: Double(value.2)!, check: check, parts: parts, line: i))
+                continue
+            }
+            var spec = mark.spec
+            let advanced = spec.hasPrefix("advanced ")
+            if advanced { spec = String(spec.dropFirst("advanced ".count)).trimmingCharacters(in: .whitespaces) }
             guard let size = line.firstMatch(of: sizeLine) else {
                 scan.problems.append("\(at): put `var name: Double = value` right after the code2cad: comment")
                 continue
             }
-            guard let spec = mark.spec.firstMatch(of: specText) else {
-                scan.problems.append("\(at): write `// code2cad: 0.5...4 Group: Label`, `// code2cad: 3, 4, 6 Group: Label`, `// code2cad: toggle Group: Label` or `// code2cad: color part`")
+            guard let spec = spec.firstMatch(of: specText) else {
+                scan.problems.append("\(at): write `// code2cad: 0.5...4 Group: Label`, `// code2cad: 3, 4, 6 Group: Label`, `// code2cad: toggle Group: Label`, `// code2cad: color part` or `// code2cad: requirement Group: Label`, with `advanced` in front of a size to fold it away")
                 continue
             }
             var choices: [Double]?
@@ -106,13 +148,17 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
             }
             let field = String(size.1)
             scan.marks.append(SizeMark(key: field, owner: owner, field: field, file: file, group: spec.4.map(String.init) ?? owner,
-                                       label: String(spec.5), min: low, max: high, value: Double(size.2)!, toggle: toggle, choices: choices, line: i))
+                                       label: String(spec.5), min: low, max: high, value: Double(size.2)!, toggle: toggle, choices: choices, line: i, advanced: advanced))
         }
         if let mark = pending { scan.problems.append("\(file), line \(mark.line + 1): nothing after the code2cad: comment") }
     }
     // the same name in two structs gets the struct name in front
     let names = Dictionary(grouping: scan.marks, by: \.field)
     for i in scan.marks.indices where names[scan.marks[i].field]!.count > 1 { scan.marks[i].key = "\(scan.marks[i].owner).\(scan.marks[i].field)" }
+    let required = Dictionary(grouping: scan.requirements, by: \.field)
+    for i in scan.requirements.indices where required[scan.requirements[i].field]!.count > 1 {
+        scan.requirements[i].key = "\(scan.requirements[i].owner).\(scan.requirements[i].field)"
+    }
     return scan
 }
 

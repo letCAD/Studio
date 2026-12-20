@@ -7,9 +7,9 @@ struct Enclosure {
     var clearance: Double = 2
     // code2cad: 1...4 Case: Wall
     var wall: Double = 2
-    // code2cad: 0.3...0.9 Case: Where the cap starts, from the bottom
+    // code2cad: advanced 0.3...0.9 Case: Where the cap starts, from the bottom
     var split: Double = 0.7
-    // code2cad: 0...0.5 Case: Slip fit
+    // code2cad: advanced 0...0.5 Case: Slip fit
     var fit: Double = 0.2
 
     // inside: the battery plus clearance around it and above it
