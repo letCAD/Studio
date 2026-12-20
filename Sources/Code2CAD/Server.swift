@@ -761,7 +761,7 @@ final class Server<D: Design>: @unchecked Sendable {
         picker = nil
         (old.process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
         if old.process.isRunning { old.process.terminate() }
-        send(old.connection, status, "text/plain", Data(status == 409 ? "stopped" : "the program stopped without an answer".utf8))
+        send(old.connection, status, "text/plain", Data((status == 409 ? "stopped" : "the program stopped without an answer").utf8))
     }
 
     // MARK: - http
