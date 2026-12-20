@@ -125,7 +125,7 @@ That's `// code2cad: color <parts>`, followed by a `var` or `let` with a `"#rrgg
     { "label": "Screws", "color": "#8d939e", "printed": false, "visible": false, "parts": ["screw_*"] }
   ],
   "parts": [{ "match": "lid", "explode": [0, 0, 30], "color": "#e8994a" }],
-  "clearance": { "gap": 0.2, "touching": ["body / lid"], "skip": ["screw_*"] }
+  "clearance": { "gap": 0.2, "touching": ["body / lid"], "pressed": ["clip / body"], "skip": ["screw_*"] }
 }
 ```
 
@@ -139,7 +139,8 @@ In `code2cad.json`, `clearance` takes:
 
 - `gap`: the gap in mm to keep, the default for the panel's setting. Pairs up to the larger of it and 1 mm are measured, so the panel can go that high without building again.
 - `strict`: `true` fails the build on a gap below `gap` too, or on parts that touch, not only on overlaps. Without it they are listed by `c2c build` as `close:` lines.
-- `touching`: pairs meant to touch or sit close, such as a lid on its box, shown in grey. `"lid / body"` is that pair either way round, a single name every pair it's in, `*` matches anything. An overlap is never expected.
+- `touching`: pairs meant to touch or sit close, such as a lid on its box, shown in grey. `"lid / body"` is that pair either way round, a single name every pair it's in, `*` matches anything.
+- `pressed`: pairs meant to overlap a little, such as ribs that grip a hole or a barb that snaps under a rim. Their overlap is drawn and listed in grey, and doesn't fail the build.
 - `skip`: pairs or parts never measured, such as a thread that is meant to bite.
 - `references`: `true` also measures bought parts against each other.
 

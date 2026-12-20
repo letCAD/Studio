@@ -37,6 +37,7 @@ func openEdges(_ shape: Shape) -> Int? {
 }
 
 // Every printed part against every other part, and the pairs the model lists as clashes: overlaps fail the build,
+// unless the pair is in `clearance.pressed`,
 // and so do gaps below `clearance.gap` when `clearance.strict` is set. Pairs nearer than the larger of the gap and
 // 1 mm are reported, so the viewer can show what a bigger gap would catch without building again.
 func checkFit(_ a: Assembly, _ rule: Config.ClearanceRule?, into out: URL, since: Date) throws -> (Report.Clearance, [String]) {
@@ -65,7 +66,8 @@ func checkFit(_ a: Assembly, _ rule: Config.ClearanceRule?, into out: URL, since
     var problems = failed.map { "could not check \($0)" }
     var list: [Report.Fit] = []
     for (n, fit) in found.enumerated() {
-        let expected = fit.kind != .overlap && (rule?.touching ?? []).contains { matches(pair: $0, fit.a, fit.b) }
+        let meant = fit.kind == .overlap ? rule?.pressed : rule?.touching
+        let expected = (meant ?? []).contains { matches(pair: $0, fit.a, fit.b) }
         var file: String?
         if let common = fit.common {
             file = "clearance/\(n).stl"
@@ -74,7 +76,7 @@ func checkFit(_ a: Assembly, _ rule: Config.ClearanceRule?, into out: URL, since
         let points = fit.points.map { [[$0.0.x, $0.0.y, $0.0.z], [$0.1.x, $0.1.y, $0.1.z]] }
         list.append(.init(a: fit.a, b: fit.b, kind: fit.kind.rawValue, distance: fit.distance, volume: fit.volume, points: points, file: file, expected: expected))
         let pair = fit.b.isEmpty ? fit.a : "\(fit.a) / \(fit.b)"
-        if fit.kind == .overlap { problems.append("overlap \(pair): \(mm(fit.volume)) mm3") }
+        if fit.kind == .overlap { if !expected { problems.append("overlap \(pair): \(mm(fit.volume)) mm3") } }
         else if rule?.strict == true, !expected, fit.distance < gap {
             problems.append(fit.kind == .touch ? "\(pair) touch, keep \(mm(gap)) mm" : "gap \(pair): \(mm(fit.distance)) mm, keep \(mm(gap)) mm")
         }

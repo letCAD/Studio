@@ -585,9 +585,9 @@ function fitGap() {
   return Math.min(kept === null || isNaN(+kept) ? fit.gap : +kept, fit.reach);
 }
 
-// overlap, close or expected (meant to touch, in code2cad.json), or nothing when it isn't nearer than the gap
+// overlap, close or expected (meant to touch or to press in, in code2cad.json), or nothing when it isn't nearer than the gap
 function fitKind(f, gap) {
-  if (f.kind === 'overlap') return 'overlap';
+  if (f.kind === 'overlap') return f.expected ? 'expected' : 'overlap';
   if (f.distance >= gap) return null;
   return f.expected ? 'expected' : 'close';
 }
@@ -632,7 +632,7 @@ function drawFit() {
   $('fit').querySelector('ul').replaceChildren(...list.map(({ f, kind, key }) => {
     const li = document.createElement('li');
     li.className = kind + (key === picked ? ' picked' : '');
-    li.title = kind === 'expected' ? 'Meant to touch, listed in code2cad.json under clearance.touching' : 'Click to look at it';
+    li.title = kind === 'expected' ? f.kind === 'overlap' ? 'Meant to overlap, listed in code2cad.json under clearance.pressed' : 'Meant to touch, listed in code2cad.json under clearance.touching' : 'Click to look at it';
     li.append(key, Object.assign(document.createElement('small'), {
       textContent: f.kind === 'overlap' ? `${f.volume.toFixed(2)} mm³` : f.kind === 'touch' ? 'touching' : `${f.distance.toFixed(2)} mm`,
     }));

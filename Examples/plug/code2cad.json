@@ -5,5 +5,6 @@
     { "label": "Plug", "color": "#e8e4dc", "code": ["Plug.swift", "struct Plug"], "parts": ["plug"] },
     { "label": "Panel", "color": "#c9a77c", "printed": false, "parts": ["panel"] }
   ],
+  "clearance": { "pressed": ["plug / panel"] },
   "parts": [{ "match": "plug", "explode": [0, 0, 15] }]
 }

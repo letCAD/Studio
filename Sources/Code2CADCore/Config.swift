@@ -24,6 +24,7 @@ public struct Config: Codable, Sendable {
         public var gap: Double?  // mm: parts nearer than this are shown in orange, 0.2 by default
         public var strict: Bool?  // a gap below it fails the build too, not only an overlap
         public var touching: [String]?  // pairs meant to touch or sit close, "battery / housing", * matches anything
+        public var pressed: [String]?  // pairs meant to overlap a little: ribs that grip, a barb that snaps under a rim
         public var skip: [String]?  // pairs or parts never checked, "wiring_*" or "cap / thread*"
         public var references: Bool?  // check bought parts against each other too, not only against printed parts
     }

@@ -23,7 +23,7 @@ public struct Report: Codable {
         public let distance, volume: Double  // mm and mm³
         public let points: [[Double]]?  // the nearest point on each, or the middle of the overlap
         public let file: String?  // the overlap as STL
-        public let expected: Bool  // meant to touch or sit close, in code2cad.json
+        public let expected: Bool  // meant to touch, or to overlap when pressed, in code2cad.json
     }
     public struct Clearance: Codable {
         public let gap, reach: Double  // mm: the gap asked for, and how far pairs were measured
