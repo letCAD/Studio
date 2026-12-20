@@ -93,6 +93,8 @@ final class Server<D: Design>: @unchecked Sendable {
     private var plain: (folder: URL, process: Process?)?  // a draft without the nudge, kept until the model changes
     private var sketcher: Sketcher?  // the instant preview, see `sketch`
     private var sketchers = 0
+    private var picker: (turn: Int, process: Process, connection: NWConnection, output: Data)?  // a click on the model, see `pick`
+    private var pickers = 0
 
     private let project: Project
     private let code2cad: URL  // the package, to compile the runner
@@ -700,6 +702,68 @@ final class Server<D: Design>: @unchecked Sendable {
         for w in old.waiting { send(w.connection, 503, "text/plain", Data("no preview".utf8)) }
     }
 
+    // MARK: - picking edges
+
+    // The program builds the clicked part up to the edge step asked about, and answers with the rule that takes the
+    // edges clicked. One at a time: a new click stops the one before.
+    private func pick(_ asked: PickBody, _ connection: NWConnection) {
+        stopPicking(409)
+        guard stage != "code", codeError == nil else { return send(connection, 409, "text/plain", Data("compiling".utf8)) }
+        let sizes = SketchRequest(values: asked.values, defaults: latest.changes(from: compiled), only: [asked.pick.part])
+        guard var lines = try? JSONEncoder().encode(sizes), let clicked = try? JSONEncoder().encode(asked.pick) else {
+            return send(connection, 400, "text/plain", Data("bad request".utf8))
+        }
+        lines.append(0x0a)
+        lines += clicked
+        lines.append(0x0a)
+        signal(SIGPIPE, SIG_IGN)
+        pickers += 1
+        let turn = pickers
+        let process = Process()
+        let input = Pipe(), output = Pipe()
+        process.executableURL = program
+        process.currentDirectoryURL = project.folder
+        process.arguments = ["pick"]
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        output.fileHandleForReading.readabilityHandler = { [self] handle in
+            let data = handle.availableData
+            queue.async { self.picked(data, turn) }
+        }
+        process.terminationHandler = { [self] _ in
+            // its last line can still be on its way
+            queue.asyncAfter(deadline: .now() + 0.5) { if self.picker?.turn == turn { self.stopPicking(500) } }
+        }
+        do {
+            try process.run()
+            picker = (turn, process, connection, Data())
+            try input.fileHandleForWriting.write(contentsOf: lines)
+            try input.fileHandleForWriting.close()
+        } catch {
+            stopPicking(500)
+        }
+    }
+
+    private func picked(_ data: Data, _ turn: Int) {
+        guard picker?.turn == turn, let process = picker?.process, !data.isEmpty else { return }
+        picker?.output.append(data)
+        let mark = Data("PICK\t".utf8)
+        guard let output = picker?.output, let start = output.range(of: mark), let end = output[start.upperBound...].firstIndex(of: 0x0a),
+              let connection = picker?.connection else { return }
+        picker = nil
+        (process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+        send(connection, 200, "application/json", Data(output[start.upperBound..<end]))
+    }
+
+    private func stopPicking(_ status: Int) {
+        guard let old = picker else { return }
+        picker = nil
+        (old.process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+        if old.process.isRunning { old.process.terminate() }
+        send(old.connection, status, "text/plain", Data((status == 409 ? "stopped" : "the program stopped without an answer").utf8))
+    }
+
     // MARK: - http
 
     private func receive(_ connection: NWConnection, _ earlier: Data) {
@@ -827,6 +891,11 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             sketch(values, connection)  // answers when the program has described the model
+        case ("POST", "/pick"):
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(PickBody.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            pick(asked, connection)  // answers when the program has found the edges
         case ("POST", "/nudge"):
             guard headers["content-type"] == "application/json", let key = try? JSONDecoder().decode([String].self, from: body).first else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
@@ -862,6 +931,19 @@ final class Server<D: Design>: @unchecked Sendable {
         let head = "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Error")\r\nContent-Type: \(type)\r\nContent-Length: \(data.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(head.utf8) + data, contentContext: .finalMessage, completion: .contentProcessed { _ in connection.cancel() })
     }
+}
+
+// a click on the model: the sizes shown, and where
+private struct PickBody: Decodable {
+    struct Pick: Codable {
+        let file: String?  // the edge step's file and line, or nil for the part as it's made
+        let line: Int?
+        let part: String
+        let points: [[Double]]
+        let reach: Double
+    }
+    let values: [String: Double]
+    let pick: Pick
 }
 
 // a line to the preview process: the sizes, and defaults newer than its program
