@@ -75,16 +75,22 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
     let (main, problems) = try runnerMain(project, code2cad: code2cad)
     // every model of the package and the targets they use share one package, so OCCT compiles once
     let others = project.folder == project.root ? [] : try Project.models(in: project.root).filter { $0.module != project.module }
-    let info = project.folder == project.root ? nil : try PackageInfo.load(project.root)
+    // a package with one model only needs it to know whether the model uses Shapes
+    let info = project.folder == project.root ? try? PackageInfo.load(project.root) : try PackageInfo.load(project.root)
     let models = [project] + others
-    let libraries = (info?.targets ?? []).filter { t in t.library && !models.contains { $0.module == t.name } }
+    let libraries = project.folder == project.root ? [] : (info?.targets ?? []).filter { t in t.library && !models.contains { $0.module == t.name } }
     var targets: [String] = []
     var links: [(String, URL)] = []
     var problemsFound = problems
     func uses(_ name: String) -> [String] {
         guard let t = info?.targets.first(where: { $0.name == name }) else { return [occt] }
-        for p in t.products where p != "OCCTSwift" { problemsFound.append("\(name) uses \(p), only OCCTSwift can come from another package") }
-        return t.locals.map(literal) + (t.products.contains("OCCTSwift") ? [occt] : [])
+        for p in t.products where p != "OCCTSwift" && p != "Shapes" {
+            problemsFound.append("\(name) uses \(p), only OCCTSwift and Shapes can come from another package")
+        }
+        // Shapes comes from the code2CAD package the harness already depends on
+        let shapes = ".product(name: \"Shapes\", package: \(literal(code2cad.lastPathComponent)))"
+        let locals = project.folder == project.root ? [] : t.locals.map(literal)  // a one-model package's other targets aren't compiled
+        return locals + (t.products.contains("OCCTSwift") ? [occt] : []) + (t.products.contains("Shapes") ? [shapes] : [])
     }
     for library in libraries {
         targets.append("        .target(name: \(literal(library.name)), dependencies: [\(uses(library.name).joined(separator: ", "))], path: \(literal("Sources/" + library.name)), exclude: \(excluded(library.folder))),")
