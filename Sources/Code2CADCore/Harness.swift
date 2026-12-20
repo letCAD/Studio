@@ -84,13 +84,13 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
     var problemsFound = problems
     func uses(_ name: String) -> [String] {
         guard let t = info?.targets.first(where: { $0.name == name }) else { return [occt] }
-        for p in t.products where p != "OCCTSwift" && p != "Shapes" {
-            problemsFound.append("\(name) uses \(p), only OCCTSwift and Shapes can come from another package")
+        for p in t.products where p != "OCCTSwift" && !fromCode2CAD.contains(p) {
+            problemsFound.append("\(name) uses \(p), only OCCTSwift, Shapes and Parts can come from another package")
         }
-        // Shapes comes from the code2CAD package the harness already depends on
-        let shapes = ".product(name: \"Shapes\", package: \(literal(code2cad.lastPathComponent)))"
+        // Shapes and Parts come from the code2CAD package the harness already depends on
+        let own = fromCode2CAD.filter(t.products.contains).map { ".product(name: \(literal($0)), package: \(literal(code2cad.lastPathComponent)))" }
         let locals = project.folder == project.root ? [] : t.locals.map(literal)  // a one-model package's other targets aren't compiled
-        return locals + (t.products.contains("OCCTSwift") ? [occt] : []) + (t.products.contains("Shapes") ? [shapes] : [])
+        return locals + (t.products.contains("OCCTSwift") ? [occt] : []) + own
     }
     for library in libraries {
         targets.append("        .target(name: \(literal(library.name)), dependencies: [\(uses(library.name).joined(separator: ", "))], path: \(literal("Sources/" + library.name)), exclude: \(excluded(library.folder))),")
@@ -143,6 +143,9 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
 }
 
 private let occt = ".product(name: \"OCCTSwift\", package: \"OCCTSwift\")"
+
+// the libraries a model can use from code2CAD itself
+private let fromCode2CAD = ["Shapes", "Parts"]
 
 // what in a target's folder isn't Swift: notes, config, reference files, output
 private func excluded(_ folder: URL, also: [String] = []) -> String {

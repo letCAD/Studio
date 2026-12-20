@@ -81,7 +81,7 @@ opens your browser at http://localhost:8787. Inside a project it shows the proje
 - `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
 - `c2c build [project] [folder] [--params file] [--draft]`: writes the STL and STEP files to `project/out` and runs the checks, without the viewer
 
-Try it on the examples: `c2c Examples/box` (written with OCCTSwift directly), or `c2c Examples/cube`, `Examples/lsh20`, `Examples/plug`, `Examples/cam-cover` and `Examples/bottle` for ones written with Shapes. Without installing, run `swift run c2c Examples/box` in this folder.
+Try it on the examples: `c2c Examples/box` (written with OCCTSwift directly), or `c2c Examples/cube`, `Examples/lsh20`, `Examples/plug`, `Examples/cam-cover` and `Examples/bottle` for ones written with Shapes, and `Examples/controller` for one that uses the Parts library. Without installing, run `swift run c2c Examples/box` in this folder.
 
 ## What your project needs
 
@@ -277,6 +277,34 @@ When the model's `body` is written with Shapes (a `var body: some Solid`, or a `
 - **Not drawn**: threads; chamfers, drafts, other edge rules and several radii in one step show sharp or upright; `Swept` and `Imported` keep their mesh from the last build; `.applying` steps are skipped, and a part containing a raw OCCTSwift `Shape` keeps its mesh from the last build. Edges aren't outlined. On a high-resolution screen the preview draws fewer pixels while it can't keep up.
 
 `Examples/cube` is the smallest model, a cube with rounded edges: start there. `Examples/lsh20` is a round case for a D cell: each part is a `Solid` with its own sizes and a `var body`, the sizes the parts agree on are in one `Enclosure` struct, and the `Model` hands them out and puts the parts in place, so any part also builds on its own. `Examples/plug` and `Examples/cam-cover` are covers for flat-pack furniture, a push-in plug for a screw hole and a snap-in cover for a cam lock. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `c2c Examples/bottle`. A project of your own depends on this repository for it, `.package(url: "https://github.com/s4cha/code2CAD.git", branch: "main")` and `.product(name: "Shapes", package: "code2CAD")`, and c2c compiles it with the model.
+
+## Parts: standard parts with their real sizes
+
+`Parts` is a library of standard hardware written as Shapes solids, so a model can import it like any SwiftPM product. Each part takes its sizes from the standard's tables, and the holes for it come from the same tables, so a screw, its hole and its nut always agree:
+
+```swift
+import Parts
+import Shapes
+
+Box(60, 40, 12)
+    .subtracting {
+        Hole.counterbore(.m3, depth: 12).at(Pattern.corners(50, 30)).offset(z: 12)
+        Bearing(.b608).seat(through: 5).offset(z: 12)
+    }
+SocketHeadScrew(.m3, length: 16).at(Pattern.corners(50, 30)).offset(z: 12 - 3).ghost("screws")  // seated in the bores, for the clearance checks
+```
+
+| | |
+|---|---|
+| Sizes | `Metric` M2 to M12: coarse pitch (ISO 261), tap drill, clearance holes close, normal and loose (ISO 273), `ScrewLength.longest(upTo:)` |
+| Screws | `SocketHeadScrew` (ISO 4762), `ButtonHeadScrew` (ISO 7380-1), `CountersunkScrew` (ISO 10642), plain or with a real thread (`threaded: true`) |
+| Nuts and washers | `HexNut` (ISO 4032, or thin ISO 4035), `Washer` (ISO 7089), `HeatSetInsert` (common tapered inserts, M2 to M8) |
+| Holes | `Hole.clearance`, `.tap`, `.counterbore`, `.countersink`, `.insert`, `.nutTrap`, `.drilled`, placed with `.at(Pattern.corners / circle / row)` |
+| Bearings | `Bearing` (MR63 to 6202, with `seat(fit:through:)`), `LinearBearing` (LM6UU to LM12UU) |
+| Extrusion | `Extrusion(.p2020 / .p2040 / .p2060 / .p2080, length:)`, slot 6, M5 bore |
+| Connectors | `USBC.cutout()`, `.plugCutout()`, `.receptacle()`; `JST(.ph / .xh, pins:)` with `cutout()` and `header` |
+
+Screws and holes start at z = 0, the surface they go into, and go down. A size a standard doesn't have, like an M2 button head, builds nothing and says so in the notes. A slider can choose the size: `// code2cad: 3, 4, 5 Screws: Size` over `var size: Double = 3`, then `Metric(size)`. A project uses it with `.product(name: "Parts", package: "code2CAD")`; it depends on Shapes only, so the two can move to their own package together.
 
 ## How it works
 
