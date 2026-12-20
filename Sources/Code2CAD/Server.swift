@@ -527,7 +527,10 @@ final class Server<D: Design>: @unchecked Sendable {
               let report = try? JSONDecoder().decode(Report.self, from: Data(contentsOf: shown.folder.appendingPathComponent("report.json"))),
               let size = report.values.first(where: { $0.key == key }) else { return send(connection, 409, "text/plain", Data("not now".utf8)) }
         let step = min(1, max(0.4, 0.04 * (size.max - size.min)))
-        let tries = [step, -step, step / 2, -step / 2].map { size.value + $0 }.filter((size.min...size.max).contains)
+        var tries = [step, -step, step / 2, -step / 2].map { size.value + $0 }.filter((size.min...size.max).contains)
+        if let choices = size.choices {  // the next choice up, then down
+            tries = Array(choices.filter { $0 > size.value }.prefix(1) + choices.filter { $0 < size.value }.suffix(1))
+        }
         nudges += 1
         nudge = Nudge(connection: connection, key: key, folder: previews.appendingPathComponent("nudge-\(nudges)"),
                       values: tries.map { values.merging([key: $0]) { $1 } })

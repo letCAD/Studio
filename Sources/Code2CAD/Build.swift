@@ -14,6 +14,7 @@ public struct Report: Codable {
         public let key, group, label, owner, field: String
         public let min, max, value, standard: Double
         public let toggle: Bool
+        public var choices: [Double]? = nil  // the only values allowed
     }
     public let id: String
     public let draft: Bool
@@ -56,7 +57,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, into
     report.values = D.parameters.map {
         let place = D.place(of: $0.path)
         return .init(key: $0.key, group: $0.group, label: $0.label, owner: place.owner, field: place.field, min: $0.range.lowerBound,
-                     max: $0.range.upperBound, value: model[keyPath: $0.path], standard: standard[keyPath: $0.path], toggle: $0.toggle)
+                     max: $0.range.upperBound, value: model[keyPath: $0.path], standard: standard[keyPath: $0.path], toggle: $0.toggle, choices: $0.choices)
     }
 
     progress("shapes", 0, 1, since: stepStart)

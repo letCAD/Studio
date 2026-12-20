@@ -92,10 +92,12 @@ struct Body {
     var width: Double = 40
     // code2cad: toggle Body: Rounded corners
     var rounded: Double = 1
+    // code2cad: 3, 4, 5, 6, 8 Body: Screw size
+    var screw: Double = 4
 }
 ```
 
-That's `// code2cad: <min>...<max> <Group>: <Label>`, or `toggle` instead of a range for a 0 or 1 checkbox. Without `Group:`, the struct name is the group.
+That's `// code2cad: <min>...<max> <Group>: <Label>`, `toggle` instead of a range for a 0 or 1 checkbox, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. Without `Group:`, the struct name is the group.
 
 **Optionally a `code2cad.json`** next to `Package.swift`, for what isn't geometry:
 
