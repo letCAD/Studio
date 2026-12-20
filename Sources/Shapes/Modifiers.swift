@@ -85,6 +85,7 @@ func boolean(_ base: Rendered, _ tool: any Solid, _ step: String, mustShrink: Bo
         result.issues.append("\(step) removed nothing: the tool doesn't reach the solid")
     }
     result.solids = [done]
+    result.before = shape
     return result
 }
 

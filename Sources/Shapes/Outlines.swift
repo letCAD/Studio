@@ -36,7 +36,7 @@ public struct Outline: Profile, ProfilePrimitive {
     // straight lines through the points
     public init(_ points: [SIMD2<Double>]) { self.init(points.first ?? .zero, points.dropFirst().map { .line(to: $0) }) }
 
-    private init(_ start: SIMD2<Double>, _ segments: [Segment]) {
+    init(_ start: SIMD2<Double>, _ segments: [Segment]) {
         self.start = start
         let d = (segments.last?.end ?? start) - start
         self.segments = (d * d).sum() > 1e-18 ? segments + [.line(to: start)] : segments
@@ -44,8 +44,11 @@ public struct Outline: Profile, ProfilePrimitive {
 
     public var description: String { "Outline of \(segments.count) sides" }
 
-    func wire(at z: Double) -> Wire? {
-        let on = { (p: SIMD2<Double>) in SIMD3(p.x, p.y, z) }
+    func wire(at z: Double) -> Wire? { wire(origin: SIMD3(0, 0, z), u: SIMD3(1, 0, 0), v: SIMD3(0, 1, 0)) }
+
+    // drawn in any plane: x along u, y along v, from the origin
+    func wire(origin: SIMD3<Double>, u: SIMD3<Double>, v: SIMD3<Double>) -> Wire? {
+        let on = { (p: SIMD2<Double>) in origin + u * p.x + v * p.y }
         if segments.allSatisfy({ $0.kind == 0 }) { return Wire.polygon3D(([start] + segments.dropLast().map(\.end)).map(on)) }
         var pieces: [Wire] = []
         var at = start

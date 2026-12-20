@@ -43,7 +43,7 @@ opens your browser at http://localhost:8787. Inside a project it shows the proje
 - `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
 - `c2c build [project] [folder] [--params file] [--draft]`: writes the STL and STEP files to `project/out` and runs the checks, without the viewer
 
-Try it on the examples: `c2c Examples/box`, or `c2c Examples/lsh20` for one written with Shapes. Without installing, run `swift run c2c Examples/box` in this folder.
+Try it on the examples: `c2c Examples/box` (written with OCCTSwift directly), or `c2c Examples/lsh20`, `Examples/plug` and `Examples/bottle` for ones written with Shapes. Without installing, run `swift run c2c Examples/box` in this folder.
 
 ## What your project needs
 
@@ -172,13 +172,18 @@ Box(60, 40, 25)
 
 - **Building blocks** `Box`, `Cylinder`, `Cone` and `Sphere` are centred on the Z axis and stand on z = 0 (the sphere is centred on the origin). `⌀33.3` is a diameter, `d:` and `r:` work too.
 - **Your own outlines**: `Outline(from: [0, 0], .line(to:), .arc(through:to:), .curve(_:_:to:))`, `Outline([points])` for straight sides, and `.regular(6, acrossFlats: 5.5)` for a nut. `Extruded(outline, h: 4)` stands one up, or any profile like `Extruded(Slot(20, 6), h: 3)`. `Loft([(z: 0, outline: a), (z: 8, outline: b)])` is a smooth skin through several with the same segments.
+- **Turned and swept**: `Revolved(halfSection)` turns an outline drawn as x from the axis and y up around Z, like a lathe; `degrees:` for part of a turn. `Swept(outline, along: .lines(points))`, `.smooth(points)` or `.helix(radius:pitch:turns:)` sweeps a profile along a path, for rails, handles, gaskets and springs; `Swept(Circle(⌀2), along: …)` for a round one.
 - **`Cable(through: points, ⌀1.7)`** is a round wire with soft corners.
+- **Lettering**: `Text("FAHLO", size: 8, font: "Helvetica-Bold")` is a profile, so `.cut(on: .top, depth: 0.6) { Text(…) }` engraves it and `Extruded(Text(…), h: 1)` embosses it. Any font on the Mac, holes in letters included.
+- **Bought parts**: `Imported("parts/pcb.step")` reads a STEP, IGES or STL file, relative to the Swift file that names it, once per change. Usually a `.ghost`.
 - **`.threaded(core:depth:pitch:from:to:)`** joins a right-handed 45° thread to a round core standing around Z. The turns are fixed to z = 0, so a screw and a hole drawn from the same height line up. OpenCascade often gets threads wrong without saying so, so each try is measured; turn the core (`.rotated(75)`) if a later cut would cross its seam.
 - **`Stack(.up)`**, `.down`, `.left`, `.right`, `.front`, `.back`, with `spacing:`, places each solid against the one before, so positions follow the sizes. `Group` joins solids where they are. `if` and `for` work inside both.
 - **Modifiers** `.offset(x:y:z:)`, `.rotated(_:around:)`, `.mirrored(_:)`, `.adding { }`, `.subtracting { }`, `.intersecting { }`.
-- **Edges by rule**: `.rounded(2)`, `.rounded(2, edges: .vertical)`, `.top`, `.front` (edges in that side of the bounding box), `.horizontal`, `.parallel(to: .x)`, `[.top, .bottom]` for either, `.top.excluding(.front)`, `.vertical.and(.front)`, or your own test. Edges that meet with different radii go in one step: `.rounded([(4, .vertical), (2, .top)])`, where an edge takes the first radius it matches. `.withoutSeams()` before it removes the lines between flush blocks.
-- **Sides**: `.hollow(wall:open:)` is OpenCascade's shelling. `.cut(on:from:depth:)` cuts `Rectangle`, `Circle` and `Slot` profiles through one side, drawn as you look at it, through the hollow's wall by default.
+- **Edges by rule**: `.rounded(2)`, `.rounded(2, edges: .vertical)`, `.top`, `.front` (edges in that side of the bounding box), `.horizontal`, `.parallel(to: .x)`, `[.top, .bottom]` for either, `.top.excluding(.front)`, `.vertical.and(.front)`, `.straight`, `.circles`, `.curved`, `.longer(than:)`, `.shorter(than:)`, `.within(x:y:z:)`, or your own test. `.new` takes the edges the last boolean or `cut(on:)` made, such as a hole's rims, wherever the sizes move them. Edges that meet with different radii go in one step: `.rounded([(4, .vertical), (2, .top)])`, where an edge takes the first radius it matches. `.withoutSeams()` before it removes the lines between flush blocks.
+- **Chamfers and drafts**: `.chamfered(1, edges: .top)` bevels at 45°, `.rounded(from: 1, to: 4, edges: …)` grows along each edge, `.drafted(2)` tilts the upright sides inward going up for moulding.
+- **Sides**: `.hollow(wall:open:)` is OpenCascade's shelling. `.cut(on:from:depth:)` cuts `Rectangle`, `Circle` and `Slot` profiles through one side, drawn as you look at it, through the hollow's wall by default; `depth: 5` is 5 mm deep.
 - **Roles**: `.part("cup")` names a part that is made, `.ghost("battery")` one that is only shown. `let shell = body.once()` makes a solid that several parts use only once.
+- **Measuring**: `solid.volume`, `solid.size`, `a.gap(to: b)`, `a.overlap(with: b)`, and on a build `built.volume(of: "cup")`, `built.size(of:)`, `built.gap("cap", "battery")` and `built.clashes()`, every pair of parts that overlap.
 - **Geometry doesn't throw.** A step OpenCascade refuses is left out and reported in `issues`; a rounding that is too big is tried smaller first. Pass them to `notes` and the viewer shows them.
 - **Both ways to OCCTSwift**: a raw `Shape` goes anywhere a solid does, `.applying { $0.something() }` runs any OCCTSwift operation, and `solid.shape` or `solid.build()` gives plain `Shape`s back.
 
@@ -198,11 +203,11 @@ a.notes += built.issues
 
 When the model's `body` is written with Shapes (a `var body: some Solid`, or a `func body(...)` whose arguments all have defaults, in `Model`), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2, so Metal on a Mac) until the draft's meshes arrive. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview while sliding*. When a part is isolated and the `body` takes `only:` (like `func body(only: Set<String>? = nil)`), the preview describes just the shown parts too, so a big model previews as fast as the part you're working on.
 
-- **Exact**: the building blocks, `Extruded`, `Stack`, placing, mirroring, the booleans, `cut(on:)` profiles, and rounding `.all`, `.vertical`, `.top`, `.bottom` or `.horizontal` edges of a box or a cylinder.
+- **Exact**: the building blocks, `Extruded`, `Revolved`, lettering, `Stack`, placing, mirroring, the booleans, `cut(on:)` profiles, and rounding `.all`, `.vertical`, `.top`, `.bottom` or `.horizontal` edges of a box or a cylinder.
 - **Close**: curves of an `Outline` are drawn as short lines, a `Loft` goes straight from outline to outline, a `Cable` has tight corners; `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.
-- **Not drawn**: threads; other edge rules and several radii in one step show sharp; `.applying` steps are skipped, and a part containing a raw OCCTSwift `Shape` keeps its mesh from the last build. Edges aren't outlined. On a high-resolution screen the preview draws fewer pixels while it can't keep up.
+- **Not drawn**: threads; chamfers, drafts, other edge rules and several radii in one step show sharp or upright; `Swept` and `Imported` keep their mesh from the last build; `.applying` steps are skipped, and a part containing a raw OCCTSwift `Shape` keeps its mesh from the last build. Edges aren't outlined. On a high-resolution screen the preview draws fewer pixels while it can't keep up.
 
-`Examples/lsh20` is a round case for a D cell written this way: `c2c Examples/lsh20`. A project of your own depends on this repository for it, `.package(url: "https://github.com/s4cha/code2CAD.git", branch: "main")` and `.product(name: "Shapes", package: "code2CAD")`, and c2c compiles it with the model.
+`Examples/lsh20` is a round case for a D cell written this way: `c2c Examples/lsh20`. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `c2c Examples/bottle`. A project of your own depends on this repository for it, `.package(url: "https://github.com/s4cha/code2CAD.git", branch: "main")` and `.product(name: "Shapes", package: "code2CAD")`, and c2c compiles it with the model.
 
 ## How it works
 

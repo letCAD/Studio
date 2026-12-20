@@ -110,6 +110,7 @@ indirect enum SketchNode {
     case extruded([SIMD2<Double>], height: Double)  // a closed outline of straight lines
     case loft([(z: Double, points: [SIMD2<Double>])])  // the same number of points at each height, straight in between
     case cable([SIMD3<Double>], radius: Double)
+    case revolved([SIMD2<Double>], degrees: Double)  // a half section, x from the Z axis and y up, turned from +X counterclockwise
     case placed(Rigid, SketchNode)
     case union([SketchNode])
     case subtract(SketchNode, SketchNode)
@@ -158,6 +159,10 @@ indirect enum SketchNode {
                 .union(SketchNode.cylinder(radius: r, height: h, .none).bounds(m.after(right))!)
         case .extruded(let points, let h):
             return Extent(around: points.flatMap { [SIMD3($0.x, $0.y, 0), SIMD3($0.x, $0.y, h)] }, m)
+        case .revolved(let points, _):
+            let reach = points.map { abs($0.x) }.max() ?? 0
+            let low = points.map(\.y).min() ?? 0, high = points.map(\.y).max() ?? 0
+            return Extent(corners: Extent(min: SIMD3(-reach, -reach, low), max: SIMD3(reach, reach, high)), m)
         case .loft(let sections):
             return Extent(around: sections.flatMap { s in s.points.map { SIMD3($0.x, $0.y, s.z) } }, m)
         case .cable(let points, let r):
@@ -253,6 +258,8 @@ indirect enum SketchNode {
             return ["op": "slot", "length": length, "width": width, "h": h]
         case .extruded(let points, let h):
             return ["op": "extrude", "points": points.flatMap { [$0.x, $0.y] }, "h": h]
+        case .revolved(let points, let degrees):
+            return ["op": "revolve", "points": points.flatMap { [$0.x, $0.y] }, "degrees": degrees]
         case .loft(let sections):
             return ["op": "loft", "z": sections.map(\.z), "points": sections.map { $0.points.flatMap { [$0.x, $0.y] } }]
         case .cable(let points, let r):

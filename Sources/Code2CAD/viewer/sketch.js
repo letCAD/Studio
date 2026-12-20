@@ -90,6 +90,17 @@ export function compile(root) {
         body = `vec3 q = ${local()};\n  float far = beyond(q, ${list(around([n.points]))}, 0.0, ${num(n.h)});\n` +
           `  return far > 0.5 ? far : extrude(sdOutline(q.xy, ${list(n.points)}, ${n.points.length / 2}), q.z, ${num(n.h)}, 0.0, 0.0);`;
         break;
+      case 'revolve': {
+        // the half section measured in the plane through the axis; a part turn is cut by a wedge
+        const x = n.points.filter((_, i) => i % 2 === 0), y = n.points.filter((_, i) => i % 2);
+        const reach = Math.max(...x.map(Math.abs));
+        const a = Math.min(n.degrees, 360) * Math.PI / 180;
+        body = `vec3 q = ${local()};\n  float far = beyond(q, ${list([-reach, -reach, reach, reach])}, ${num(Math.min(...y))}, ${num(Math.max(...y))});\n` +
+          `  if (far > 0.5) return far;\n` +
+          `  float d = sdOutline(vec2(length(q.xy), q.z), ${list(n.points)}, ${n.points.length / 2});\n` +
+          (a < 2 * Math.PI - 1e-6 ? `  return max(d, wedge(q.xy, ${num(Math.cos(a))}, ${num(Math.sin(a))}, ${num(a > Math.PI ? 1 : 0)}));` : '  return d;');
+        break;
+      }
       case 'loft': {
         // the heights, then each outline; the distance is made shorter by how much the sides lean, so a ray can't step through
         const z = list(n.z), first = n.points.map(list)[0], count = n.points[0].length / 2;
@@ -244,6 +255,11 @@ float sdCable(vec3 p, int k, int n, float r) {
     d = min(d, past > 0.0 ? length(vec2(max(side, 0.0), past)) : max(side, past));
   }
   return d;
+}
+// outside the turn from +X counterclockwise to the angle whose cosine and sine are c and s; never more than the true distance
+float wedge(vec2 p, float c, float s, float wide) {
+  float start = -p.y, end = p.y * c - p.x * s;
+  return wide > 0.5 ? min(start, end) : max(start, end);
 }
 // at least how far outside an outline's rectangle and its heights: from there its sides needn't be measured
 float beyond(vec3 q, int k, float low, float high) {
