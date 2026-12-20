@@ -74,7 +74,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         let place = D.place(of: $0.path)
         return .init(key: $0.key, group: $0.group, label: $0.label, owner: place.owner, field: place.field, min: $0.range.lowerBound,
                      max: $0.range.upperBound, value: model[keyPath: $0.path], standard: standard[keyPath: $0.path], toggle: $0.toggle, choices: $0.choices,
-                     advanced: $0.advanced ? true : nil)
+                     advanced: $0.isAdvanced ? true : nil)
     }
 
     progress("shapes", 0, 1, since: stepStart)
