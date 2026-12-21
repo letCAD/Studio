@@ -156,9 +156,8 @@ final class Workspace: ObservableObject {
 
     // a part's colour: a colour marked in the code, then code2cad.json's, then its layer's
     func color(of part: Report.Part) -> Int {
-        let report = engine?.report
-        if let key = colors.parts[part.name], let mark = engine?.state?.colors?.first(where: { $0.key == key }), let rgb = Int(mark.value.dropFirst(), radix: 16) { return rgb }
-        return part.color ?? report?.layers.first { $0.label == part.layer }?.color ?? 0x8fa6bf
+        colors.color(ofPart: part.name, json: part.color, layer: part.layer, marks: engine?.state?.colors ?? [],
+                     layers: (engine?.report?.layers ?? []).map { ($0.label, $0.color) })
     }
 
     // a size's slider takes the colour of the layer whose struct declares it

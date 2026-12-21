@@ -382,7 +382,7 @@ final class Server<D: Design>: @unchecked Sendable {
             if f.count == 5 { at = (f[1], Int(f[2]) ?? 0, Int(f[3]) ?? 0, Double(f[4]) ?? 0) }
         }
         let names = [("shapes", "Building shapes in OpenCascade"), ("mesh", "Meshing parts"), ("references", "Meshing bought parts")]
-            + (draft ? [] : [("checks", "Checking for clashes")]) + (draft || !latest.checksRequirements ? [] : [("requirements", "Checking requirements")])
+            + (draft ? [] : [("assembly", "Writing the assembly STEP"), ("checks", "Checking for clashes")]) + (draft || !latest.checksRequirements ? [] : [("requirements", "Checking requirements")])
         let current = stage == "code" ? -1 : names.firstIndex { $0.0 == at?.key } ?? 0
         for (i, (key, label)) in names.enumerated() {
             var step = Step(key: key, label: label, expected: timings[draft]?[key])

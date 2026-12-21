@@ -54,13 +54,16 @@ public struct Report: Codable {
     }
 }
 
+// every part of an exact build of the whole model in one STEP, next to the stl/ and step/ folders
+let assemblyFile = "assembly.step"
+
 // a line the server reads from the log while building: the step, how much of it is done, and of how much
 func progress(_ step: String, _ done: Int, _ total: Int, since: Date) {
     print("PROGRESS\t\(step)\t\(done)\t\(total)\t\(since.timeIntervalSince1970)")
     fflush(stdout)
 }
 
-public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], into out: URL, draft: Bool, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
+public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], colors: [ColorMark] = [], into out: URL, draft: Bool, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
     let started = launched
     var steps: [String: Double] = [:]
     var stepStart = Date()
@@ -102,6 +105,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
 
     let files = FileManager.default
     try? files.removeItem(at: out.appendingPathComponent("report.json"))
+    try? files.removeItem(at: out.appendingPathComponent(assemblyFile))
     // STL for the slicer and STEP for CAD, each in its own folder: stl/, step/, with the references in a reference/ folder in each
     try files.createDirectory(at: out.appendingPathComponent("stl/reference"), withIntermediateDirectories: true)
     if !draft { try files.createDirectory(at: out.appendingPathComponent("step/reference"), withIntermediateDirectories: true) }
@@ -133,6 +137,25 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         if !draft { try cache.file("step", into: out.appendingPathComponent("step/reference/\(name).step")) { try Exporter.writeSTEP(shape: shape, to: $0, name: name) } }
     }
     finish("references")
+    // the whole model in one STEP, for CAD; a focused build has only some parts, so it writes none
+    if !draft && only == nil {
+        progress("assembly", 0, 1, since: stepStart)
+        let assignment = ColorAssignment(marks: colors, parts: (report.parts + report.references).map { (name: $0.name, json: $0.color, layer: $0.layer) },
+                                         layers: layers.map { (label: $0.label, file: $0.file, find: $0.find) }, sizes: [])
+        func items(_ shapes: [(String, Shape)], _ entries: [Report.Part]) -> [AssemblyItem] {
+            zip(shapes, entries).map { shape, entry in
+                AssemblyItem(name: shape.0, shape: shape.1, color: assignment.color(ofPart: entry.name, json: entry.color, layer: entry.layer, marks: colors,
+                                                                                    layers: layers.map { (label: $0.label, color: $0.color) }))
+            }
+        }
+        do {
+            try writeAssemblySTEP(title: report.title, parts: items(a.parts, report.parts), references: items(a.references, report.references),
+                                  to: out.appendingPathComponent(assemblyFile))
+        } catch {
+            report.problems.append("the assembly STEP was not written: \(error)")
+        }
+        finish("assembly")
+    }
     if !draft && only == nil {
         let (clearance, problems) = try checkFit(a, config.clearance, into: out, since: stepStart)
         report.clearance = clearance

@@ -37,6 +37,13 @@ public struct ColorAssignment: Codable, Sendable, Equatable {
             if let layer = layers.first(where: { declared($0.find) == size.owner }) { self.sizes[size.key] = layer.label }
         }
     }
+
+    // the colour a part is painted, 0xRRGGBB: a colour marked in the code, then code2cad.json's, then its layer's.
+    // The Mac app paints with it and the assembly STEP is coloured with it, so CAD shows the parts as the viewer does
+    public func color(ofPart name: String, json: Int?, layer: String, marks: [ColorMark], layers: [(label: String, color: Int)]) -> Int {
+        if let key = parts[name], let mark = marks.first(where: { $0.key == key }), let rgb = Int(mark.value.dropFirst(), radix: 16) { return rgb }
+        return json ?? layers.first { $0.label == layer }?.color ?? 0x8fa6bf
+    }
 }
 
 nonisolated(unsafe) private let declaration = /^(?:struct|extension|class|enum)\s+(\w+)/
