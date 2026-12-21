@@ -1022,19 +1022,8 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     private func serve(_ connection: NWConnection, _ path: String) {
-        let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "stl": "model/stl", "step": "model/step", "json": "application/json"]
-        let (base, rest): (URL, String)
-        if path.hasPrefix("/out/") {
-            (base, rest) = (project.folder.appendingPathComponent("out"), String(path.dropFirst(5)))
-        } else if path.hasPrefix("/preview/") {
-            (base, rest) = (previews, String(path.dropFirst(9)))
-        } else {
-            (base, rest) = (viewer, path == "/" ? "index.html" : String(path.dropFirst()))
-        }
-        let folder = base.standardizedFileURL  // the file is compared to it, both without /private
-        let file = folder.appendingPathComponent(rest).standardizedFileURL
-        guard !rest.contains(".."), !rest.contains("%"), file.path.hasPrefix(folder.path + "/"),
-              let type = types[file.pathExtension], let data = try? Data(contentsOf: file) else {
+        guard let (file, type) = Served.file(path, out: project.folder.appendingPathComponent("out"), previews: previews, viewer: viewer),
+              let data = try? Data(contentsOf: file) else {
             return send(connection, 404, "text/plain", Data("not found".utf8))
         }
         send(connection, 200, type, data)
@@ -1043,6 +1032,28 @@ final class Server<D: Design>: @unchecked Sendable {
     private func send(_ connection: NWConnection, _ status: Int, _ type: String, _ data: Data) {
         let head = "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Error")\r\nContent-Type: \(type)\r\nContent-Length: \(data.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(head.utf8) + data, contentContext: .finalMessage, completion: .contentProcessed { _ in connection.cancel() })
+    }
+}
+
+// which file a request's path is for, and its type; nil for anything outside the three folders
+enum Served {
+    private static let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "stl": "model/stl", "step": "model/step", "json": "application/json"]
+
+    static func file(_ path: String, out: URL, previews: URL, viewer: URL) -> (file: URL, type: String)? {
+        // files are named after their part, so "mount screws" is asked for as mount%20screws. Decoded once, before the checks
+        guard let path = path.removingPercentEncoding else { return nil }
+        let (base, rest): (URL, String)
+        if path.hasPrefix("/out/") {
+            (base, rest) = (out, String(path.dropFirst(5)))
+        } else if path.hasPrefix("/preview/") {
+            (base, rest) = (previews, String(path.dropFirst(9)))
+        } else {
+            (base, rest) = (viewer, path == "/" ? "index.html" : String(path.dropFirst()))
+        }
+        let folder = base.standardizedFileURL  // the file is compared to it, both without /private
+        let file = folder.appendingPathComponent(rest).standardizedFileURL
+        guard !rest.contains(".."), !rest.contains("\0"), file.path.hasPrefix(folder.path + "/"), let type = types[file.pathExtension] else { return nil }
+        return (file, type)
     }
 }
 
