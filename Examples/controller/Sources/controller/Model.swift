@@ -1,9 +1,9 @@
 import Foundation
 import OCCTSwift
-import Parts
-import Shapes
+import LetCADParts
+import LetCAD
 
-// A small electronics box bolted to a 2020 rail, made with the Parts library: the holes, posts and hardware
+// A small electronics box bolted to a 2020 rail, made with the LetCADParts library: the holes, posts and hardware
 // all follow the screw size chosen, and the screws, inserts and rail are shown as ghosts so the checks can
 // see that every screw clears its hole. Everything is in mm, Z is up, the box stands on the rail at z = 0.
 struct Model {

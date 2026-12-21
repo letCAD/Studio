@@ -1,4 +1,4 @@
-import Shapes
+import LetCAD
 
 // The open cup the battery stands in, standing on its floor at z = 0.
 struct Cup: Solid {

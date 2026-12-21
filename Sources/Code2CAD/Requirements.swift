@@ -1,7 +1,7 @@
 import Code2CADCore
 import Foundation
 import OCCTSwift
-import Shapes
+import LetCAD
 
 extension Report {
     // a `// code2cad: requirement` of the code, and whether the exact build meets it
@@ -46,7 +46,7 @@ func checkRequirements(_ marks: [RequirementMark], _ a: Assembly, since: Date) -
             }
             var spots: [Report.Spot] = []
             for (part, shape) in parts {
-                guard let found = Shapes.walls(of: shape, thinnerThan: mark.value) else {
+                guard let found = LetCAD.walls(of: shape, thinnerThan: mark.value) else {
                     r.status = "failed"
                     r.note = "\(part) could not be meshed to measure its walls"
                     continue

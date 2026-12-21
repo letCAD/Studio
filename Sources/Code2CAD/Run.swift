@@ -115,7 +115,7 @@ private func pick<D: Design>(_ design: D.Type) -> Never {
         let request = try JSONDecoder().decode(SketchRequest.self, from: Data(sizes.utf8))
         let standard = try D(values: request.defaults ?? [:], checked: false)
         let model = try D(values: request.values, on: standard)
-        guard let json = model.pick(clicked, only: request.only.map(Set.init)) else { fail("Picking edges needs a model whose body is written with Shapes") }
+        guard let json = model.pick(clicked, only: request.only.map(Set.init)) else { fail("Picking edges needs a model whose body is written with LetCAD") }
         answer(json)
     } catch {
         fail("\(error)")

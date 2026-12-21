@@ -1,6 +1,6 @@
 import Foundation
 
-// Completion of Swift and the Shapes library in the viewers' code editors: the library's public names read from its
+// Completion of Swift and the LetCAD library in the viewers' code editors: the library's public names read from its
 // sources, the words of the model's own files, and what fits where the caret is. The editors only show the list.
 public enum Completion {
     public struct Symbol: Codable, Sendable, Equatable {
@@ -24,7 +24,7 @@ public enum Completion {
 
     static let keywords = "import struct class enum extension protocol func init let var return if else guard for in where while switch case default try throw throws do catch self Self nil true false private public static typealias continue break some any inout mutating".split(separator: " ").map(String.init)
 
-    // the public names of the Shapes library, from its sources
+    // the public names of the LetCAD library, from its sources
     public static func symbols(_ sources: [String]) -> Symbols {
         var out = Symbols()
         struct Owner { var type: String?, name: String = "", isPublic = false }

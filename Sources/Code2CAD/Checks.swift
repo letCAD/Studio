@@ -1,6 +1,6 @@
 import Foundation
 import OCCTSwift
-import Shapes
+import LetCAD
 import Code2CADCore
 
 struct BuildError: Error, CustomStringConvertible {
@@ -49,7 +49,7 @@ func checkFit(_ a: Assembly, _ rule: Config.ClearanceRule?, into out: URL, since
         guard rule?.references == true || printed.contains(x) || printed.contains(y) else { return false }
         return !(rule?.skip ?? []).contains { matches(pair: $0, x, y) }
     }
-    var (found, failed) = Shapes.fits(shapes, within: reach, checked: checked) { progress("checks", $0, $1, since: since) }
+    var (found, failed) = LetCAD.fits(shapes, within: reach, checked: checked) { progress("checks", $0, $1, since: since) }
 
     // the model's own list: only the pairs not measured above, such as two bought parts
     let measured = Dictionary(shapes.map { (ObjectIdentifier($0.shape), $0.name) }, uniquingKeysWith: { first, _ in first })

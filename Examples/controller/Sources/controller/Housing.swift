@@ -1,5 +1,5 @@
-import Parts
-import Shapes
+import LetCADParts
+import LetCAD
 
 // The open box, standing on its floor at z = 0: a post with an insert in each corner, USB-C at the front,
 // a 4-pin JST XH at the back, and two M5 holes in the floor to bolt it to the rail's top slot.

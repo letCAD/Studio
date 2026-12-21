@@ -1,4 +1,4 @@
-import Shapes
+import LetCAD
 
 // Saft LSH20, a 3.6 V lithium D cell, standing upright on its minus end.
 // Sizes from Saft's datasheet, at their largest, so the case fits every cell.

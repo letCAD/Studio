@@ -434,7 +434,7 @@ private struct Notes: View {
                 .padding(.vertical, 6)
                 .background(.regularMaterial, in: Capsule())
                 .overlay(Capsule().strokeBorder(Theme.warn, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                .help((["Drawn on the GPU from the Shapes code, before OpenCascade builds it. Rounding, hollowing and cuts are close; edges are not drawn."] + issues).joined(separator: "\n"))
+                .help((["Drawn on the GPU from the LetCAD code, before OpenCascade builds it. Rounding, hollowing and cuts are close; edges are not drawn."] + issues).joined(separator: "\n"))
             }
             if let isolated = workspace.isolatedPart?.replacingOccurrences(of: "_", with: " ") ?? workspace.isolated {
                 HStack(spacing: 10) {

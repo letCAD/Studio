@@ -75,7 +75,7 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
     let (main, problems) = try runnerMain(project, code2cad: code2cad)
     // every model of the package and the targets they use share one package, so OCCT compiles once
     let others = project.folder == project.root ? [] : try Project.models(in: project.root).filter { $0.module != project.module }
-    // a package with one model only needs it to know whether the model uses Shapes
+    // a package with one model only needs it to know whether the model uses LetCAD
     let info = project.folder == project.root ? try? PackageInfo.load(project.root) : try PackageInfo.load(project.root)
     let models = [project] + others
     let libraries = project.folder == project.root ? [] : (info?.targets ?? []).filter { t in t.library && !models.contains { $0.module == t.name } }
@@ -84,11 +84,10 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
     var problemsFound = problems
     func uses(_ name: String) -> [String] {
         guard let t = info?.targets.first(where: { $0.name == name }) else { return [occt] }
-        for p in t.products where p != "OCCTSwift" && !fromCode2CAD.contains(p) {
-            problemsFound.append("\(name) uses \(p), only OCCTSwift, Shapes and Parts can come from another package")
+        for p in t.products where p != "OCCTSwift" && !letCAD.contains(p) {
+            problemsFound.append("\(name) uses \(p), only OCCTSwift, LetCAD and LetCADParts can come from another package")
         }
-        // Shapes and Parts come from the code2CAD package the harness already depends on
-        let own = fromCode2CAD.filter(t.products.contains).map { ".product(name: \(literal($0)), package: \(literal(code2cad.lastPathComponent)))" }
+        let own = letCAD.filter(t.products.contains).map { ".product(name: \(literal($0)), package: \"letCAD\")" }
         let locals = project.folder == project.root ? [] : t.locals.map(literal)  // a one-model package's other targets aren't compiled
         return locals + (t.products.contains("OCCTSwift") ? [occt] : []) + own
     }
@@ -98,8 +97,8 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
     }
     for model in models {
         targets.append("        .target(name: \(literal(model.module)), dependencies: [\(uses(model.module).joined(separator: ", "))], path: \(literal("Sources/" + model.module)), exclude: \(excluded(model.sources, also: ["main.swift"]))),")
-        // a model written with Shapes gets the instant preview, which needs the library in the runner too
-        let shapes = previewBody(model) == nil ? "" : ", .product(name: \"Shapes\", package: \(literal(code2cad.lastPathComponent)))"
+        // a model written with LetCAD gets the instant preview, which needs the library in the runner too
+        let shapes = previewBody(model) == nil ? "" : ", .product(name: \"LetCAD\", package: \"letCAD\")"
         targets.append("        .executableTarget(name: \(literal(model.runnerName)), dependencies: [\(literal(model.module)), .product(name: \"Code2CAD\", package: \(literal(code2cad.lastPathComponent)))\(shapes)], path: \(literal("Sources/" + model.runnerName))),")
         links.append((model.module, model.sources))
     }
@@ -113,6 +112,7 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
         platforms: [.macOS(.v13)],
         dependencies: [
             .package(path: \(literal(code2cad.path))),
+            \(letCADPackage),
             .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", exact: "4.0.2"),
         ],
         targets: [
@@ -139,13 +139,42 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
         try update(folder.appendingPathComponent("main.swift"), text)
     }
     try update(harness.appendingPathComponent("Package.swift"), package)
+    try pinLetCAD(harness, code2cad: code2cad)
     return problemsFound
 }
 
 private let occt = ".product(name: \"OCCTSwift\", package: \"OCCTSwift\")"
 
-// the libraries a model can use from code2CAD itself
-private let fromCode2CAD = ["Shapes", "Parts"]
+// the libraries a model can use from the letCAD package
+private let letCAD = ["LetCAD", "LetCADParts"]
+
+// the letCAD package as code2CAD's own Package.swift asks for it: SwiftPM wants both to ask for the same
+private var letCADPackage: String {
+    ProcessInfo.processInfo.environment["LETCAD_HOME"].map { ".package(name: \"letCAD\", path: \(literal($0)))" }
+        ?? ".package(url: \"https://github.com/letCAD/letCAD.git\", branch: \"main\")"
+}
+
+// Models compile with the letCAD commit code2CAD was tested with, the one in its Package.resolved, not the newest one
+// the first time and that one ever after. The harness has the same two packages, so it can take the whole file.
+private func pinLetCAD(_ harness: URL, code2cad: URL) throws {
+    guard ProcessInfo.processInfo.environment["LETCAD_HOME"] == nil else { return }
+    let wanted = code2cad.appendingPathComponent("Package.resolved"), pins = harness.appendingPathComponent("Package.resolved")
+    guard let revision = letCADRevision(wanted), letCADRevision(pins) != revision else { return }
+    try update(pins, String(contentsOf: wanted, encoding: .utf8))
+}
+
+private func letCADRevision(_ resolved: URL) -> String? {
+    struct File: Decodable {
+        struct Pin: Decodable {
+            struct State: Decodable { let revision: String? }
+            let identity: String
+            let state: State
+        }
+        let pins: [Pin]
+    }
+    let file = try? JSONDecoder().decode(File.self, from: Data(contentsOf: resolved))
+    return file?.pins.first { $0.identity == "letcad" }?.state.revision
+}
 
 // what in a target's folder isn't Swift: notes, config, reference files, output
 private func excluded(_ folder: URL, also: [String] = []) -> String {
@@ -187,11 +216,11 @@ private func runnerMain(_ project: Project, code2cad: URL) throws -> (String, [S
     let body = previewBody(project)
     let preview = body.map { body in
         "\n\n    public func preview(only: Set<String>?) -> String? { \(body).previewJSON() }"
-            + "\n\n    public func pick(_ request: String, only: Set<String>?) -> String? { Shapes.Picking.answer(request) { \(body) } }"
+            + "\n\n    public func pick(_ request: String, only: Set<String>?) -> String? { LetCAD.Picking.answer(request) { \(body) } }"
     } ?? ""
     let main = """
     // generated by code2CAD from the project's code2cad: comments and code2cad.json, changes are overwritten
-    import Code2CAD\(body == nil ? "" : "\nimport Shapes")
+    import Code2CAD\(body == nil ? "" : "\nimport LetCAD")
     @testable import \(project.module)
 
     extension \(model): Code2CAD.Design {
@@ -225,13 +254,13 @@ private func literal(_ text: String) -> String {
     "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
 }
 
-// How the runner reaches the model's Shapes tree for the instant preview: `body` or `body()`, or nil when
-// the model isn't written with Shapes. A `var body: some Solid`, or a `func body` whose arguments all have
+// How the runner reaches the model's LetCAD tree for the instant preview: `body` or `body()`, or nil when
+// the model isn't written with LetCAD. A `var body: some Solid`, or a `func body` whose arguments all have
 // defaults, in the model's own struct or an extension of it.
 public func previewBody(_ project: Project) -> String? {
     let model = (try? Config.load(project.folder))?.modelName ?? "Model"
     guard let target = (try? PackageInfo.load(project.root))?.targets.first(where: { $0.name == project.module }),
-          target.products.contains("Shapes") else { return nil }
+          letCAD.contains(where: target.products.contains) else { return nil }
     return previewBody(in: project.texts(), model: model)
 }
 
@@ -241,8 +270,8 @@ public func previewBody(in texts: [String: String], model: String) -> String? {
         let text = withoutCommentsAndStrings(texts[name]!)
         for match in text.matches(of: declaration) {
             let outer = topLevel(of: text[match.range.upperBound...])
-            if text[match.range].contains(/:[^{]*\bSolid\b/) || outer.contains(/\bvar\s+body\s*:\s*some\s+(Shapes\s*\.\s*)?Solid\b/) { return "body" }
-            for found in outer.matches(of: /\bfunc\s+body\s*\(([^)]*)\)\s*->\s*some\s+(Shapes\s*\.\s*)?Solid\b/) {
+            if text[match.range].contains(/:[^{]*\bSolid\b/) || outer.contains(/\bvar\s+body\s*:\s*some\s+(LetCAD\s*\.\s*)?Solid\b/) { return "body" }
+            for found in outer.matches(of: /\bfunc\s+body\s*\(([^)]*)\)\s*->\s*some\s+(LetCAD\s*\.\s*)?Solid\b/) {
                 let arguments = found.output.1.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
                 // a body that takes `only:` describes just the focused parts, as the build makes just them
                 if arguments.allSatisfy({ $0.contains("=") }) { return arguments.contains { $0.hasPrefix("only:") || $0.hasPrefix("only ") } ? "body(only: only)" : "body()" }

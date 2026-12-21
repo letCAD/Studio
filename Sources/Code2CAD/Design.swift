@@ -6,10 +6,10 @@ public protocol Design: SendableMetatype {
     init()
     static var parameters: [Parameter<Self>] { get }
     func assemble(draft: Bool, only: Set<String>?) throws -> Assembly  // only: the parts to build, nil for all
-    // the instant preview as JSON, from the Shapes library, for a model whose `body` is written with it.
+    // the instant preview as JSON, from the LetCAD library, for a model whose `body` is written with it.
     // only: the parts focused in the viewer, nil for all; a body that takes `only:` describes just those
     func preview(only: Set<String>?) -> String?
-    // the edge rule a click on the model means, as JSON, from the Shapes library; nil when the body isn't written with it
+    // the edge rule a click on the model means, as JSON, from the LetCAD library; nil when the body isn't written with it
     func pick(_ request: String, only: Set<String>?) -> String?
 }
 

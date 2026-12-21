@@ -1,4 +1,4 @@
-import Shapes
+import LetCAD
 
 // The bottle: a half section turned around the Z axis, rounded at the foot, hollowed and threaded at the neck.
 // It stands on z = 0.

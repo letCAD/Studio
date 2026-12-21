@@ -1,4 +1,4 @@
-// The instant preview: the model's Shapes tree, as the builder describes it without OpenCascade, drawn
+// The instant preview: the model's LetCAD tree, as the builder describes it without OpenCascade, drawn
 // on the GPU as signed distance functions. A slider drag shows here at once; the exact model replaces it.
 //
 // Each part is a box with a shader of its own, which is many times faster than one shader for all of them.

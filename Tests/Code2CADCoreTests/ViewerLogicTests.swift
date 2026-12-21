@@ -6,7 +6,7 @@ import Testing
 // Each was checked against the page's JavaScript it replaces, on the examples, before that was removed.
 
 private let model = """
-    import Shapes
+    import LetCAD
 
     struct Model {
         var cap = Cap()

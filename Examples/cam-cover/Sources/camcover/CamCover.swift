@@ -1,4 +1,4 @@
-import Shapes
+import LetCAD
 
 // A snap-in cover for the cam lock of flat-pack furniture, the kind that came loose in the bag: a flat domed head on
 // the panel, and a split skirt below it whose barb clicks under the rim of the cam's hole. The panel's face is z = 0.

@@ -68,7 +68,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var sketch: Sketch?
     private var sketches = 0
     @Published var instant = true
-    private var sketchable = true  // false when the model isn't written with Shapes, until the code changes
+    private var sketchable = true  // false when the model isn't written with LetCAD, until the code changes
     private var sketching = false, sketchAgain = false
 
     // Xcode's completion: SourceKit-LSP on the model's package, started the first time the code asks
@@ -574,7 +574,7 @@ final class Workspace: ObservableObject {
         guard let engine else { return }
         let drafts = drafts.filter { only == nil || $0.key == only }
         asked = nil  // the code may change the sizes: show what it builds
-        sketchable = true  // the code may be written with Shapes now
+        sketchable = true  // the code may be written with LetCAD now
         Task {
             for (name, draft) in drafts {
                 defer { loadFolders() }  // git sees it changed

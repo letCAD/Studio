@@ -1,8 +1,8 @@
 import Foundation
 import OCCTSwift
-import Shapes
+import LetCAD
 
-// A round case for one Saft LSH20, written with Shapes. Everything is in mm, Z is up, the battery stands on Z = 0.
+// A round case for one Saft LSH20, written with LetCAD. Everything is in mm, Z is up, the battery stands on Z = 0.
 struct Model {
     var enclosure = Enclosure()
     var cup = Cup()

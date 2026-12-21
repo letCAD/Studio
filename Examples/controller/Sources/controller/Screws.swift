@@ -1,4 +1,4 @@
-import Parts
+import LetCADParts
 
 // The screws that hold the lid: button heads into heat-set inserts in the housing's corner posts.
 // Every hole, post and screw below is sized from this one choice, with the parts' standard sizes.

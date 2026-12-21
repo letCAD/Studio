@@ -1,6 +1,6 @@
 import Foundation
 import OCCTSwift
-import Shapes
+import LetCAD
 
 // One part, nothing else. All sizes in mm.
 struct Model {

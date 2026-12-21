@@ -1,8 +1,8 @@
 import Foundation
 import OCCTSwift
-import Shapes
+import LetCAD
 
-// A screw-top bottle and its cap, written with Shapes to show most of what it does: a revolved half section,
+// A screw-top bottle and its cap, written with LetCAD to show most of what it does: a revolved half section,
 // rounding and hollowing, threads, knurling with a `for`, chamfers on the edges a cut made, engraved text,
 // a swept loop, and measuring. Everything is in mm, Z is up, the bottle stands on z = 0.
 struct Model {

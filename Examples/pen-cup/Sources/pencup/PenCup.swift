@@ -1,4 +1,4 @@
-import Shapes
+import LetCAD
 
 // A six-sided cup that turns on its way up: one sketch, rounded, stood up with a twist, and the same sketch made smaller for
 // the inside.

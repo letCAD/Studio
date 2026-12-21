@@ -111,7 +111,7 @@ enum Templates {
             .sorted { $0.title < $1.title }
     }
 
-    // the example's files without its builds, pointing at this code2CAD folder for Shapes instead of "../.."
+    // the example's files without its builds
     static func copy(_ template: Template, to target: URL) throws {
         let files = FileManager.default
         if files.fileExists(atPath: target.path) { try files.removeItem(at: target) }  // the save panel asked to replace it
@@ -119,10 +119,5 @@ enum Templates {
         for skipped in [".build", "out", ".swiftpm"] {
             try? files.removeItem(at: target.appendingPathComponent(skipped))
         }
-        let manifest = target.appendingPathComponent("Package.swift")
-        var text = try String(contentsOf: manifest, encoding: .utf8)
-        text = text.replacingOccurrences(of: "path: \"../..\"", with: "path: \"\(Paths.home.path)\"")
-        text = text.replacingOccurrences(of: "// for the Shapes library; a project of your own points at the code2CAD repository instead\n", with: "")
-        try text.write(to: manifest, atomically: true, encoding: .utf8)
     }
 }
