@@ -15,6 +15,7 @@ public enum EdgeRules {
     public struct Edit: Codable, Sendable, Equatable {
         public let from, to: Int
         public let insert: String
+        public var inCall = true  // false when it goes at the caret, so the next click replaces it there
     }
 
     // the call the caret is in, else the one on the caret's line, else one that spans the line
@@ -64,7 +65,7 @@ public enum EdgeRules {
             }
         }
         let from = min(max(0, selection.first ?? 0), t.count), to = min(max(from, selection.count > 1 ? selection[1] : from), t.count)
-        return Edit(from: from, to: to, insert: rule)
+        return Edit(from: from, to: to, insert: rule, inCall: false)
     }
 
     // the parenthesis that closes the one at `open`, past strings and comments

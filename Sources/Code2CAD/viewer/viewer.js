@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-import { changes } from './compare.js';
 import { SketchView } from './sketch.js';
 import { picking } from './pick.js';
 
@@ -179,13 +178,14 @@ function stencil(geometry, side, op) {
 let codeColors = [];
 let choosing; // a colour picker is open, its colour is shown before it is saved
 const hex = value => parseInt(value.slice(1), 16);
-const like = (pattern, name) => new RegExp(`^${pattern.split('*').map(t => t.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(name);
-const partColor = name => codeColors.find(c => c.parts.some(p => like(p, name)));
-// a mark without part names colours the layer whose code is in its struct
-const layerColor = g => g.file && codeColors.find(c => !c.parts.length && c.file === g.file && new RegExp(`\\b(?:struct|extension)\\s+${c.owner}\\b`).test(g.find ?? ''));
+// what the page shows beside the model, worked out on the server in Code2CADCore, see loadView
+let view = { reads: {}, colors: { parts: {}, layers: {}, sizes: {} }, places: {}, requirements: { summary: '', details: {} } };
+// which mark paints each part and layer comes from the server (Code2CADCore's ColorAssignment); the page keeps the values
+const markOf = key => key === undefined ? undefined : codeColors.find(c => c.key === key);
+const partColor = name => markOf(view.colors.parts[name]);
 // a colour named for the part, then code2cad.json's for the part, then the layer's in the code, then in code2cad.json
 function tintOf(name, json, group) {
-  const mark = partColor(name) ?? (json === undefined || json === null ? layerColor(group) : undefined);
+  const mark = partColor(name);
   return mark ? hex(mark.value) : json ?? group.color;
 }
 
@@ -200,10 +200,8 @@ function paintColors() {
   for (const p of pieces) p.tint = tintOf(p.name, p.json, p.group);
   for (const g of groups) {
     if (!g.swatch) continue;
-    const own = layerColor(g);
     const mine = pieces.filter(p => p.group === g);
-    const shared = mine.length && mine.map(p => partColor(p.name)).reduce((a, b) => a === b ? a : undefined);
-    g.mark = own || shared || undefined;
+    g.mark = markOf(view.colors.layers[g.label]);
     const shown = g.mark ? hex(g.mark.value) : mine[0]?.tint ?? g.color;
     g.shown = `#${shown.toString(16).padStart(6, '0')}`;
     g.swatch.style.background = g.shown;
@@ -405,15 +403,10 @@ async function compareModels(key) {
   if (reply.status === 404) return { error: 'Restart the viewer to see what it changes' };
   if (reply.status === 422) return { error: "Couldn't find what it changes" };
   if (!reply.ok) return;
-  const { before, after } = await reply.json();
-  const [a, b] = await Promise.all([before, after].map(async base => {
-    const report = await (await fetch(`${base}report.json`)).json();
-    const files = [...report.parts, ...report.references];
-    const shapes = await Promise.all(files.map(f => loader.loadAsync(base + f.file)));
-    return { report, positions: new Map(files.map((f, i) => [f.name, shapes[i].getAttribute('position').array])) };
-  }));
-  const parts = [...a.positions].map(([name, positions]) => ({ name, before: positions, after: b.positions.get(name) }));
-  return { parts: changes(parts, a.report.anchors, b.report.anchors) };
+  // the server compares the two drafts (Code2CADCore's SurfaceChanges) and sends the changed surfaces as STL
+  const { parts } = await reply.json();
+  const shapes = await Promise.all(parts.map(p => loader.loadAsync(p.file)));
+  return { parts: parts.map((p, i) => ({ name: p.name, moves: p.moves, positions: shapes[i].getAttribute('position').array })) };
 }
 
 function drawMarks() {
@@ -588,6 +581,8 @@ async function show(state) {
   needs = report.requirements ?? [];
   arrange();
   drawFit();
+  loadFits();
+  loadView();
   drawRequirements();
   paintColors();
   drawMarks();
@@ -601,16 +596,19 @@ const fitColors = { overlap: 0xe11d1d, close: 0xf97316, expected: 0x9ca3af };
 const fitStore = () => `code2cad.gap:${fit?.title ?? ''}`;
 const pairName = f => [f.a, f.b].filter(Boolean).map(n => n.replaceAll('_', ' ')).join(' / ');
 
-function fitGap() {
+// the gap set on this page, or nothing for the build's
+function keptGap() {
   const kept = localStorage.getItem(fitStore());
-  return Math.min(kept === null || isNaN(+kept) ? fit.gap : +kept, fit.reach);
+  return kept === null || isNaN(+kept) ? undefined : +kept;
 }
 
-// overlap, close or expected (meant to touch or to press in, in code2cad.json), or nothing when it isn't nearer than the gap
-function fitKind(f, gap) {
-  if (f.kind === 'overlap') return f.expected ? 'expected' : 'overlap';
-  if (f.distance >= gap) return null;
-  return f.expected ? 'expected' : 'close';
+// which pairs to list and how, for the gap shown, from the server (Code2CADCore's FitList)
+let fitList;  // { gap, text, items: [{ index, key, kind, amount, title }] }
+async function loadFits() {
+  const gap = keptGap();
+  const reply = await fetch('/fits' + (gap === undefined ? '' : `?gap=${gap}`)).catch(() => undefined);
+  fitList = reply?.ok ? await reply.json() : null;
+  drawFit();
 }
 
 function drawFit() {
@@ -620,14 +618,11 @@ function drawFit() {
     o.material?.dispose();
   }
   $('fit').hidden = !fit;
-  if (!fit) return redraw();
-  const gap = fitGap();
-  if (document.activeElement !== $('gap')) $('gap').value = +gap.toFixed(3);
+  if (!fit || !fitList) return redraw();
+  if (document.activeElement !== $('gap')) $('gap').value = +fitList.gap.toFixed(3);
   $('gap').max = fit.reach;
-  const list = fit.fits.map(f => ({ f, kind: fitKind(f, gap), key: pairName(f) })).filter(x => x.kind);
-  const overlaps = list.filter(x => x.kind === 'overlap').length, close = list.filter(x => x.kind === 'close').length;
-  $('fit').querySelector('span').textContent = !overlaps && !close ? 'no clashes'
-    : [overlaps && `${overlaps} overlap${overlaps > 1 ? 's' : ''}`, close && `${close} too close`].filter(Boolean).join(', ');
+  const list = fitList.items.filter(i => fit.fits[i.index]).map(i => ({ ...i, f: fit.fits[i.index] }));
+  $('fit').querySelector('span').textContent = fitList.text;
   const r = Math.max(bounds.getSize(new THREE.Vector3()).length() * 0.004, 0.12);
   const axis = $('axis').value;
   const add = o => { if (o.material) o.material.clippingPlanes = axis ? [plane] : null; o.renderOrder = 102; fitRoot.add(o); };
@@ -650,13 +645,11 @@ function drawFit() {
     if (f.distance > 0) add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p, q]), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true })));
   }
   fitRoot.visible = Number($('explode').value) === 0;
-  $('fit').querySelector('ul').replaceChildren(...list.map(({ f, kind, key }) => {
+  $('fit').querySelector('ul').replaceChildren(...list.map(({ f, kind, key, amount, title }) => {
     const li = document.createElement('li');
     li.className = kind + (key === picked ? ' picked' : '');
-    li.title = kind === 'expected' ? f.kind === 'overlap' ? 'Meant to overlap, listed in code2cad.json under clearance.pressed' : 'Meant to touch, listed in code2cad.json under clearance.touching' : 'Click to look at it';
-    li.append(key, Object.assign(document.createElement('small'), {
-      textContent: f.kind === 'overlap' ? `${f.volume.toFixed(2)} mm³` : f.kind === 'touch' ? 'touching' : `${f.distance.toFixed(2)} mm`,
-    }));
+    li.title = title;
+    li.append(key, Object.assign(document.createElement('small'), { textContent: amount }));
     li.onclick = () => {
       picked = picked === key ? undefined : key;
       if (picked && f.points) {
@@ -673,7 +666,7 @@ $('gap').oninput = () => {
   const value = Number($('gap').value);
   if ($('gap').value === '' || !(value >= 0)) return;
   localStorage.setItem(fitStore(), value);
-  drawFit();
+  loadFits();
 };
 
 // ---- requirements: what the design must meet, from `code2cad: requirement` in the code. Walls and gaps are checked
@@ -683,26 +676,14 @@ let needs = [];  // the shown report's requirements
 let pickedNeed;  // the key of the one clicked
 const mmText = n => `${+n.toFixed(2)} mm`;
 
-function needDetail(r) {
-  if (r.status === 'drives') return 'Drives the design';
-  if (r.status === 'unchecked') return 'Checked when the exact model is built';
-  const s = r.spots?.[0];
-  if (r.status === 'failed') {
-    const more = r.spots.length > 1 ? `, and ${r.spots.length - 1} more place${r.spots.length > 2 ? 's' : ''}` : '';
-    if (!s) return r.note ?? 'Not met';
-    return (s.other ? `${s.part} / ${s.other} ${mmText(s.value)} apart` : `${s.part} ${mmText(s.value)} thick`).replaceAll('_', ' ') + more;
-  }
-  return r.measured == null ? '' : `${r.check === 'wall' ? 'Thinnest' : 'Nearest'} ${mmText(r.measured)}`;
-}
+// the words come from the server (Code2CADCore's RequirementText), as the Mac app shows them
+const needDetail = r => view.requirements.details[r.key];
 
 function drawRequirements() {
   for (const o of [...needRoot.children]) { needRoot.remove(o); o.geometry?.dispose(); o.material?.dispose(); }
   $('requirements').hidden = !needs.length;
   if (!needs.length) return redraw();
-  const failed = needs.filter(r => r.status === 'failed').length;
-  const checked = needs.filter(r => r.check).length;
-  $('requirements').querySelector('span').textContent = failed ? `${failed} not met`
-    : needs.some(r => r.status === 'unchecked') ? 'checked in the exact build' : checked ? `${checked === 1 ? 'met' : `all ${checked} met`}` : '';
+  $('requirements').querySelector('span').textContent = view.requirements.summary;
   const r0 = Math.max(bounds.getSize(new THREE.Vector3()).length() * 0.004, 0.12);
   const axis = $('axis').value;
   const add = o => { o.material.clippingPlanes = axis ? [plane] : null; o.renderOrder = 103; needRoot.add(o); };
@@ -747,7 +728,6 @@ function drawRequirements() {
 // ---- sizes
 
 const inputs = new Map();
-const places = new Map(); // the struct and property of each size in the code
 let edited = false; // changed here, and not built yet
 
 let definitions; // everything about the sizes except their values
@@ -760,9 +740,7 @@ function makeSizes(values) {
   const open = [...document.querySelectorAll('#sizes > details[open] > summary')].map(s => s.textContent);
   inputs.clear();
   $('sizes').replaceChildren();
-  places.clear();
   for (const v of values) {
-    places.set(v.key, { owner: v.owner, field: v.field });
     if (!sections.has(v.group)) {
       const section = document.createElement('details');
       section.open = open.length ? open.includes(v.group) : sections.size < 2;
@@ -881,17 +859,16 @@ function choicePicker(v, choose) {
 let allSizes = false;
 function filterSizes() {
   const layer = isolated && (groups.find(g => g.label === isolated.layer) ?? pieces.find(p => p.name === isolated.part)?.group);
-  const reads = layer?.file && !allSizes ? relatedSizes(code, layer.file, layer.find, 1) : null;
+  const reads = layer && !allSizes ? view.reads[layer.label] : null;  // found by the server, Code2CADCore's RelatedSizes
   let count = 0;
   for (const [key, i] of inputs) {
-    const place = places.get(key);
-    const hide = !!reads && !reads(place.owner, place.field);
+    const hide = !!reads && !reads.includes(key);
     i.row.classList.toggle('unrelated', hide);
     if (!hide) count++;
   }
   for (const section of $('sizes').querySelectorAll('details')) section.classList.toggle('unrelated', !section.querySelector('.size:not(.unrelated)'));
   tintSizes();
-  const filtering = !!(layer?.file && relatedSizes(code, layer.file, layer.find, 1));
+  const filtering = !!(layer && view.reads[layer.label]);
   $('size-filter').hidden = !filtering;
   if (!filtering) return;
   $('size-filter').firstChild.textContent = allSizes ? `All sizes, ${layer.label} isolated` : `Sizes ${layer.label} uses: ${count} of ${inputs.size}`;
@@ -902,10 +879,8 @@ $('size-filter').lastChild.onclick = () => { allSizes = !allSizes; filterSizes()
 // a slider takes the colour of the layer whose struct declares its size, changed or not: `var diameter` in `struct Battery`
 // is the Battery layer's. Sizes of a struct that is no layer's, like the model or what parts share, keep the usual one
 function tintSizes() {
-  const declared = g => g.shown && g.find?.match(/^(?:struct|extension|class|enum)\s+(\w+)/)?.[1];
   for (const [key, i] of inputs) {
-    const owner = places.get(key).owner;
-    const layer = groups.find(g => declared(g) === owner);
+    const layer = groups.find(g => g.shown && g.label === view.colors.sizes[key]);
     if (layer) i.slider.style.setProperty('--fill', layer.shown);  // on the slider itself, so its copy in the code has it too
     else i.slider.style.removeProperty('--fill');
     i.slider.title = layer ? `A size of ${layer.label}` : '';
@@ -919,13 +894,7 @@ function current() {
 
 // the code is what counts: a size is changed when its value isn't the one in the last commit
 function committed(key) {
-  const place = placeOf(key);
-  if (!place) return inputs.get(key)?.standard;
-  const hunk = gitLines.get(place.file)?.hunks?.find(h => place.line >= h.at && place.line < h.at + h.count);
-  if (!hunk) return Number(place.old);
-  const pattern = new RegExp(`^\\s*(?:public )?var ${places.get(key).field}: Double = ([\\d.]+)`);
-  const old = (hunk.old.length === hunk.count ? [hunk.old[place.line - hunk.at]] : hunk.old).map(l => l?.match(pattern)).find(Boolean);
-  return old ? Number(old[1]) : Number(place.old);  // a line the last commit didn't have: what the file says now
+  return placeOf(key)?.committed ?? inputs.get(key)?.standard;
 }
 function committedSizes() {
   return Object.fromEntries([...inputs.keys()].map(k => [k, committed(k)]));
@@ -1314,9 +1283,19 @@ async function loadCode(version) {
   code = new Map(files.filter(f => f.name !== 'main.swift').map(f => [f.name, f.text]));
   gitLines = new Map(files.map(f => [f.name, f.git]));
   refreshGit();
+  await loadView();
+  drawCode();
+}
+
+// what the page shows beside the model, worked out on the server in Code2CADCore, as the Mac app works it out
+async function loadView() {
+  const reply = await fetch('/view').catch(() => undefined);
+  if (!reply?.ok) return;
+  view = await reply.json();
+  paintColors();  // also the sliders' colours
   filterSizes();
   mark();  // changed or not comes from the last commit
-  drawCode();
+  drawRequirements();
 }
 
 const escape = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -1408,21 +1387,10 @@ function showCode(file, line) {
   drawCode('.on');
 }
 
-// a size is a `var field: Double = value` line after `struct Owner`
+// a size's `var field: Double = value` line, found by the server (Code2CADCore's SizePlaces), with what the last commit had
 function placeOf(key) {
-  const where = places.get(key);
-  if (!where) return;
-  const owner = new RegExp(`\\bstruct ${where.owner}\\b`);
-  const pattern = new RegExp(`^(\\s*(?:public )?var ${where.field}: Double = )([\\d.]*)`);
-  for (const [file, text] of code) {
-    const lines = text.split('\n');
-    const from = lines.findIndex(l => owner.test(l));
-    if (from < 0) continue;
-    const line = lines.findIndex((l, i) => i > from && pattern.test(l));
-    if (line < 0) return;
-    const [, start, old] = lines[line].match(pattern);
-    return { file, line, column: start.length, text: start.trim(), old };
-  }
+  const place = view.places[key];
+  return place && { file: place.file, line: place.line, column: place.column, text: place.text, old: place.old, committed: place.committed };
 }
 
 // slider values that the Swift files don't have yet
@@ -1450,9 +1418,10 @@ const editor = Object.assign(document.createElement('textarea'), { id: 'editor',
 editor.setAttribute('autocapitalize', 'off');
 editor.setAttribute('autocomplete', 'off');
 editor.setAttribute('autocorrect', 'off');
-let shapes = { globals: [], members: [] }; // the Shapes library's names, for completion
-fetch('/shapes').then(r => r.ok ? r.json() : []).then(files => { shapes = codeEditing.parseShapes(files); }).catch(() => {});
-const typing = codeEditing.attach(editor, { symbols: () => shapes, texts: () => [editor.value, ...[...code].filter(([name]) => name !== editor.dataset.file).map(([, text]) => text)] });
+// what fits at the caret comes from the server (Code2CADCore's Completion), which reads the Shapes library and the model's files
+const typing = codeEditing.attach(editor, {
+  complete: (text, caret) => post('/complete', { file: editor.dataset.file ?? '', text, caret }).then(r => r.ok ? r.json() : null),
+});
 
 function showBar() {
   const draft = code.has(shownFile) && drafts.has(shownFile);
