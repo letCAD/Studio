@@ -35,8 +35,17 @@ struct Editor: NSViewRepresentable {
         view.isContinuousSpellCheckingEnabled = false
         view.smartInsertDeleteEnabled = false
         view.textContainerInset = NSSize(width: 6, height: 8)
-        view.backgroundColor = .textBackgroundColor
-        view.typingAttributes = [.font: Coordinator.font, .foregroundColor: NSColor.textColor]
+        // Xcode's Dusk, as the browser's code panel
+        scroll.drawsBackground = true
+        scroll.backgroundColor = Theme.Code.bg
+        view.backgroundColor = Theme.Code.bg
+        view.insertionPointColor = Theme.Code.caret
+        view.selectedTextAttributes = [.backgroundColor: Theme.Code.selection]
+        view.typingAttributes = Coordinator.plain
+        view.defaultParagraphStyle = Coordinator.paragraph
+        scroll.verticalRulerView = LineNumbers(view: view, scroll: scroll)
+        scroll.hasVerticalRuler = true
+        scroll.rulersVisible = true
         view.string = text
         context.coordinator.highlight(view)
         return scroll
@@ -54,7 +63,14 @@ struct Editor: NSViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
-        static let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        static let font = Theme.Code.font
+        static let bold = NSFontManager.shared.convert(Theme.Code.font, toHaveTrait: .boldFontMask)
+        static let paragraph: NSParagraphStyle = {
+            let style = NSMutableParagraphStyle()
+            style.lineHeightMultiple = 1.35  // the browser's 1.7 line height
+            return style
+        }()
+        static let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.Code.text, .paragraphStyle: paragraph]
         var parent: Editor
 
         init(_ parent: Editor) { self.parent = parent }
@@ -86,18 +102,21 @@ struct Editor: NSViewRepresentable {
             let text = storage.string
             let all = NSRange(location: 0, length: (text as NSString).length)
             storage.beginEditing()
-            storage.setAttributes([.font: Self.font, .foregroundColor: NSColor.textColor], range: all)
+            storage.setAttributes(Self.plain, range: all)
             func paint(_ pattern: Regex<Substring>, _ color: NSColor) {
                 for found in text.matches(of: pattern) { storage.addAttribute(.foregroundColor, value: color, range: NSRange(found.range, in: text)) }
             }
             func paintGroup(_ pattern: Regex<(Substring, Substring)>, _ color: NSColor) {
                 for found in text.matches(of: pattern) { storage.addAttribute(.foregroundColor, value: color, range: NSRange(found.1.startIndex..<found.1.endIndex, in: text)) }
             }
-            paint(#/\b[A-Z]\w*/#, .systemTeal)
-            paintGroup(#/\b(struct|var|let|func|return|some|if|else|for|in|guard|switch|case|default|extension|enum|true|false|nil|self|static|import|private|throws|try|while|where|init)\b/#, .systemPink)
-            paintGroup(#/\b(\d+(?:\.\d+)?)/#, .systemBlue)
-            paint(#/"(?:[^"\\\n]|\\.)*"/#, .systemRed)
-            paint(#/\/\/[^\n]*/#, .systemGreen)  // last, so a number or a string in a comment is a comment
+            paint(#/\b[A-Z]\w*/#, Theme.Code.typeName)
+            paintGroup(#/\b(struct|var|let|func|return|some|if|else|for|in|guard|switch|case|default|extension|enum|true|false|nil|self|static|import|private|throws|try|while|where|init)\b/#, Theme.Code.key)
+            for found in text.matches(of: #/\b(struct|var|let|func|return|some|if|else|for|in|guard|switch|case|default|extension|enum|true|false|nil|self|static|import|private|throws|try|while|where|init)\b/#) {
+                storage.addAttribute(.font, value: Self.bold, range: NSRange(found.1.startIndex..<found.1.endIndex, in: text))
+            }
+            paintGroup(#/\b(\d+(?:\.\d+)?)/#, Theme.Code.number)
+            paint(#/"(?:[^"\\\n]|\\.)*"/#, Theme.Code.string)
+            paint(#/\/\/[^\n]*/#, Theme.Code.comment)  // last, so a number or a string in a comment is a comment
             storage.endEditing()
         }
     }
@@ -171,6 +190,54 @@ final class CodeTextView: NSTextView {
                 if steps > 0 { return line.isEmpty ? line : "    " + line }
                 return String(line.dropFirst(min(4, line.prefix { $0 == " " }.count)))
             }
+        }
+    }
+}
+
+// the line numbers in the margin, dim as in the browser
+final class LineNumbers: NSRulerView {
+    private weak var text: NSTextView?
+
+    init(view: NSTextView, scroll: NSScrollView) {
+        text = view
+        super.init(scrollView: scroll, orientation: .verticalRuler)
+        ruleThickness = 44
+        NotificationCenter.default.addObserver(self, selector: #selector(changed), name: NSText.didChangeNotification, object: view)
+        NotificationCenter.default.addObserver(self, selector: #selector(changed), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        scroll.contentView.postsBoundsChangedNotifications = true
+    }
+
+    required init(coder: NSCoder) { fatalError("not from a nib") }
+
+    @objc private func changed() { needsDisplay = true }
+
+    override func drawHashMarksAndLabels(in rect: NSRect) {
+        Theme.Code.bg.setFill()
+        bounds.fill()
+        guard let view = text, let layout = view.layoutManager, let container = view.textContainer else { return }
+        let string = view.string as NSString
+        let visible = view.visibleRect
+        let glyphs = layout.glyphRange(forBoundingRect: visible, in: container)
+        let characters = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        var line = string.substring(to: characters.location).reduce(1) { $1 == "\n" ? $0 + 1 : $0 }
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular), .foregroundColor: Theme.Code.dim.withAlphaComponent(0.6)]
+        let offset = convert(NSPoint.zero, from: view).y
+        func draw(_ number: Int, _ rect: NSRect) {
+            let label = "\(number)" as NSString
+            let size = label.size(withAttributes: attributes)
+            let y = rect.minY + view.textContainerInset.height + offset + (rect.height - size.height) / 2
+            label.draw(at: NSPoint(x: ruleThickness - size.width - 10, y: y), withAttributes: attributes)
+        }
+        var at = characters.location
+        while at < NSMaxRange(characters) && at < string.length {
+            let glyph = layout.glyphIndexForCharacter(at: at)
+            draw(line, layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil))
+            line += 1
+            at = NSMaxRange(string.lineRange(for: NSRange(location: at, length: 0)))
+        }
+        // the empty line after the last newline
+        if at >= string.length && (string.length == 0 || string.hasSuffix("\n")) && !layout.extraLineFragmentRect.isEmpty {
+            draw(line, layout.extraLineFragmentRect)
         }
     }
 }

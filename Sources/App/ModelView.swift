@@ -8,10 +8,38 @@ import SwiftUI
 struct Mesh: Sendable {
     var positions: [SIMD3<Float>] = []  // three per triangle
     var normals: [SIMD3<Float>] = []
+    var edges: [SIMD3<Float>] = []  // pairs: the creases sharper than 32° and the open borders, drawn as thin dark lines like the browser's
+
+    // as three.js's EdgesGeometry: an edge shown where its two faces turn by more than the angle, or where it has one face
+    mutating func findEdges(degrees: Float = 32) {
+        struct Key: Hashable { let a, b: SIMD3<Int32> }
+        func snap(_ p: SIMD3<Float>) -> SIMD3<Int32> { SIMD3(Int32((p.x * 1e4).rounded()), Int32((p.y * 1e4).rounded()), Int32((p.z * 1e4).rounded())) }
+        var faces: [Key: (normal: SIMD3<Float>, from: SIMD3<Float>, to: SIMD3<Float>, count: Int, sharp: Bool)] = [:]
+        let limit = cos(degrees * .pi / 180)
+        for t in stride(from: 0, to: positions.count - 2, by: 3) {
+            let normal = normals[t]
+            for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+                let (p, q) = (positions[t + i], positions[t + j])
+                let (sp, sq) = (snap(p), snap(q))
+                guard sp != sq else { continue }
+                let key = (sp.x, sp.y, sp.z) < (sq.x, sq.y, sq.z) ? Key(a: sp, b: sq) : Key(a: sq, b: sp)
+                if var seen = faces[key] {
+                    seen.count += 1
+                    if simd_dot(seen.normal, normal) <= limit { seen.sharp = true }
+                    faces[key] = seen
+                } else {
+                    faces[key] = (normal, p, q, 1, false)
+                }
+            }
+        }
+        edges = faces.values.filter { $0.sharp || $0.count == 1 }.flatMap { [$0.from, $0.to] }
+    }
 
     static func load(_ url: URL) async -> Mesh? {
         guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
-        return parse(data)
+        guard var mesh = parse(data) else { return nil }
+        mesh.findEdges()
+        return mesh
     }
 
     static func parse(_ data: Data) -> Mesh? {
@@ -70,6 +98,13 @@ struct Mesh: Sendable {
         let element = SCNGeometryElement(indices: Array(0..<Int32(positions.count)), primitiveType: .triangles)
         return SCNGeometry(sources: [source(positions, .vertex), source(normals, .normal)], elements: [element])
     }
+
+    func edgeGeometry() -> SCNGeometry? {
+        guard !edges.isEmpty else { return nil }
+        let source = SCNGeometrySource(vertices: edges.map { SCNVector3($0) })
+        let element = SCNGeometryElement(indices: Array(0..<Int32(edges.count)), primitiveType: .line)
+        return SCNGeometry(sources: [source], elements: [element])
+    }
 }
 
 func nsColor(_ rgb: Int, alpha: CGFloat = 1) -> NSColor {
@@ -118,7 +153,7 @@ struct ModelView: NSViewRepresentable {
         view.allowsCameraControl = true
         view.autoenablesDefaultLighting = false
         view.antialiasingMode = .multisampling4X
-        view.backgroundColor = .windowBackgroundColor
+        view.backgroundColor = .clear  // the browser's soft glow is drawn behind, see Viewport
         view.defaultCameraController.interactionMode = .orbitTurntable
         view.defaultCameraController.inertiaEnabled = true
         view.pointOfView = context.coordinator.camera
@@ -146,7 +181,7 @@ struct ModelView: NSViewRepresentable {
             node.isHidden = hidden.contains(name) || sketched.contains(name)
             let material = node.geometry?.firstMaterial
             material?.diffuse.contents = nsColor(colors[name] ?? 0x8fa6bf)
-            material?.emission.contents = name == selected ? NSColor.systemPink.withAlphaComponent(0.35) : NSColor.black
+            material?.emission.contents = name == selected ? nsColor(0xeab308).withAlphaComponent(0.3) : NSColor.black
         }
         if coordinator.overlays != overlays || coordinator.overlayMeshes != Set(fitMeshes.keys).union(changeMeshes.keys) {
             coordinator.draw(overlays, fitMeshes, changeMeshes)
@@ -183,32 +218,35 @@ struct ModelView: NSViewRepresentable {
             camera.camera?.automaticallyAdjustsZRange = true
             camera.camera?.fieldOfView = 35
             scene.rootNode.addChildNode(camera)
-            // a soft light everywhere, one from above, and one that follows the camera, so no side goes black
-            let ambient = SCNNode()
-            ambient.light = SCNLight()
-            ambient.light?.type = .ambient
-            ambient.light?.intensity = 350
-            scene.rootNode.addChildNode(ambient)
-            let sun = SCNNode()
-            sun.light = SCNLight()
-            sun.light?.type = .directional
-            sun.light?.intensity = 650
-            sun.eulerAngles = SCNVector3(-1.0, 0.6, 0)
-            scene.rootNode.addChildNode(sun)
-            let head = SCNNode()
-            head.light = SCNLight()
-            head.light?.type = .directional
-            head.light?.intensity = 450
-            camera.addChildNode(head)
+            // as the browser: a sky light, white above and grey-blue below, and a lamp that follows the camera
+            func light(_ type: SCNLight.LightType, _ intensity: CGFloat, _ color: NSColor = .white) -> SCNNode {
+                let node = SCNNode()
+                node.light = SCNLight()
+                node.light?.type = type
+                node.light?.intensity = intensity
+                node.light?.color = color
+                return node
+            }
+            scene.rootNode.addChildNode(light(.ambient, 300, nsColor(0xc4c8d0)))
+            let sky = light(.directional, 550)
+            sky.eulerAngles = SCNVector3(-CGFloat.pi / 2, 0, 0)  // from above, Y up here
+            scene.rootNode.addChildNode(sky)
+            let ground = light(.directional, 250, nsColor(0x8890a0))
+            ground.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
+            scene.rootNode.addChildNode(ground)
+            let lamp = light(.directional, 750)
+            lamp.position = SCNVector3(60, 80, 100)
+            lamp.look(at: SCNVector3Zero)
+            camera.addChildNode(lamp)
         }
 
         // a material that the section cut can cut: the shader drops what is on the far side of the plane
         static func material(_ color: NSColor, transparency: CGFloat = 1) -> SCNMaterial {
             let material = SCNMaterial()
-            material.lightingModel = .blinn
+            material.lightingModel = .physicallyBased  // as the browser's MeshStandardMaterial, rough and not metal
             material.diffuse.contents = color
-            material.specular.contents = NSColor(white: 0.25, alpha: 1)
-            material.shininess = 0.3
+            material.roughness.contents = 0.65
+            material.metalness.contents = 0.0
             material.isDoubleSided = true
             material.transparency = transparency
             material.shaderModifiers = [.fragment: cutShader]
@@ -235,6 +273,15 @@ struct ModelView: NSViewRepresentable {
                 geometry.materials = [Self.material(.gray, transparency: report.references.contains { $0.name == part.name } ? 0.6 : 1)]
                 let node = SCNNode(geometry: geometry)
                 node.name = part.name
+                // the creases, thin and dark over the faces, as the browser draws them
+                if let lines = mesh.edgeGeometry() {
+                    let edges = Self.material(NSColor(srgbRed: 0.063, green: 0.082, blue: 0.114, alpha: 1), transparency: 0.35)
+                    edges.lightingModel = .constant
+                    lines.materials = [edges]
+                    let child = SCNNode(geometry: lines)
+                    child.renderingOrder = 1
+                    node.addChildNode(child)
+                }
                 parts.addChildNode(node)
             }
             cut = nil  // set again for the new materials
@@ -254,7 +301,7 @@ struct ModelView: NSViewRepresentable {
             }
             cutPlane = asked == nil ? nil : SIMD4(Float(plane.x), Float(plane.y), Float(plane.z), Float(plane.w))
             let value = NSValue(scnVector4: plane)
-            for node in parts.childNodes + overlayRoot.childNodes { node.geometry?.materials.forEach { $0.setValue(value, forKey: "cutPlane") } }
+            for node in parts.childNodes.flatMap({ [$0] + $0.childNodes }) + overlayRoot.childNodes { node.geometry?.materials.forEach { $0.setValue(value, forKey: "cutPlane") } }
         }
 
         // the parts the preview draws, again only when it or what it looks like changed

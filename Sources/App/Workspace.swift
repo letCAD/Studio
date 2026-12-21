@@ -214,6 +214,15 @@ final class Workspace: ObservableObject {
         }
     }
 
+    // every size back to the last commit, as the browser's Reset
+    func resetSizes() {
+        guard let report = engine?.report else { return }
+        for value in report.values { values[value.key] = committed(value) }
+        asked = values
+        engine?.build(values, now: true)
+        writeLater()
+    }
+
     func rebuild() { asked = values; engine?.build(values, now: true) }
 
     func resetCamera() { resetToken += 1 }
