@@ -11,7 +11,7 @@ import Foundation
 public final class SketchNode: Decodable, @unchecked Sendable {
     public let op: String
     public var size, round, z, m, box: [Double]?
-    public var r, h, r1, r2, length, width, degrees, wall: Double?
+    public var r, h, r1, r2, length, width, degrees, scale, wall: Double?
     public var points: [Double]?  // x, y pairs; x, y, z for a cable
     public var sections: [[Double]]?  // a loft's outlines, one per height, written as `points`
     public var id: String?
@@ -19,7 +19,7 @@ public final class SketchNode: Decodable, @unchecked Sendable {
     public var child, a, b: SketchNode?
     public var children: [SketchNode]?
 
-    enum Keys: String, CodingKey { case op, size, round, z, m, box, r, h, r1, r2, length, width, degrees, wall, points, id, open, child, a, b, children }
+    enum Keys: String, CodingKey { case op, size, round, z, m, box, r, h, r1, r2, length, width, degrees, scale, wall, points, id, open, child, a, b, children }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -28,7 +28,7 @@ public final class SketchNode: Decodable, @unchecked Sendable {
         func number(_ key: Keys) -> Double? { try? c.decodeIfPresent(Double.self, forKey: key) }
         (size, round, z, m, box) = (numbers(.size), numbers(.round), numbers(.z), numbers(.m), numbers(.box))
         (r, h, r1, r2) = (number(.r), number(.h), number(.r1), number(.r2))
-        (length, width, degrees, wall) = (number(.length), number(.width), number(.degrees), number(.wall))
+        (length, width, degrees, scale, wall) = (number(.length), number(.width), number(.degrees), number(.scale), number(.wall))
         if op == "loft" { sections = try? c.decodeIfPresent([[Double]].self, forKey: .points) } else { points = numbers(.points) }
         id = try? c.decodeIfPresent(String.self, forKey: .id)
         open = try? c.decodeIfPresent([String].self, forKey: .open)
@@ -143,6 +143,23 @@ public enum SketchShader {
             return [x.min() ?? .infinity, y.min() ?? .infinity, x.max() ?? -.infinity, y.max() ?? -.infinity]
         }
 
+        // An extrusion that turns and changes size on the way up: the point is turned and scaled back to the bottom, and measured
+        // there. The distance is made shorter by how much the sides lean, so a ray can't step through
+        mutating func twisted(_ points: [Double], _ n: SketchNode, _ frame: [Double]) -> String {
+            let height = n.h ?? 0, turn = (n.degrees ?? 0) * .pi / 180, scale = n.scale ?? 1
+            let reach = stride(from: 0, to: points.count - 1, by: 2).map { hypot(points[$0], points[$0 + 1]) }.max() ?? 0
+            let lean = hypot(reach * max(scale, 1) * turn, reach * (scale - 1)) / max(height, 1e-6)
+            let wide = reach * max(scale, 1)
+            let at = move(inverse(frame))
+            let box = list([-wide, -wide, wide, wide]), low = num(0), high = num(height)
+            let outline = list(points), h = num(height), a = num(turn), k = num(scale), shorter = num(1 / hypot(1, lean))
+            return "\(vec3) q = \(at);\n  float far = \(reads("beyond", "q, \(box), \(low), \(high)"));\n"
+                + "  if (far > 0.5) return far;\n"
+                + "  float t = clamp(q.z / \(h), 0.0, 1.0), c = cos(\(a) * t), s = sin(\(a) * t), size = 1.0 + (\(k) - 1.0) * t;\n"
+                + "  \(vec2) drawn = \(vec2)(q.x * c + q.y * s, q.y * c - q.x * s) / size;\n"
+                + "  return extrude(\(reads("sdOutline", "drawn, \(outline), \(points.count / 2)")) * size, q.z, \(h), 0.0, 0.0) * \(shorter);"
+        }
+
         // every node is a function of the point in the world, returning the distance to it
         mutating func node(_ n: SketchNode, _ frame: [Double]) -> String {
             let name = "n\(count)"
@@ -173,6 +190,7 @@ public enum SketchShader {
                 body = "return sdSlot(\(at), \(l), \(w), \(h));"
             case "extrude":
                 let points = n.points ?? []
+                if n.degrees != nil || n.scale != nil { body = twisted(points, n, frame); break }
                 let at = move(inverse(frame))
                 let box = list(Self.around([points])), h = num(n.h ?? 0)
                 let outline = list(points), h2 = num(n.h ?? 0)

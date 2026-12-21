@@ -284,3 +284,20 @@ private let model = """
         #expect(!metal.source.contains("vec"))
     }
 }
+
+@Suite struct TwistedShaderTests {
+    @Test func aTwistIsTurnedBackToTheOutline() throws {
+        let tree = #"{"op":"extrude","points":[-5,-1,5,-1,5,1,-5,1],"h":20,"degrees":90,"scale":0.5}"#
+        let node = try JSONDecoder().decode(SketchNode.self, from: Data(tree.utf8))
+        let compiled = SketchShader.compile(node)
+        #expect(compiled.source.contains("cos(") && compiled.source.contains("sdOutline("))
+        #expect(compiled.numbers.contains { abs($0 - .pi / 2) < 1e-6 })
+        #expect(SketchShader.compile(node, for: .metal).numbers == compiled.numbers)
+        // only a size changed: the same shader with other numbers
+        let more = try JSONDecoder().decode(SketchNode.self, from: Data(tree.replacingOccurrences(of: "90", with: "45").utf8))
+        #expect(SketchShader.compile(more).source == compiled.source && SketchShader.compile(more) != compiled)
+        // and a straight one stays as it was
+        let straight = try JSONDecoder().decode(SketchNode.self, from: Data(#"{"op":"extrude","points":[-5,-1,5,-1,5,1],"h":20}"#.utf8))
+        #expect(!SketchShader.compile(straight).source.contains("cos("))
+    }
+}
