@@ -23,7 +23,38 @@ final class Workspace: ObservableObject {
     @Published private(set) var exporting = false
     @Published var notice: String?
 
+    // worked out with Code2CADCore from the report and the code, as the server does for the browser page
+    @Published private(set) var colors = ColorAssignment()
+    @Published private(set) var places: [String: SizePlace] = [:]  // where each size's number is in the code
+    @Published private(set) var reads: [String: [String]] = [:]  // layer: the sizes its code reads
+    @Published var isolated: String?  // the layer shown alone: only its sizes are listed
+    @Published var allSizes = false  // list every size even so
+
+    // ⌥-click on the model: the edge rule for what was clicked goes into the rounding the caret is in
+    @Published var caret = 0  // in the editor, UTF-16
+    @Published private(set) var pickedEdges: [[SIMD3<Float>]] = []  // what the rule takes, in orange
+    @Published private(set) var pickNote: (text: String, good: Bool)?
+    private var pickSession: (file: String, line: Int?, part: String, points: [[Double]], call: Int?, at: [Int]?, text: String)?
+    private var picks = 0
+
+    // the section cut: the parts are cut along an axis, at an offset from the model's middle
+    @Published var cutAxis: Int?  // 0, 1 or 2 for x, y or z
+    @Published var cutAt = 0.5  // from 0 to 1 across the model
+    @Published var cutFlipped = false
+
+    // how near parts come: overlaps and parts nearer than the gap
+    @Published var showFit = true
+    @Published var gap: Double?  // the one set here, else the build's
+    @Published var pickedFit: Int?  // in the build's list, drawn larger
+
+    // what a size changes, in pink, while its row is hovered
+    @Published private(set) var hovered: String?
+    @Published private(set) var changes: [Engine.Change] = []
+    @Published private(set) var changeNote: String?
+    private var nudging: Task<Void, Never>?
+
     private var forward: AnyCancellable?
+    private var writing: Task<Void, Never>?  // slider values going into the code, a moment after they stop changing
     private var asked: [String: Double]?  // sizes sent to build and not shown yet: older reports don't move the sliders back
 
     init(folder: URL) {
@@ -71,8 +102,46 @@ final class Workspace: ObservableObject {
 
     // MARK: - sizes
 
+    // the shared logic again, when the report, the code or its colours change
+    func refreshShared() {
+        guard let engine, let report = engine.report else { return }
+        var texts: [String: String] = [:]
+        for file in engine.files where file.name.hasSuffix(".swift") { texts[file.name] = file.text }
+        let sizes = report.values.map { (key: $0.key, owner: $0.owner, field: $0.field) }
+        let layers = report.layers.map { (label: $0.label, file: $0.file, find: $0.find) }
+        let parts = (report.parts + report.references).map { (name: $0.name, json: $0.color, layer: $0.layer) }
+        let hunks = Dictionary(engine.files.map { ($0.name, $0.git?.hunks ?? []) }, uniquingKeysWith: { a, _ in a })
+        colors = ColorAssignment(marks: engine.state?.colors ?? [], parts: parts, layers: layers, sizes: sizes.map { ($0.key, $0.owner) })
+        places = SizePlaces.find(texts: texts, sizes: sizes, hunks: hunks)
+        reads = RelatedSizes.byLayer(texts: texts, layers: layers, sizes: sizes)
+    }
+
+    // a part's colour: a colour marked in the code, then code2cad.json's, then its layer's
+    func color(of part: Report.Part) -> Int {
+        let report = engine?.report
+        if let key = colors.parts[part.name], let mark = engine?.state?.colors?.first(where: { $0.key == key }), let rgb = Int(mark.value.dropFirst(), radix: 16) { return rgb }
+        return part.color ?? report?.layers.first { $0.label == part.layer }?.color ?? 0x8fa6bf
+    }
+
+    // a size's slider takes the colour of the layer whose struct declares it
+    func color(ofSize key: String) -> Int? {
+        guard let label = colors.sizes[key], let layer = engine?.report?.layers.first(where: { $0.label == label }) else { return nil }
+        if let markKey = colors.layers[label], let mark = engine?.state?.colors?.first(where: { $0.key == markKey }), let rgb = Int(mark.value.dropFirst(), radix: 16) { return rgb }
+        return layer.color
+    }
+
+    // while a layer is shown alone, only the sizes its code reads
+    func listed(_ key: String) -> Bool {
+        guard let isolated, !allSizes, let keys = reads[isolated] else { return true }
+        return keys.contains(key)
+    }
+
+    // the value in the last commit, for the restore button
+    func committed(_ value: Report.Value) -> Double { places[value.key]?.committed ?? value.standard }
+
     // the report's sizes, unless a slider is held
     func reportChanged() {
+        refreshShared()
         guard let report = engine?.report, !sliding else { return }
         let built = Dictionary(report.values.map { ($0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
         if let asked, asked != built { return }
@@ -85,17 +154,139 @@ final class Workspace: ObservableObject {
         values[key] = value
         asked = values
         engine?.build(values, now: done)
+        if done { writeLater() }
     }
 
     // a slider held, then let go: its last value is built at once, and the report's sizes are shown again after
     func slide(_ held: Bool) {
         sliding = held
-        if !held { asked = values; engine?.build(values, now: true) }
+        if !held { asked = values; engine?.build(values, now: true); writeLater() }
+    }
+
+    // a size let go of goes into its Swift file, so git sees it, as in the browser; not into a file being typed in
+    private func writeLater() {
+        writing?.cancel()
+        writing = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard let self, !Task.isCancelled, !self.sliding, let engine = self.engine, let report = engine.report else { return }
+            let standard = Dictionary(report.values.map { ($0.key, $0.standard) }, uniquingKeysWith: { a, _ in a })
+            let edits = SizePlaces.unsaved(values: self.values, standard: standard, places: self.places).filter { self.drafts[$0.file] == nil }
+            guard !edits.isEmpty else { return }
+            if await engine.write(edits) { self.refreshShared() } else { self.notice = "The sizes could not be written into the code: it changed meanwhile" }
+        }
     }
 
     func rebuild() { asked = values; engine?.build(values, now: true) }
 
     func resetCamera() { resetToken += 1 }
+
+    // MARK: - picking edges
+
+    // ⌥-click: point is where the part was clicked, in the model's millimetres; reach how far from it an edge still counts
+    func pick(part: String, point: SIMD3<Double>, reach: Double, adding: Bool) {
+        guard let engine else { return }
+        guard let file, engine.files.contains(where: { $0.name == file }) else {
+            return pickNote = ("Click in your code first: in a .rounded or .chamfered call, or where the rule should go", false)
+        }
+        let text = self.text(file)
+        let call = EdgeRules.call(in: text, at: caret)
+        let line = call?.line
+        let session = pickSession
+        var same = false
+        if adding, let session, session.file == file, session.part == part, session.line == line {
+            same = call == nil || session.call == call?.start
+        }
+        // the program was made from the saved file: only the rule written here may differ from it
+        let saved = engine.files.first { $0.name == file }?.text
+        if text != saved && !(same || (session?.file == file && session?.text == text)) {
+            return pickNote = ("Save \(file) first (⌘S), the model is built from the saved code", false)
+        }
+        let p = [point.x, point.y, point.z]
+        if same {
+            pickSession!.points.append(p)
+        } else {
+            let at: [Int]? = call == nil ? [caret, caret] : nil
+            pickSession = (file: file, line: line, part: part, points: [p], call: call?.start, at: at, text: text)
+        }
+        let points = pickSession!.points
+        picks += 1
+        let turn = picks
+        pickNote = ("Finding the edge\(points.count > 1 ? "s" : "")…", true)
+        let at = call != nil ? "\(file), line \(line!)" : "the \(part.replacingOccurrences(of: "_", with: " ")) part"
+        let request = Engine.PickRequest(values: values, pick: .init(file: call != nil ? file : nil, line: line, part: part, points: points, reach: reach))
+        Task {
+            let result = await engine.pick(request)
+            guard turn == self.picks else { return }
+            switch result {
+            case .offline: pickNote = ("The builder isn't running", false)
+            case .busy: pickNote = ("Wait for the code to compile, then click again", false)
+            case .failed: pickNote = ("Could not find the edges at \(at)", false)
+            case .answer(let answer):
+                if let error = answer.error { return pickNote = (error, false) }
+                guard let rule = answer.rule else { return pickNote = ("Could not find the edges at \(at)", false) }
+                pickedEdges = (answer.edges ?? []).map { $0.map { SIMD3(Float($0[0]), Float($0[1]), Float($0[2])) } }
+                write(rule, in: file)
+                let what = answer.picked == "face" ? "the edges round that face" : answer.picked == "edges" ? "those edges" : "that edge"
+                let count = answer.count ?? 0
+                let stable = answer.stable ?? true
+                pickNote = ("\(count) edge\(count == 1 ? "" : "s"): \(rule)\(stable ? "" : " (no rule fits, this one is by position and may miss when sizes change: tag the solid with .tagged(\"name\") for one that follows it)"). Taken for \(what) at \(at). ⇧⌥-click adds edges, ⌘S saves.", stable)
+            }
+        }
+    }
+
+    // into the call's `edges:`, or at the caret, where Code2CADCore's EdgeRules says
+    private func write(_ rule: String, in file: String) {
+        guard let session = pickSession else { return }
+        let text = self.text(file)
+        let change = EdgeRules.edit(text, rule: rule, call: session.call, selection: session.at ?? [caret, caret])
+        var units = Array(text.utf16)
+        units.replaceSubrange(min(change.from, units.count)..<min(change.to, units.count), with: Array(change.insert.utf16))
+        let new = String(decoding: units, as: UTF16.self)
+        edit(file, new)
+        pickSession?.text = new
+        if !change.inCall { pickSession?.at = [change.from, change.from + change.insert.utf16.count] }
+        caret = change.from + change.insert.utf16.count
+    }
+
+    func clearPick() {
+        pickedEdges = []
+        pickNote = nil
+        pickSession = nil
+    }
+
+    // MARK: - what a size changes
+
+    // hovering a size's row: a draft with it nudged, and the surfaces that moved, as the browser's eye shows
+    func hover(_ key: String?) {
+        guard key != hovered else { return }
+        hovered = key
+        nudging?.cancel()
+        changes = []
+        changeNote = key == nil ? nil : "Finding what it changes…"
+        guard let key, let engine else { return }
+        nudging = Task {
+            try? await Task.sleep(nanoseconds: 150_000_000)  // not for rows only passed over
+            guard !Task.isCancelled else { return }
+            let result = await engine.nudge(key)
+            guard !Task.isCancelled, hovered == key else { return }
+            switch result {
+            case .changes(let found):
+                changes = found
+                let layers = Array(NSOrderedSet(array: found.compactMap { c in engine.report?.parts.first { $0.name == c.name }?.layer ?? c.name })) as? [String] ?? []
+                changeNote = found.isEmpty ? "Doesn't change the shape right now" : "\(found[0].moves ? "Moves" : "Changes"): \(layers.joined(separator: ", "))"
+            case .restart: changeNote = "Restart the viewer to see what it changes"
+            case .failed: changeNote = "Couldn't find what it changes"
+            case .notNow: changeNote = nil
+            }
+        }
+    }
+
+    // MARK: - fit
+
+    var fitSummary: FitList.Summary? {
+        guard let clearance = engine?.report?.clearance else { return nil }
+        return FitList.summary(clearance.fits, gap: gap, buildGap: clearance.gap, reach: clearance.reach)
+    }
 
     // MARK: - code
 
