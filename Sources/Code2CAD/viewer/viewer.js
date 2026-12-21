@@ -177,7 +177,7 @@ function stencil(geometry, side, op) {
 
 // ---- colours marked in the Swift files: { key, owner, file, line, column, value, parts }, read by the server without a build
 let codeColors = [];
-let picking; // a colour picker is open, its colour is shown before it is saved
+let choosing; // a colour picker is open, its colour is shown before it is saved
 const hex = value => parseInt(value.slice(1), 16);
 const like = (pattern, name) => new RegExp(`^${pattern.split('*').map(t => t.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(name);
 const partColor = name => codeColors.find(c => c.parts.some(p => like(p, name)));
@@ -190,7 +190,7 @@ function tintOf(name, json, group) {
 }
 
 function setColors(colors) {
-  if (picking || JSON.stringify(colors) === JSON.stringify(codeColors)) return;
+  if (choosing || JSON.stringify(colors) === JSON.stringify(codeColors)) return;
   codeColors = colors;
   paintColors();
 }
@@ -209,7 +209,7 @@ function paintColors() {
     g.swatch.style.background = g.shown;
     g.swatch.classList.toggle('editable', !!g.mark);
     g.picker.hidden = !g.mark;
-    if (g.mark && !picking) g.picker.value = g.mark.value.toLowerCase();
+    if (g.mark && !choosing) g.picker.value = g.mark.value.toLowerCase();
     g.swatch.title = g.mark ? `Colour, saved to ${g.mark.file}` : 'Mark a colour in the code to change it here: // code2cad: color part';
   }
   drawSelection();
@@ -219,12 +219,12 @@ function paintColors() {
 async function pickColor(g, value, save) {
   const mark = g.mark;
   if (!mark) return;
-  const old = picking?.old ?? mark.value;
-  picking ??= { old };
+  const old = choosing?.old ?? mark.value;
+  choosing ??= { old };
   mark.value = value;
   paintColors();
   if (!save) return;
-  picking = undefined;
+  choosing = undefined;
   if (value.toLowerCase() === old.toLowerCase()) return;
   notice = '';
   const edit = { file: mark.file, line: mark.line, column: mark.column, old, new: value };
@@ -1542,7 +1542,7 @@ function pickCodeColor(q, line) {
   const cased = v => old === old.toUpperCase() ? v.toUpperCase() : v.toLowerCase();
   const show = v => {
     q.querySelector('b').style.background = v;
-    if (mark) { picking ??= { old }; mark.value = cased(v); paintColors(); }
+    if (mark) { choosing ??= { old }; mark.value = cased(v); paintColors(); }
   };
   input.oninput = () => show(input.value);
   let done = false;
@@ -1550,7 +1550,7 @@ function pickCodeColor(q, line) {
     if (done) return;
     done = true;
     input.remove();
-    picking = undefined;
+    choosing = undefined;
     const value = cased(input.value);
     if (value === old) { if (mark) { mark.value = old; paintColors(); } return; }
     notice = '';
@@ -1888,7 +1888,7 @@ function makeLayers(report) {
       swatch.style.background = `#${g.color.toString(16).padStart(6, '0')}`;
       g.picker = Object.assign(document.createElement('input'), { type: 'color', hidden: true, ariaLabel: `${g.label}, colour` });
       g.picker.oninput = () => pickColor(g, g.picker.value, false);
-      g.picker.onchange = g.picker.onblur = () => { if (picking) pickColor(g, g.picker.value, true); };
+      g.picker.onchange = g.picker.onblur = () => { if (choosing) pickColor(g, g.picker.value, true); };
       swatch.append(g.picker);
       g.swatch = swatch;
       g.slider = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 1, step: 0.01, value: g.clear, title: 'Transparency', ariaLabel: `${g.label}, transparency` });
