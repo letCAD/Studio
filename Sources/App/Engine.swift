@@ -277,6 +277,15 @@ final class Engine: ObservableObject {
         }
     }
 
+    // the instant preview: the model's Shapes tree for these sizes, described without OpenCascade, see Workspace.sketch
+    enum SketchResult { case tree(SketchTree), none, notNow }
+
+    func sketch(_ values: [String: Double]) async -> SketchResult {
+        guard let (status, data) = await send("/sketch", values), status == 200,
+              let tree = try? JSONDecoder().decode(SketchTree.self, from: data) else { return .notNow }
+        return tree.none == true ? .none : .tree(tree)
+    }
+
     // saves a file typed in the editor, only if it still has `old` on disk; the server compiles it and rebuilds
     func save(_ file: String, old: String, new: String) async -> Bool {
         struct Edit: Encodable { let file, old, new: String }

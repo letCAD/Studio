@@ -2,186 +2,10 @@
 // on the GPU as signed distance functions. A slider drag shows here at once; the exact model replaces it.
 //
 // Each part is a box with a shader of its own, which is many times faster than one shader for all of them.
-// A part becomes GLSL with its numbers in a uniform array, so its shader is compiled again only when the part
-// changes shape (an operation more or less), not when a size changes. Parts made the same way share one.
+// The server makes each part's GLSL with Code2CADCore's SketchShader (the Mac app makes Metal of the same tree),
+// its numbers in a uniform array, so a shader is compiled again only when the part changes shape, not when a size changes.
 
 import * as THREE from 'three';
-
-// ---- the tree to GLSL, kept free of three.js so it can be checked on its own
-
-// a rigid move as 3 rows of [rotation | translation]
-const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
-function compose(a, b) {  // a after b
-  const m = [];
-  for (let i = 0; i < 3; i++) {
-    for (let j = 0; j < 3; j++) m[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j];
-    m[i * 4 + 3] = a[i * 4] * b[3] + a[i * 4 + 1] * b[7] + a[i * 4 + 2] * b[11] + a[i * 4 + 3];
-  }
-  return m;
-}
-function invert(m) {  // a rotation's inverse is its transpose
-  const r = [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]];
-  const t = [m[3], m[7], m[11]];
-  const out = [];
-  for (let i = 0; i < 3; i++) {
-    out.push(r[i * 3], r[i * 3 + 1], r[i * 3 + 2], -(r[i * 3] * t[0] + r[i * 3 + 1] * t[1] + r[i * 3 + 2] * t[2]));
-  }
-  return out;
-}
-
-const sides = { top: [2, 1], bottom: [2, -1], back: [1, 1], front: [1, -1], right: [0, 1], left: [0, -1] };
-
-// looks(part) => { clear }: parts with some transparency go in a second, see-through pass
-export function compile(root) {
-  const numbers = [];
-  const functions = [];
-  const num = v => {
-    const i = numbers.push(Number.isFinite(v) ? v : 0) - 1;
-    return `U[${i >> 2}].${'xyzw'[i & 3]}`;
-  };
-  // a move takes three whole vec4s, so it reads as rows
-  const move = (m, point = 'p') => {
-    while (numbers.length % 4) numbers.push(0);
-    const k = numbers.length >> 2;
-    numbers.push(...m);
-    return `xf(${k}, ${point})`;
-  };
-  // numbers a shader function reads by itself, from a whole vec4 on: where they start
-  const list = values => {
-    while (numbers.length % 4) numbers.push(0);
-    const k = numbers.length >> 2;
-    numbers.push(...values);
-    while (numbers.length % 4) numbers.push(0);
-    return k;
-  };
-  // the rectangle around outlines: lowest x and y, highest x and y
-  const around = outlines => {
-    const x = outlines.flatMap(o => o.filter((_, i) => i % 2 === 0)), y = outlines.flatMap(o => o.filter((_, i) => i % 2));
-    return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)];
-  };
-  const shared = new Map();
-  let count = 0;
-  // every node is a function of the point in the world, returning the distance to it
-  function node(n, frame) {
-    const name = `n${count++}`;
-    let body;
-    const local = () => move(invert(frame));
-    switch (n.op) {
-      case 'box': {
-        const [w, d, h] = n.size, [rv, rt, rb] = n.round ?? [0, 0, 0];
-        body = `return sdBox(${local()}, vec3(${num(w)}, ${num(d)}, ${num(h)}), vec3(${num(rv)}, ${num(rt)}, ${num(rb)}));`;
-        break;
-      }
-      case 'cylinder': {
-        const [, rt, rb] = n.round ?? [0, 0, 0];
-        body = `return sdCylinder(${local()}, ${num(n.r)}, ${num(n.h)}, ${num(rt)}, ${num(rb)});`;
-        break;
-      }
-      case 'cone':
-        body = `return sdCone(${local()}, ${num(n.r1)}, ${num(n.r2)}, ${num(n.h)});`;
-        break;
-      case 'sphere':
-        body = `return length(${local()}) - ${num(n.r)};`;
-        break;
-      case 'slot':
-        body = `return sdSlot(${local()}, ${num(n.length)}, ${num(n.width)}, ${num(n.h)});`;
-        break;
-      case 'extrude':
-        body = `vec3 q = ${local()};\n  float far = beyond(q, ${list(around([n.points]))}, 0.0, ${num(n.h)});\n` +
-          `  return far > 0.5 ? far : extrude(sdOutline(q.xy, ${list(n.points)}, ${n.points.length / 2}), q.z, ${num(n.h)}, 0.0, 0.0);`;
-        break;
-      case 'revolve': {
-        // the half section measured in the plane through the axis; a part turn is cut by a wedge
-        const x = n.points.filter((_, i) => i % 2 === 0), y = n.points.filter((_, i) => i % 2);
-        const reach = Math.max(...x.map(Math.abs));
-        const a = Math.min(n.degrees, 360) * Math.PI / 180;
-        body = `vec3 q = ${local()};\n  float far = beyond(q, ${list([-reach, -reach, reach, reach])}, ${num(Math.min(...y))}, ${num(Math.max(...y))});\n` +
-          `  if (far > 0.5) return far;\n` +
-          `  float d = sdOutline(vec2(length(q.xy), q.z), ${list(n.points)}, ${n.points.length / 2});\n` +
-          (a < 2 * Math.PI - 1e-6 ? `  return max(d, wedge(q.xy, ${num(Math.cos(a))}, ${num(Math.sin(a))}, ${num(a > Math.PI ? 1 : 0)}));` : '  return d;');
-        break;
-      }
-      case 'loft': {
-        // the heights, then each outline; the distance is made shorter by how much the sides lean, so a ray can't step through
-        const z = list(n.z), first = n.points.map(list)[0], count = n.points[0].length / 2;
-        let lean = 0;
-        for (let s = 1; s < n.z.length; s++) {
-          for (let i = 0; i < count * 2; i += 2) {
-            const [a, b] = [n.points[s - 1], n.points[s]];
-            lean = Math.max(lean, Math.hypot(b[i] - a[i], b[i + 1] - a[i + 1]) / Math.max(n.z[s] - n.z[s - 1], 1e-6));
-          }
-        }
-        body = `vec3 q = ${local()};\n  float far = beyond(q, ${list(around(n.points))}, ${num(n.z[0])}, ${num(n.z.at(-1))});\n` +
-          `  return far > 0.5 ? far : sdLoft(q, ${z}, ${n.z.length}, ${first}, ${count}) * ${num(1 / Math.hypot(1, lean))};`;
-        break;
-      }
-      case 'cable': {
-        const points = [];
-        for (let i = 0; i < n.points.length; i += 3) points.push(n.points[i], n.points[i + 1], n.points[i + 2], 0);
-        body = `return sdCable(${local()}, ${list(points)}, ${points.length / 4}, ${num(n.r)});`;
-        break;
-      }
-      case 'once': {
-        // one function however many parts are made from it, as long as it's in the same place
-        const key = `${n.id} ${frame.join(' ')}`;
-        if (!shared.has(key)) shared.set(key, node(n.child, frame));
-        body = `return ${shared.get(key)}(p);`;
-        break;
-      }
-      case 'opaque': {
-        const [x0, y0, z0, x1, y1, z1] = n.box;
-        const m = compose(frame, [1, 0, 0, (x0 + x1) / 2, 0, 1, 0, (y0 + y1) / 2, 0, 0, 1, z0]);
-        body = `return sdBox(${move(invert(m))}, vec3(${num(x1 - x0)}, ${num(y1 - y0)}, ${num(z1 - z0)}), vec3(0.0));`;
-        break;
-      }
-      case 'place':
-        return node(n.child, compose(frame, n.m));
-      case 'union': {
-        const kids = n.children.map(c => node(c, frame));
-        if (!kids.length) body = 'return 1e5;';
-        else body = `float d = ${kids[0]}(p);\n` + kids.slice(1).map(k => `  d = min(d, ${k}(p));\n`).join('') + '  return d;';
-        break;
-      }
-      case 'subtract': {
-        const a = node(n.a, frame), b = node(n.b, frame);
-        body = `float d = ${a}(p); return d > 0.5 ? d : max(d, -${b}(p));`;  // far from a, b can't matter
-        break;
-      }
-      case 'intersect': {
-        const a = node(n.a, frame), b = node(n.b, frame);
-        body = `float d = ${a}(p); return d > 0.5 ? d : max(d, ${b}(p));`;
-        break;
-      }
-      case 'shell': {
-        // the inside is the solid made smaller by the wall; on an open side it goes on out through that side,
-        // taken as it is a little inside, where the walls are upright
-        const child = node(n.child, frame);
-        const [x0, y0, z0, x1, y1, z1] = n.box ?? [0, 0, 0, 0, 0, 0];
-        const lo = [x0, y0, z0], hi = [x1, y1, z1];
-        let clamp = '';
-        for (const side of n.open ?? []) {
-          const [axis, sign] = sides[side];
-          const c = 'xyz'[axis];
-          const middle = (lo[axis] + hi[axis]) / 2;
-          if (sign > 0) clamp += `  q.${c} = min(q.${c}, ${num(Math.max(middle, hi[axis] - 1.5 * n.wall))});\n`;
-          else clamp += `  q.${c} = max(q.${c}, ${num(Math.min(middle, lo[axis] + 1.5 * n.wall))});\n`;
-        }
-        const inside = clamp ? move(frame, 'q') : 'p';
-        body = `float d = ${child}(p);\n` + (clamp ? `  vec3 q = ${local()};\n${clamp}` : '') +
-          `  return max(d, -(${child}(${inside}) + ${num(n.wall)}));`;
-        break;
-      }
-      default:
-        body = 'return 1e5;';
-    }
-    functions.push(`float ${name}(vec3 p) {\n  ${body}\n}`);
-    return name;
-  }
-
-  const main = node(root, identity);
-  while (numbers.length % 4 || numbers.length === 0) numbers.push(0);
-  return { source: `${functions.join('\n')}\nfloat shape(vec3 p) { return ${main}(p); }`, numbers: new Float32Array(numbers) };
-}
 
 // ---- the shader
 
@@ -393,8 +217,8 @@ export class SketchView {
     for (const mesh of this.group.children) mesh.visible = false;
     const names = [];
     for (const part of tree.parts ?? []) {
-      if (part.opaque || !part.bounds) continue;
-      const compiled = compile(part.node);
+      if (part.opaque || !part.bounds || !part.shader) continue;
+      const compiled = { source: part.shader.source, numbers: Float32Array.from(part.shader.numbers) };
       if (compiled.numbers.length / 4 + 24 > this.maxUniforms) continue;
       names.push(part.name);
       const look = looks(part), mesh = this.piece(part.name), material = mesh.material, u = material.uniforms;

@@ -53,6 +53,13 @@ final class Workspace: ObservableObject {
     @Published private(set) var changeNote: String?
     private var nudging: Task<Void, Never>?
 
+    // the instant preview, drawn on the GPU while a slider moves and until the draft for its sizes is built
+    @Published private(set) var sketch: Sketch?
+    private var sketches = 0
+    @Published var instant = true
+    private var sketchable = true  // false when the model isn't written with Shapes, until the code changes
+    private var sketching = false, sketchAgain = false
+
     private var forward: AnyCancellable?
     private var writing: Task<Void, Never>?  // slider values going into the code, a moment after they stop changing
     private var asked: [String: Double]?  // sizes sent to build and not shown yet: older reports don't move the sliders back
@@ -142,6 +149,7 @@ final class Workspace: ObservableObject {
     // the report's sizes, unless a slider is held
     func reportChanged() {
         refreshShared()
+        if sketch != nil, let report = engine?.report, builtAsShown(report) { sketch = nil }
         guard let report = engine?.report, !sliding else { return }
         let built = Dictionary(report.values.map { ($0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
         if let asked, asked != built { return }
@@ -154,8 +162,38 @@ final class Workspace: ObservableObject {
         values[key] = value
         asked = values
         engine?.build(values, now: done)
+        sketchNow()
         if done { writeLater() }
     }
+
+    // MARK: - instant preview
+
+    // the report is for the sizes shown: the preview has done its job
+    private func builtAsShown(_ report: Report) -> Bool { report.values.allSatisfy { values[$0.key] == $0.value } }
+
+    // one at a time, the latest sizes next, as in the browser
+    func sketchNow() {
+        guard instant, sketchable, let engine else { return }
+        if sketching { sketchAgain = true; return }
+        sketching = true
+        let standard = Dictionary((engine.report?.values ?? []).map { ($0.key, $0.standard) }, uniquingKeysWith: { a, _ in a })
+        let asked = values.filter { standard[$0.key] != $0.value }
+        Task {
+            switch await engine.sketch(asked) {
+            case .none: sketchable = false
+            case .tree(let tree) where tree.error == nil:
+                // shown even when the slider has moved on: it is newer than what is on screen, and the latest follows
+                if let report = engine.report, builtAsShown(report) { break }
+                sketches += 1
+                sketch = Sketch(id: sketches, tree: tree)
+            default: break
+            }
+            sketching = false
+            if sketchAgain { sketchAgain = false; sketchNow() }
+        }
+    }
+
+    func hideSketch() { sketch = nil }
 
     // a slider held, then let go: its last value is built at once, and the report's sizes are shown again after
     func slide(_ held: Bool) {
@@ -307,6 +345,7 @@ final class Workspace: ObservableObject {
         guard let engine else { return }
         let drafts = drafts
         asked = nil  // the code may change the sizes: show what it builds
+        sketchable = true  // the code may be written with Shapes now
         Task {
             for (name, draft) in drafts {
                 if await engine.save(name, old: draft.base, new: draft.text) {
@@ -411,4 +450,11 @@ enum Running {
     static func add(_ engine: Engine) { engines[ObjectIdentifier(engine)] = engine }
     static func remove(_ engine: Engine) { engines[ObjectIdentifier(engine)] = nil }
     static func stopAll() { engines.values.forEach { $0.stop() }; engines = [:] }
+}
+
+// a preview to show, numbered so the view redraws only for a new one
+struct Sketch: Equatable {
+    let id: Int
+    let tree: SketchTree
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 }

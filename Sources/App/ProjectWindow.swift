@@ -74,7 +74,8 @@ private struct ModelScreen: View {
                 ModelView(report: engine.report, meshes: engine.meshes, colors: partColors, hidden: workspace.hidden, selected: workspace.selected,
                           resetToken: workspace.resetToken, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
                           overlays: overlays, fitMeshes: engine.fitMeshes,
-                          changeMeshes: Dictionary(workspace.changes.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a })) { part, point, reach, option, shift in
+                          changeMeshes: Dictionary(workspace.changes.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a }),
+                          sketch: workspace.instant ? workspace.sketch : nil) { part, point, reach, option, shift in
                     if option, let part { workspace.pick(part: part, point: point, reach: reach, adding: shift) } else { workspace.selected = part }
                 }
                 overlay
@@ -106,6 +107,8 @@ private struct ModelScreen: View {
                     Text("Cut Z").tag(Int?.some(2))
                 }
                 .help("A section cut through the model")
+                Toggle(isOn: $workspace.instant) { Label("Instant preview", systemImage: "bolt") }
+                    .help("While a slider moves, draw the model on the GPU from its Shapes code, before the draft is built")
                 Button { workspace.exportAll() } label: { Label("Export", systemImage: "square.and.arrow.up") }
                     .help("Export every part as STL and STEP (⌘E)")
                     .disabled(workspace.exporting)
@@ -166,6 +169,12 @@ private struct StatusBar: View {
             if let note = workspace.pickNote { Text(note.text).foregroundStyle(note.good ? Color.primary : Color.red).lineLimit(3) }
             if let note = workspace.changeNote, let label = report?.values.first(where: { $0.key == workspace.hovered })?.label {
                 Text("\(label): \(note)").foregroundStyle(.pink)
+            }
+            if let sketch = workspace.sketch, workspace.instant {
+                let issues = Array(Set(sketch.tree.issues ?? [])).sorted()
+                Text("Instant preview: approximate, the exact model is on its way" + (issues.isEmpty ? "" : " (\(issues.count) not exact)"))
+                    .foregroundStyle(.orange)
+                    .help((["Drawn on the GPU from the Shapes code, before OpenCascade builds it. Rounding, hollowing and cuts are close; edges are not drawn."] + issues).joined(separator: "\n"))
             }
             HStack(spacing: 6) {
                 if state?.building != nil || workspace.exporting { ProgressView().controlSize(.small) }

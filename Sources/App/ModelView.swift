@@ -1,5 +1,6 @@
 import AppKit
 import Code2CADCore
+import Metal
 import SceneKit
 import SwiftUI
 
@@ -106,6 +107,7 @@ struct ModelView: NSViewRepresentable {
     var overlays = Overlays()
     var fitMeshes: [String: Mesh] = [:]
     var changeMeshes: [String: Mesh] = [:]
+    var sketch: Sketch?  // the instant preview, drawn instead of the meshes it has
     var onClick: (_ part: String?, _ point: SIMD3<Double>, _ reach: Double, _ option: Bool, _ shift: Bool) -> Void = { _, _, _, _, _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -137,9 +139,11 @@ struct ModelView: NSViewRepresentable {
             coordinator.resetToken = resetToken
             coordinator.frame(view)
         }
+        coordinator.setCut(cut)
+        let sketched = coordinator.showSketch(sketch, view.device, colors: colors, hidden: hidden)
         for node in coordinator.parts.childNodes {
             let name = node.name ?? ""
-            node.isHidden = hidden.contains(name)
+            node.isHidden = hidden.contains(name) || sketched.contains(name)
             let material = node.geometry?.firstMaterial
             material?.diffuse.contents = nsColor(colors[name] ?? 0x8fa6bf)
             material?.emission.contents = name == selected ? NSColor.systemPink.withAlphaComponent(0.35) : NSColor.black
@@ -147,7 +151,6 @@ struct ModelView: NSViewRepresentable {
         if coordinator.overlays != overlays || coordinator.overlayMeshes != Set(fitMeshes.keys).union(changeMeshes.keys) {
             coordinator.draw(overlays, fitMeshes, changeMeshes)
         }
-        coordinator.setCut(cut)
     }
 
     @MainActor
@@ -156,6 +159,7 @@ struct ModelView: NSViewRepresentable {
         let model = SCNNode()  // in the model's millimetres, Z up as in code2CAD
         let parts = SCNNode()
         let overlayRoot = SCNNode()
+        let preview = Preview()
         let camera = SCNNode()
         weak var view: SCNView?
         var shownId: String?
@@ -164,6 +168,8 @@ struct ModelView: NSViewRepresentable {
         var overlays = Overlays()
         var overlayMeshes = Set<String>()
         var cut: Cut?
+        var cutPlane: SIMD4<Float>?  // in the model's millimetres, what is beyond it is dropped
+        private var sketchShown: (id: Int?, colors: [String: Int], hidden: Set<String>, cut: SIMD4<Float>?)?
         var onClick: (String?, SIMD3<Double>, Double, Bool, Bool) -> Void = { _, _, _, _, _ in }
 
         override init() {
@@ -172,6 +178,7 @@ struct ModelView: NSViewRepresentable {
             scene.rootNode.addChildNode(model)
             model.addChildNode(parts)
             model.addChildNode(overlayRoot)
+            model.addChildNode(preview.root)
             camera.camera = SCNCamera()
             camera.camera?.automaticallyAdjustsZRange = true
             camera.camera?.fieldOfView = 35
@@ -245,8 +252,16 @@ struct ModelView: NSViewRepresentable {
                 n[asked.axis] = asked.flipped ? -1 : 1
                 plane = SCNVector4(n[0], n[1], n[2], asked.flipped ? -at : at)
             }
+            cutPlane = asked == nil ? nil : SIMD4(Float(plane.x), Float(plane.y), Float(plane.z), Float(plane.w))
             let value = NSValue(scnVector4: plane)
             for node in parts.childNodes + overlayRoot.childNodes { node.geometry?.materials.forEach { $0.setValue(value, forKey: "cutPlane") } }
+        }
+
+        // the parts the preview draws, again only when it or what it looks like changed
+        func showSketch(_ sketch: Sketch?, _ device: MTLDevice?, colors: [String: Int], hidden: Set<String>) -> Set<String> {
+            if let last = sketchShown, last.id == sketch?.id, last.colors == colors, last.hidden == hidden, last.cut == cutPlane { return preview.shown }
+            sketchShown = (sketch?.id, colors, hidden, cutPlane)
+            return preview.show(sketch?.tree, device: device, model: model, colors: colors, hidden: hidden, cut: cutPlane)
         }
 
         func draw(_ overlays: Overlays, _ fitMeshes: [String: Mesh], _ changeMeshes: [String: Mesh]) {

@@ -101,7 +101,7 @@ swift run code2CADApp   # or straight from this folder
 - The model's code on the right, with Swift colours, ⌘S to save and rebuild, ⌘/ to comment, ⌘[ ⌘] to indent, and completion with Esc or ⌃Space.
 - ⌘E exports every part as STL and STEP with the checks (`c2c build` with the sizes shown), ⌘R rebuilds, ⌘0 fits the model, ⇧⌘B opens the same model in the browser, ⇧⌘X in Xcode.
 
-Like `make install`, the app keeps using this folder: it runs this folder's `c2c` for each window, which compiles the model and builds it, and reads the same JSON as the browser page. Slider values are not written back into the code yet, and the browser's instant preview, picking, sections and compare views are still browser only.
+Like `make install`, the app keeps using this folder: it runs this folder's `c2c` for each window, which compiles the model and builds it, and reads the same JSON as the browser page. It has what the browser page has beside the model: slider values written back into the code, the instant preview while a slider moves (raymarched in Metal), ⌥-click edge rules, a section cut, the Fit list with its clashes drawn on the model, and hovering a size's eye to see in pink what it changes.
 
 ## What your project needs
 
@@ -311,7 +311,7 @@ The edges are found where the call is, before the steps after it, and the rule i
 
 ### Instant preview
 
-When the model's `body` is written with Shapes (a `var body: some Solid`, or a `func body(...)` whose arguments all have defaults, in `Model`), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2, so Metal on a Mac) until the draft's meshes arrive. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview while sliding*. When a part is isolated and the `body` takes `only:` (like `func body(only: Set<String>? = nil)`), the preview describes just the shown parts too, so a big model previews as fast as the part you're working on.
+When the model's `body` is written with Shapes (a `var body: some Solid`, or a `func body(...)` whose arguments all have defaults, in `Model`), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2 in the browser, Metal in the Mac app) until the draft's meshes arrive. Code2CADCore's `SketchShader` turns the tree into the shader's distance functions for both. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview while sliding*. When a part is isolated and the `body` takes `only:` (like `func body(only: Set<String>? = nil)`), the preview describes just the shown parts too, so a big model previews as fast as the part you're working on.
 
 - **Exact**: the building blocks, `Extruded`, `Revolved`, lettering, `Stack`, placing, mirroring, the booleans, `cut(on:)` profiles, and rounding `.all`, `.vertical`, `.top`, `.bottom` or `.horizontal` edges of a box or a cylinder.
 - **Close**: curves of an `Outline` are drawn as short lines, a `Loft` goes straight from outline to outline, without the ones and the points that change it less than 0.02 mm, a `Cable` has tight corners; `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.
@@ -351,7 +351,7 @@ Screws and holes start at z = 0, the surface they go into, and go down. A size a
 
 `c2c` writes a small package in your project's `.build/code2cad-harness`. It compiles your files (except `main.swift`) together with a generated runner that reads the marked sizes, so your types don't need to be `public` and your package never imports code2CAD.
 
-The viewer's own logic, what the browser page and the Mac app show beside the model, is plain Swift in `Code2CADCore`'s `Viewer` folder, with tests: which sizes a layer's code reads, which colour mark paints each part, where each size's number is in the code and what the last commit had, the fit list, where an ⌥-clicked edge rule goes, completion, the wording of requirements, and which surfaces a size changes. The page asks the server for it (`/view`, `/fits`, `/complete`, `/rule/call`, `/rule/edit`, `/nudge`), and the Mac app calls it directly, so both are thin skins over the same engine.
+The viewer's own logic, what the browser page and the Mac app show beside the model, is plain Swift in `Code2CADCore`'s `Viewer` folder, with tests: which sizes a layer's code reads, which colour mark paints each part, where each size's number is in the code and what the last commit had, the fit list, where an ⌥-clicked edge rule goes, completion, the wording of requirements, which surfaces a size changes, and the instant preview's distance functions (GLSL for the page, Metal for the app). The page asks the server for it (`/view`, `/fits`, `/complete`, `/rule/call`, `/rule/edit`, `/nudge`), and the Mac app calls it directly, so both are thin skins over the same engine.
 
 ## Licence
 

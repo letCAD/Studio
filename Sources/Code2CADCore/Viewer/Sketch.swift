@@ -1,0 +1,282 @@
+import Foundation
+
+// The instant preview's shape code: the model's Shapes tree, as the builder describes it without OpenCascade, made into
+// a signed distance function per part. The browser draws it with WebGL (GLSL), the Mac app with Metal: the same
+// functions, numbers and order, only the spelling differs.
+//
+// A part's numbers go in one array of vec4s, `U`, so its shader is compiled again only when the part changes shape
+// (an operation more or less), not when a size changes. Parts made the same way get the same source.
+
+// a node of the tree, as Shapes' `SketchNode.json` writes it
+public final class SketchNode: Decodable, @unchecked Sendable {
+    public let op: String
+    public var size, round, z, m, box: [Double]?
+    public var r, h, r1, r2, length, width, degrees, wall: Double?
+    public var points: [Double]?  // x, y pairs; x, y, z for a cable
+    public var sections: [[Double]]?  // a loft's outlines, one per height, written as `points`
+    public var id: String?
+    public var open: [String]?
+    public var child, a, b: SketchNode?
+    public var children: [SketchNode]?
+
+    enum Keys: String, CodingKey { case op, size, round, z, m, box, r, h, r1, r2, length, width, degrees, wall, points, id, open, child, a, b, children }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        op = try c.decode(String.self, forKey: .op)
+        func numbers(_ key: Keys) -> [Double]? { try? c.decodeIfPresent([Double].self, forKey: key) }
+        func number(_ key: Keys) -> Double? { try? c.decodeIfPresent(Double.self, forKey: key) }
+        (size, round, z, m, box) = (numbers(.size), numbers(.round), numbers(.z), numbers(.m), numbers(.box))
+        (r, h, r1, r2) = (number(.r), number(.h), number(.r1), number(.r2))
+        (length, width, degrees, wall) = (number(.length), number(.width), number(.degrees), number(.wall))
+        if op == "loft" { sections = try? c.decodeIfPresent([[Double]].self, forKey: .points) } else { points = numbers(.points) }
+        id = try? c.decodeIfPresent(String.self, forKey: .id)
+        open = try? c.decodeIfPresent([String].self, forKey: .open)
+        child = try c.decodeIfPresent(SketchNode.self, forKey: .child)
+        a = try c.decodeIfPresent(SketchNode.self, forKey: .a)
+        b = try c.decodeIfPresent(SketchNode.self, forKey: .b)
+        children = try c.decodeIfPresent([SketchNode].self, forKey: .children)
+    }
+}
+
+// a part of the preview, as the builder answers /sketch
+public struct SketchPart: Decodable, Sendable {
+    public let name: String
+    public var ghost: Bool?  // not printed
+    public var opaque: Bool?  // a raw shape somewhere in it: its mesh is shown instead
+    public var color: Int?
+    public var bounds: [Double]?  // lowest x, y, z, then highest
+    public let node: SketchNode
+}
+
+public struct SketchTree: Decodable, Sendable {
+    public var parts: [SketchPart]?
+    public var issues: [String]?  // what the preview shows differently from the exact model
+    public var none: Bool?  // not written with Shapes: there is no preview
+    public var error: String?
+}
+
+public enum SketchShader {
+    public enum Dialect: Sendable { case glsl, metal }
+
+    // the functions, ending with `float shape(vec3 p)`, and the numbers they read, a multiple of 4
+    public struct Compiled: Codable, Sendable, Equatable {
+        public let source: String
+        public let numbers: [Float]
+    }
+
+    public static func compile(_ root: SketchNode, for dialect: Dialect = .glsl) -> Compiled {
+        var compiler = Compiler(metal: dialect == .metal)
+        let main = compiler.node(root, identity)
+        while compiler.numbers.count % 4 != 0 || compiler.numbers.isEmpty { compiler.numbers.append(0) }
+        let shape = compiler.metal ? "float shape(float3 p, constant float4* U) { return \(main)(p, U); }" : "float shape(vec3 p) { return \(main)(p); }"
+        return Compiled(source: compiler.functions.joined(separator: "\n") + "\n" + shape, numbers: compiler.numbers.map(Float.init))
+    }
+
+    // MARK: - moves, as 3 rows of [rotation | translation]
+
+    static let identity: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
+
+    static func compose(_ a: [Double], _ b: [Double]) -> [Double] {  // a after b
+        var m = [Double](repeating: 0, count: 12)
+        for i in 0..<3 {
+            for j in 0..<3 { m[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j] }
+            m[i * 4 + 3] = a[i * 4] * b[3] + a[i * 4 + 1] * b[7] + a[i * 4 + 2] * b[11] + a[i * 4 + 3]
+        }
+        return m
+    }
+
+    static func invert(_ m: [Double]) -> [Double] {  // a rotation's inverse is its transpose
+        let r = [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]]
+        let t = [m[3], m[7], m[11]]
+        var out: [Double] = []
+        for i in 0..<3 { out += [r[i * 3], r[i * 3 + 1], r[i * 3 + 2], -(r[i * 3] * t[0] + r[i * 3 + 1] * t[1] + r[i * 3 + 2] * t[2])] }
+        return out
+    }
+
+    static let sides: [String: (axis: Int, sign: Int)] = ["top": (2, 1), "bottom": (2, -1), "back": (1, 1), "front": (1, -1), "right": (0, 1), "left": (0, -1)]
+
+    // MARK: - the tree to code
+
+    struct Compiler {
+        let metal: Bool
+        var numbers: [Double] = []
+        var functions: [String] = []
+        var shared: [String: String] = [:]
+        var count = 0
+
+        var vec2: String { metal ? "float2" : "vec2" }
+        var vec3: String { metal ? "float3" : "vec3" }
+
+        // a number in the array, read where it is
+        mutating func num(_ v: Double) -> String {
+            numbers.append(v.isFinite ? v : 0)
+            let i = numbers.count - 1
+            return "U[\(i >> 2)].\(Array("xyzw")[i & 3])"
+        }
+
+        // numbers from a whole vec4 on: where they start
+        mutating func list(_ values: [Double]) -> Int {
+            while numbers.count % 4 != 0 { numbers.append(0) }
+            let k = numbers.count >> 2
+            numbers += values
+            while numbers.count % 4 != 0 { numbers.append(0) }
+            return k
+        }
+
+        // a move takes three whole vec4s, so it reads as rows
+        mutating func move(_ m: [Double], _ point: String = "p") -> String {
+            while numbers.count % 4 != 0 { numbers.append(0) }
+            let k = numbers.count >> 2
+            numbers += m
+            return metal ? "xf(U, \(k), \(point))" : "xf(\(k), \(point))"
+        }
+
+        // a call of another node's function, or of a library function that reads the numbers
+        func call(_ name: String, _ point: String = "p") -> String { metal ? "\(name)(\(point), U)" : "\(name)(\(point))" }
+        func reads(_ name: String, _ args: String) -> String { metal ? "\(name)(U, \(args))" : "\(name)(\(args))" }
+
+        // the rectangle around outlines: lowest x and y, highest x and y
+        static func around(_ outlines: [[Double]]) -> [Double] {
+            let x = outlines.flatMap { o in o.enumerated().filter { $0.offset % 2 == 0 }.map(\.element) }
+            let y = outlines.flatMap { o in o.enumerated().filter { $0.offset % 2 == 1 }.map(\.element) }
+            return [x.min() ?? .infinity, y.min() ?? .infinity, x.max() ?? -.infinity, y.max() ?? -.infinity]
+        }
+
+        // every node is a function of the point in the world, returning the distance to it
+        mutating func node(_ n: SketchNode, _ frame: [Double]) -> String {
+            let name = "n\(count)"
+            count += 1
+            var body: String
+            switch n.op {
+            case "box":
+                let s = n.size ?? [0, 0, 0], round = n.round ?? [0, 0, 0]
+                let at = move(inverse(frame))
+                let (w, d, h) = (num(s[0]), num(s[1]), num(s[2]))
+                let (rv, rt, rb) = (num(round[0]), num(round[1]), num(round[2]))
+                body = "return sdBox(\(at), \(vec3)(\(w), \(d), \(h)), \(vec3)(\(rv), \(rt), \(rb)));"
+            case "cylinder":
+                let round = n.round ?? [0, 0, 0]
+                let at = move(inverse(frame))
+                let (r, h, rt, rb) = (num(n.r ?? 0), num(n.h ?? 0), num(round[1]), num(round[2]))
+                body = "return sdCylinder(\(at), \(r), \(h), \(rt), \(rb));"
+            case "cone":
+                let at = move(inverse(frame))
+                let (r1, r2, h) = (num(n.r1 ?? 0), num(n.r2 ?? 0), num(n.h ?? 0))
+                body = "return sdCone(\(at), \(r1), \(r2), \(h));"
+            case "sphere":
+                let at = move(inverse(frame))
+                body = "return length(\(at)) - \(num(n.r ?? 0));"
+            case "slot":
+                let at = move(inverse(frame))
+                let (l, w, h) = (num(n.length ?? 0), num(n.width ?? 0), num(n.h ?? 0))
+                body = "return sdSlot(\(at), \(l), \(w), \(h));"
+            case "extrude":
+                let points = n.points ?? []
+                let at = move(inverse(frame))
+                let box = list(Self.around([points])), h = num(n.h ?? 0)
+                let outline = list(points), h2 = num(n.h ?? 0)
+                body = "\(vec3) q = \(at);\n  float far = \(reads("beyond", "q, \(box), 0.0, \(h)"));\n"
+                    + "  return far > 0.5 ? far : extrude(\(reads("sdOutline", "q.xy, \(outline), \(points.count / 2)")), q.z, \(h2), 0.0, 0.0);"
+            case "revolve":
+                // the half section measured in the plane through the axis; a part turn is cut by a wedge
+                let points = n.points ?? []
+                let x = points.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
+                let y = points.enumerated().filter { $0.offset % 2 == 1 }.map(\.element)
+                let reach = x.map(abs).max() ?? -.infinity
+                let a = min(n.degrees ?? 360, 360) * .pi / 180
+                let at = move(inverse(frame))
+                let box = list([-reach, -reach, reach, reach]), low = num(y.min() ?? .infinity), high = num(y.max() ?? -.infinity)
+                let outline = list(points)
+                body = "\(vec3) q = \(at);\n  float far = \(reads("beyond", "q, \(box), \(low), \(high)"));\n"
+                    + "  if (far > 0.5) return far;\n"
+                    + "  float d = \(reads("sdOutline", "\(vec2)(length(q.xy), q.z), \(outline), \(points.count / 2)"));\n"
+                if a < 2 * .pi - 1e-6 {
+                    let (c, s, wide) = (num(cos(a)), num(sin(a)), num(a > .pi ? 1 : 0))
+                    body += "  return max(d, wedge(q.xy, \(c), \(s), \(wide)));"
+                } else {
+                    body += "  return d;"
+                }
+            case "loft":
+                // the heights, then each outline; the distance is made shorter by how much the sides lean, so a ray can't step through
+                let z = n.z ?? [], sections = n.sections ?? []
+                let heights = list(z)
+                let firsts = sections.map { list($0) }
+                let first = firsts.first ?? 0
+                let corners = (sections.first?.count ?? 0) / 2
+                var lean = 0.0
+                if sections.count == z.count {
+                    for s in z.indices.dropFirst() {
+                        for i in stride(from: 0, to: corners * 2, by: 2) {
+                            let (p, q) = (sections[s - 1], sections[s])
+                            lean = max(lean, hypot(q[i] - p[i], q[i + 1] - p[i + 1]) / max(z[s] - z[s - 1], 1e-6))
+                        }
+                    }
+                }
+                let at = move(inverse(frame))
+                let box = list(Self.around(sections)), low = num(z.first ?? 0), high = num(z.last ?? 0)
+                let shorter = num(1 / hypot(1, lean))
+                body = "\(vec3) q = \(at);\n  float far = \(reads("beyond", "q, \(box), \(low), \(high)"));\n"
+                    + "  return far > 0.5 ? far : \(reads("sdLoft", "q, \(heights), \(z.count), \(first), \(corners)")) * \(shorter);"
+            case "cable":
+                let flat = n.points ?? []
+                var points: [Double] = []
+                for i in stride(from: 0, to: flat.count - 2, by: 3) { points += [flat[i], flat[i + 1], flat[i + 2], 0] }
+                let at = move(inverse(frame))
+                let k = list(points)
+                body = "return \(reads("sdCable", "\(at), \(k), \(points.count / 4), \(num(n.r ?? 0))"));"
+            case "once":
+                // one function however many parts are made from it, as long as it's in the same place
+                let key = "\(n.id ?? "") \(frame.map { "\($0)" }.joined(separator: " "))"
+                if shared[key] == nil, let child = n.child { shared[key] = node(child, frame) }
+                body = shared[key].map { "return \(call($0));" } ?? "return 1e5;"
+            case "opaque":
+                let b = n.box ?? [0, 0, 0, 0, 0, 0]
+                let m = SketchShader.compose(frame, [1, 0, 0, (b[0] + b[3]) / 2, 0, 1, 0, (b[1] + b[4]) / 2, 0, 0, 1, b[2]])
+                let at = move(inverse(m))
+                let (w, d, h) = (num(b[3] - b[0]), num(b[4] - b[1]), num(b[5] - b[2]))
+                body = "return sdBox(\(at), \(vec3)(\(w), \(d), \(h)), \(vec3)(0.0));"
+            case "place":
+                guard let child = n.child else { body = "return 1e5;"; break }
+                return node(child, SketchShader.compose(frame, n.m ?? SketchShader.identity))
+            case "union":
+                let kids = (n.children ?? []).map { node($0, frame) }
+                if kids.isEmpty {
+                    body = "return 1e5;"
+                } else {
+                    body = "float d = \(call(kids[0]));\n" + kids.dropFirst().map { "  d = min(d, \(call($0)));\n" }.joined() + "  return d;"
+                }
+            case "subtract", "intersect":
+                guard let na = n.a, let nb = n.b else { body = "return 1e5;"; break }
+                let a = node(na, frame), b = node(nb, frame)
+                // far from a, b can't matter
+                body = "float d = \(call(a)); return d > 0.5 ? d : max(d, \(n.op == "subtract" ? "-" : "")\(call(b)));"
+            case "shell":
+                // the inside is the solid made smaller by the wall; on an open side it goes on out through that side,
+                // taken as it is a little inside, where the walls are upright
+                guard let inner = n.child else { body = "return 1e5;"; break }
+                let child = node(inner, frame)
+                let b = n.box ?? [0, 0, 0, 0, 0, 0]
+                let lo = [b[0], b[1], b[2]], hi = [b[3], b[4], b[5]]
+                let wall = n.wall ?? 0
+                var clamp = ""
+                for side in n.open ?? [] {
+                    guard let (axis, sign) = SketchShader.sides[side] else { continue }
+                    let c = Array("xyz")[axis]
+                    let middle = (lo[axis] + hi[axis]) / 2
+                    if sign > 0 { clamp += "  q.\(c) = min(q.\(c), \(num(max(middle, hi[axis] - 1.5 * wall))));\n" }
+                    else { clamp += "  q.\(c) = max(q.\(c), \(num(min(middle, lo[axis] + 1.5 * wall))));\n" }
+                }
+                let inside = clamp.isEmpty ? "p" : move(frame, "q")
+                let local = clamp.isEmpty ? "" : "  \(vec3) q = \(move(inverse(frame)));\n\(clamp)"
+                body = "float d = \(call(child));\n" + local + "  return max(d, -(\(call(child, inside)) + \(num(wall))));"
+            default:
+                body = "return 1e5;"
+            }
+            functions.append(metal ? "float \(name)(float3 p, constant float4* U) {\n  \(body)\n}" : "float \(name)(vec3 p) {\n  \(body)\n}")
+            return name
+        }
+
+        private func inverse(_ m: [Double]) -> [Double] { SketchShader.invert(m) }
+    }
+}
