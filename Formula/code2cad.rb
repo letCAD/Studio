@@ -1,8 +1,8 @@
 class Code2cad < Formula
   desc "Live viewer for parametric CAD written in Swift with OpenCascade"
-  homepage "https://github.com/s4cha/code2CAD"
+  homepage "https://github.com/letCAD/Studio"
   license "MIT"
-  head "https://github.com/s4cha/code2CAD.git", branch: "main"
+  head "https://github.com/letCAD/Studio.git", branch: "main"
 
   depends_on xcode: ["16.3", :build]
   depends_on :macos

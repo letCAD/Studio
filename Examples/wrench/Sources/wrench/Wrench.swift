@@ -1,4 +1,4 @@
-import Shapes
+import LetCAD
 
 // A wrench with an open end and a ring end. It is drawn flat first, by joining, rounding, growing and cutting sketches, and
 // only then made thick.

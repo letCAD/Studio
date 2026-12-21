@@ -1,6 +1,6 @@
 import Foundation
 import OCCTSwift
-import Shapes
+import LetCAD
 
 // One cover on a piece of panel with its cam lock, to try the fit. All sizes in mm.
 struct Model {

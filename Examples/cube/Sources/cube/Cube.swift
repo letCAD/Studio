@@ -1,6 +1,6 @@
-import Shapes
+import LetCAD
 
-// A cube with rounded edges, standing on z = 0. The smallest Shapes model: start from this one.
+// A cube with rounded edges, standing on z = 0. The smallest LetCAD model: start from this one.
 struct Cube: Solid {
     // code2cad: 5...100 Cube: Side
     var side: Double = 34.3

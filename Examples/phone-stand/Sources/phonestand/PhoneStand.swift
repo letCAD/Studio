@@ -1,5 +1,5 @@
 import Foundation
-import Shapes
+import LetCAD
 
 // A leaning back on a foot, held up by two posts that end where they meet it. The shelf and its lip are drawn on the back's
 // own sloped face, so they lean with it.

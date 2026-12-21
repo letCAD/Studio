@@ -1,13 +1,13 @@
 import Foundation
 
-// The instant preview's shape code: the model's Shapes tree, as the builder describes it without OpenCascade, made into
+// The instant preview's shape code: the model's LetCAD tree, as the builder describes it without OpenCascade, made into
 // a signed distance function per part. The browser draws it with WebGL (GLSL), the Mac app with Metal: the same
 // functions, numbers and order, only the spelling differs.
 //
 // A part's numbers go in one array of vec4s, `U`, so its shader is compiled again only when the part changes shape
 // (an operation more or less), not when a size changes. Parts made the same way get the same source.
 
-// a node of the tree, as Shapes' `SketchNode.json` writes it
+// a node of the tree, as LetCAD's `SketchNode.json` writes it
 public final class SketchNode: Decodable, @unchecked Sendable {
     public let op: String
     public var size, round, z, m, box: [Double]?
@@ -52,7 +52,7 @@ public struct SketchPart: Decodable, Sendable {
 public struct SketchTree: Decodable, Sendable {
     public var parts: [SketchPart]?
     public var issues: [String]?  // what the preview shows differently from the exact model
-    public var none: Bool?  // not written with Shapes: there is no preview
+    public var none: Bool?  // not written with LetCAD: there is no preview
     public var error: String?
 }
 

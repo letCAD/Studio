@@ -1,4 +1,4 @@
-// typing in the code pane like in Xcode: completion of Swift and the Shapes DSL (what fits comes from the server,
+// typing in the code pane like in Xcode: completion of Swift and the LetCAD DSL (what fits comes from the server,
 // Code2CADCore's Completion, as in the Mac app), ⌘/ to comment, ⌘[ ⌘] to indent,
 // ⌥⌘[ ⌥⌘] to move lines, brackets closed on Enter. Every change goes through insertText, so ⌘Z undoes it.
 const codeEditing = (() => {

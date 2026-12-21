@@ -15,7 +15,7 @@ private struct TwoBoxes: Design {
 }
 
 @Suite struct ExportFolderTests {
-    private func built(draft: Bool, config json: String = "{}", colors: [ColorMark] = [], only: Set<String>? = nil) throws -> (URL, Report) {
+    private func built(draft: Bool, config json: String = "{}", colors: [ColorMark] = [], only: Set<String>? = nil) throws -> (URL, Code2CAD.Report) {
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("code2cad-export-\(UUID().uuidString)")
         let config = try JSONDecoder().decode(Config.self, from: Data(json.utf8))
         return (out, try build(TwoBoxes(), config: config, colors: colors, into: out, draft: draft, only: only))

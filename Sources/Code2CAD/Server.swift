@@ -1,5 +1,6 @@
 import Code2CADCore
 import Foundation
+import enum LetCAD.Picking
 import Network
 
 // serves the viewer on this Mac only, compiles saved code and rebuilds the model in child processes
@@ -663,10 +664,10 @@ final class Server<D: Design>: @unchecked Sendable {
                          requirements: .init(summary: RequirementText.summary(requirements.map { ($0.status, $0.check) }), details: details))
     }
 
-    // the Shapes library's names, read once from its sources
+    // the LetCAD library's names, read once from its sources
     private func shapeSymbols() -> Completion.Symbols {
         if let known = shapeSymbolCache { return known }
-        let folder = viewer.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Shapes")
+        let folder = Picking.sources
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".swift") }.sorted()
         let symbols = Completion.symbols(names.compactMap { try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) })
         shapeSymbolCache = symbols
@@ -957,8 +958,8 @@ final class Server<D: Design>: @unchecked Sendable {
             let edit = EdgeRules.edit(asked.text, rule: asked.rule, call: asked.call, selection: asked.selection)
             send(connection, 200, "application/json", (try? JSONEncoder().encode(edit)) ?? Data())
         case ("GET", "/shapes"):
-            // the Shapes library's sources, for completion in the viewer's code
-            let folder = viewer.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Shapes")
+            // the LetCAD library's sources, for completion in the viewer's code
+            let folder = Picking.sources
             let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".swift") }.sorted()
             let files = names.compactMap { name in
                 (try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)).map { ["name": name, "text": $0] }

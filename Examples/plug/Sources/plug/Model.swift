@@ -1,6 +1,6 @@
 import Foundation
 import OCCTSwift
-import Shapes
+import LetCAD
 
 // One plug, with a piece of panel around it to try the fit. All sizes in mm.
 struct Model {

@@ -1,5 +1,5 @@
-import Parts
-import Shapes
+import LetCADParts
+import LetCAD
 
 // 16 mm chipboard with the cam lock in its hole, standing on its back. Shown, never printed.
 struct Panel: Solid {

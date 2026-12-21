@@ -26,7 +26,7 @@ lamp.position.set(60, 80, 100);
 scene.add(camera);
 const sketchView = new SketchView(scene, renderer.capabilities.maxFragmentUniforms);  // the instant preview
 sketchView.lamp = lamp;
-let sketchable = true;  // false when the model isn't written with Shapes, until the code changes
+let sketchable = true;  // false when the model isn't written with LetCAD, until the code changes
 let sketching = false, sketchAgain = false;
 let sketched = new Set();  // the parts the preview draws, whose meshes are hidden meanwhile
 
@@ -1111,7 +1111,7 @@ let holding = false;
 $('sizes').addEventListener('pointerdown', () => { holding = true; });
 for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => { holding = false; }, true);
 
-// ---- instant preview: the model drawn on the GPU from its Shapes tree, while a slider moves and until the draft is built
+// ---- instant preview: the model drawn on the GPU from its LetCAD tree, while a slider moves and until the draft is built
 
 const builtAsShown = report => report.values.every(v => Number(inputs.get(v.key)?.number.value) === v.value);
 
@@ -1142,7 +1142,7 @@ function showSketch(tree) {
   const notes = [...new Set(tree.issues ?? [])];
   const kept = (tree.parts ?? []).filter(p => p.opaque).map(p => p.name.replaceAll('_', ' '));
   if (kept.length) notes.push(`Shown from the last build: ${kept.join(', ')}`);
-  badge.title = ['Drawn on the GPU from the Shapes code, before OpenCascade builds it. Rounding a box or a cylinder, hollowing and cuts are close; edges are not drawn.', ...notes].join('\n');
+  badge.title = ['Drawn on the GPU from the LetCAD code, before OpenCascade builds it. Rounding a box or a cylinder, hollowing and cuts are close; edges are not drawn.', ...notes].join('\n');
   badge.querySelector('small').textContent = notes.length ? `${notes.length} not exact` : '';
 }
 
@@ -1418,7 +1418,7 @@ const editor = Object.assign(document.createElement('textarea'), { id: 'editor',
 editor.setAttribute('autocapitalize', 'off');
 editor.setAttribute('autocomplete', 'off');
 editor.setAttribute('autocorrect', 'off');
-// what fits at the caret comes from the server (Code2CADCore's Completion), which reads the Shapes library and the model's files
+// what fits at the caret comes from the server (Code2CADCore's Completion), which reads the LetCAD library and the model's files
 const typing = codeEditing.attach(editor, {
   complete: (text, caret) => post('/complete', { file: editor.dataset.file ?? '', text, caret }).then(r => r.ok ? r.json() : null),
 });

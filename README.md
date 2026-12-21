@@ -31,11 +31,11 @@ struct Cover: Solid {
 
 **Local, free, yours.** It runs on your Mac, opens any folder, and your project never depends on it. `c2c build` writes STL and STEP files from a script, so exports can run in CI too.
 
-**Made for working with AI.** A model is text, so an AI assistant can read it, change it, build it and run its tests, the same way it works on any other code. Shapes makes that work cheaper and more reliable:
+**Made for working with AI.** A model is text, so an AI assistant can read it, change it, build it and run its tests, the same way it works on any other code. letCAD makes that work cheaper and more reliable:
 
-- **Fewer tokens.** The box with a lid from `Examples/box` takes 30 lines and about 1,440 characters written with OCCTSwift alone, and 23 lines and 700 characters in Shapes: half the size, and every line says what it means instead of spelling out corner coordinates. Shorter code is cheaper to read and edit, and more of a model fits in the assistant's context. [`SameBoxTests`](Tests/ShapesTests/SameBoxTests.swift) builds both and checks they give the same solids.
-- **Intent you can read.** Shapes is declarative: the code says what the part is, a box with rounded vertical edges and a plug stacked under the lid. Plain OCCTSwift is imperative: make this box at these coordinates, filter edges by position, fillet them, cut. An assistant, or a reviewer, sees what a change means without replaying the steps.
-- **Less geometry in its head.** Assistants are weak at mental geometry: corner coordinates, tangent points, which edge is the top one. With Shapes the code states the intent, `Stack(.down)`, `.rounded(3, edges: .vertical)`, `.cut(on: .front)`, and the library works out where things are.
+- **Fewer tokens.** The box with a lid from `Examples/box` takes 30 lines and about 1,440 characters written with OCCTSwift alone, and 23 lines and 700 characters in letCAD: half the size, and every line says what it means instead of spelling out corner coordinates. Shorter code is cheaper to read and edit, and more of a model fits in the assistant's context. [`SameBoxTests`](https://github.com/letCAD/letCAD/blob/main/Tests/LetCADTests/SameBoxTests.swift) builds both and checks they give the same solids.
+- **Intent you can read.** letCAD is declarative: the code says what the part is, a box with rounded vertical edges and a plug stacked under the lid. Plain OCCTSwift is imperative: make this box at these coordinates, filter edges by position, fillet them, cut. An assistant, or a reviewer, sees what a change means without replaying the steps.
+- **Less geometry in its head.** Assistants are weak at mental geometry: corner coordinates, tangent points, which edge is the top one. With letCAD the code states the intent, `Stack(.down)`, `.rounded(3, edges: .vertical)`, `.cut(on: .front)`, and the library works out where things are.
 - **It can check its own work.** Volume tests, `gap` and `clashes`, and the watertight-solid checks of `c2c build` let an assistant prove a change did what it meant, and CI catches it when it didn't.
 - **A language it knows.** Swift and SwiftUI-style builders are all over the code it learned from, so it writes them fluently.
 
@@ -57,15 +57,15 @@ macOS 13 or later, Swift 6.2.
 With Homebrew:
 
 ```bash
-brew tap s4cha/code2cad https://github.com/s4cha/code2CAD
+brew tap letcad/studio https://github.com/letCAD/Studio
 brew install --HEAD code2cad
 ```
 
 Or from a clone, without Homebrew:
 
 ```bash
-git clone https://github.com/s4cha/code2CAD.git
-cd code2CAD
+git clone https://github.com/letCAD/Studio.git
+cd Studio
 make install
 ```
 
@@ -84,7 +84,7 @@ opens your browser at http://localhost:8787. Inside a project it shows the proje
 - `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
 - `c2c build [project] [folder] [--params file] [--draft]`: writes the STL files to `project/out/stl` and the STEP files to `project/out/step` and runs the checks, without the viewer. Bought parts go in a `reference/` folder in each, and a draft writes no STEP. It also writes `project/out/assembly.step`, the whole model for a CAD app: one assembly named after the model's `title`, every part an instance named after it and in the colour the viewer paints it (a colour marked in the code, then `code2cad.json`'s for the part, then its layer's), and the bought parts in a `reference` sub-assembly. It is in millimetres, as AP214 like the part STEPs, since OCCTSwift doesn't write AP242 yet. A focused build, of only some parts, writes none
 
-Try it on the examples: `c2c Examples/box` (written with OCCTSwift directly), or `c2c Examples/cube`, `Examples/lsh20`, `Examples/plug`, `Examples/cam-cover`, `Examples/pen-cup`, `Examples/wrench`, `Examples/phone-stand` and `Examples/bottle` for ones written with Shapes, and `Examples/controller` for one built on the Parts library (`plug` and `cam-cover` use its `Hole.drilled` for their panels). Without installing, run `swift run c2c Examples/box` in this folder.
+Try it on the examples: `c2c Examples/box` (written with OCCTSwift directly), or `c2c Examples/cube`, `Examples/lsh20`, `Examples/plug`, `Examples/cam-cover`, `Examples/pen-cup`, `Examples/wrench`, `Examples/phone-stand` and `Examples/bottle` for ones written with letCAD, and `Examples/controller` for one built on LetCADParts (`plug` and `cam-cover` use its `Hole.drilled` for their panels). Without installing, run `swift run c2c Examples/box` in this folder.
 
 ### The Mac app
 
@@ -103,7 +103,7 @@ swift run code2CADApp   # or straight from this folder
 
 Like `make install`, the app keeps using this folder: it runs this folder's `c2c` for each window, which compiles the model and builds it, and reads the same JSON as the browser page. It has what the browser page has beside the model: slider values written back into the code, the instant preview while a slider moves (raymarched in Metal), ⌥-click edge rules, a section cut, the Fit list with its clashes drawn on the model, and hovering a size's eye to see in pink what it changes, explode, isolating a layer or a part (changes then build only it), the layers with their eye, colour picker and opacity, the named views, the package's file tree, and clicking a part, a size or a requirement to see its code.
 
-Its code editor completes as Xcode does, with SourceKit-LSP, the language server that comes with Xcode and its command line tools (`xcrun sourcekit-lsp`): the list opens as you type and after a dot, with what the model's package, Shapes and Swift offer at the caret; Return or Tab takes an entry, its arguments become `<#placeholders#>` that Tab goes through, and Esc or ⌃Space asks. The first answers wait for SourceKit-LSP to read the package; until then, or without it, the browser's word list answers.
+Its code editor completes as Xcode does, with SourceKit-LSP, the language server that comes with Xcode and its command line tools (`xcrun sourcekit-lsp`): the list opens as you type and after a dot, with what the model's package, letCAD and Swift offer at the caret; Return or Tab takes an entry, its arguments become `<#placeholders#>` that Tab goes through, and Esc or ⌃Space asks. The first answers wait for SourceKit-LSP to read the package; until then, or without it, the browser's word list answers.
 
 ## What your project needs
 
@@ -173,7 +173,7 @@ let batteryRoom = 0.4
 
 That's `// code2cad: requirement <Group>: <Label>`, followed by a `let` or `var` with a number, at the top level or in any struct. A plain one drives the geometry, like the strap width your code reads, and is only shown. `wall(parts)` checks that the parts are nowhere thinner, `wall` alone every printed part. `gap(a / b)` checks that the two are at least that far apart, a single name every pair it's in, several separated by commas, `*` matches anything. The viewer lists them in a **Requirements** panel above the sliders, read-only: changing one is done in the code, on purpose. After each exact build a checked one gets ✓ with the thinnest wall or the nearest gap found, or ✗ with where it fails, drawn on the model; click it to look there and to see its line in the code. A requirement not met is a problem, so `c2c build` exits with 1 and CI fails. Drafts and focused builds don't check them.
 
-The wall is measured with rays sent straight into each part from points all over its surface, about half the wall apart: how far each goes before it comes out on the other side. A place counts only when it is thin over a few mm², so the tip of a sharp corner, such as where two strokes of an engraved letter meet, is left out. Long sharp edges still count, such as a knife edge, a thread's crest or a narrow ridge between engraved letters, so list the parts to check rather than every one when a part has those. In a model's own tests, `built.walls(of: "cup", thinnerThan: 1.2)` from Shapes gives the same answer.
+The wall is measured with rays sent straight into each part from points all over its surface, about half the wall apart: how far each goes before it comes out on the other side. A place counts only when it is thin over a few mm², so the tip of a sharp corner, such as where two strokes of an engraved letter meet, is left out. Long sharp edges still count, such as a knife edge, a thread's crest or a narrow ridge between engraved letters, so list the parts to check rather than every one when a part has those. In a model's own tests, `built.walls(of: "cup", thinnerThan: 1.2)` from letCAD gives the same answer.
 
 **Optionally, colours in the code**, marked the same way:
 
@@ -221,7 +221,7 @@ In `code2cad.json`, `clearance` takes:
 
 The pairs in `Assembly.clashes` are still checked for overlap when they aren't already, such as two bought parts.
 
-In a model's own tests, `built.fits(within: 0.2)` from Shapes gives the same list: `#expect(built.fits(within: 0.2).filter { $0.kind == .overlap }.isEmpty)`.
+In a model's own tests, `built.fits(within: 0.2)` from letCAD gives the same list: `#expect(built.fits(within: 0.2).filter { $0.kind == .overlap }.isEmpty)`.
 
 ### Several models in one package
 
@@ -239,12 +239,12 @@ targets: [
 
 `Examples/box/Sources/box/Geometry.swift` has helpers worth copying. OpenCascade can report success after a cut or join that did nothing, so its `cut` and `join` check the volume, `round` and `fillet` fall back to smaller radii, and `tube` sweeps a round wire along points.
 
-## Shapes: the model written like SwiftUI
+## letCAD: the model written like SwiftUI
 
-The package also has `Shapes`, a small declarative layer over OCCTSwift, in its own library so it can move to its own repository later. It uses OCCTSwift only, never code2CAD. Solids are structs with a `body`, and they stack the way views do:
+[letCAD](https://github.com/letCAD/letCAD) is a small declarative layer over OCCTSwift, in its own repository, with everything it can do in its README. Solids are structs with a `body`, and they stack the way views do:
 
 ```swift
-import Shapes
+import LetCAD
 
 struct Battery: Solid {
     var body: some Solid {
@@ -254,54 +254,11 @@ struct Battery: Solid {
         }
     }
 }
-
-Box(60, 40, 25)
-    .rounded(3, edges: .vertical)
-    .hollow(wall: 2, open: .top)
-    .cut(on: .front, from: .bottom) {
-        Slot(9, 3.5).at(y: 6)  // a USB-C port, through the front wall only
-    }
 ```
 
-- **Building blocks** `Box`, `Cylinder`, `Cone` and `Sphere` are centred on the Z axis and stand on z = 0 (the sphere is centred on the origin). `d:` gives a diameter and `r:` a radius, like `Cylinder(d: 33.3, h: 59.4)`.
-- **Your own outlines**: `Outline(from: [0, 0], .line(to:), .corner(_:r:), .arc(through:to:), .curve(_:_:to:))`, where a `.corner` is a point the sides turn round with a radius, `Outline(corners: [([0, 0], r: 2), …])` for straight sides with round corners, `Outline([points])` for straight sides, and `.regular(6, acrossFlats: 5.5)` for a nut. `Loft([(z: 0, outline: a), (z: 8, outline: b)])` is a smooth skin through several with the same segments, and `Loft([(z: 0, profile: Rectangle(20, 20)), (z: 15, profile: Circle(d: 12))])` one through any sketches.
-- **Sketch, then extrude**: any profile stands up with `Extruded(Slot(20, 6), h: 3)`, or `Slot(20, 6).extruded(h: 3)` at the end of a chain. `twist: 90` turns it on the way up, in degrees over the whole height, counterclockwise, around the sketch's origin; `scale: 0.5` makes the top half the size; `both: true` puts half the height below z = 0. `Circle(d: 6).extruded(upTo: dome)` stops where it meets another solid, which must cover the whole sketch.
-- **Sketches from sketches**: profiles take the same words as solids. `.adding { }`, `.subtracting { }` and `.intersecting { }` combine them, holes included, `.rounded(3)` and `.chamfered(1)` work on every corner, and `.offset(by: -2)` moves every side in, or out when it is positive (`sharp: true` keeps the corners sharp). Extruding, cutting, revolving and sweeping take the result:
+`LetCADParts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `// code2cad: 3, 4, 5 Screws: Size` over `var size: Double = 3`, then `Metric(size)`.
 
-  ```swift
-  let plate = Rectangle(60, 40).rounded(6)
-      .subtracting { Circle(d: 5).at(x: 20); Circle(d: 5).at(x: -20) }
-  plate.extruded(h: 4)
-  Outline.regular(6, acrossFlats: 40).rounded(5).extruded(h: 60, twist: 90)  // round it first: a twisted edge is a spiral, not .vertical
-  ```
-- **Outlines from rules**, like a CAD sketch: draw lines and arcs, say how they relate, and a solver works out every point. They join end to start in the order you make them, and the outline works anywhere an `Outline` does:
-
-  ```swift
-  Outline(mirroredAcross: .y) {  // the right half, from the axis back to it
-      let tube = Arc("tube"), bend = Arc("bend"), lid = Line("lid")
-      tube.start == [0, -r]; tube.center == .origin
-      bend.tangent(to: tube)  // no kink, whatever radius that takes
-      bend.end == [halfW, straight]; bend.endHeading == 90
-      lid.horizontal; lid.end.x == 0
-  }
-  ```
-
-  The rules are `.horizontal`, `.vertical`, `.parallel(to:)` and `.perpendicular(to:)` for a `Line`, `.tangent(to:)` where two meet, and any equation with `==` of lengths, points, headings in degrees, an `Arc`'s `radius`, `center` and `sweep`, or `distance(a, b)`. `Arc(r: 2)` has a fixed radius, `Arc()` bends as much as the rules need, either way. A rule decided twice, sizes nothing decides, and rules that can't all hold are named in the notes. A sketch solves in well under a millisecond, so sliders drive the rules.
-- **Turned and swept**: `Revolved(halfSection)` turns a sketch drawn as x from the axis and y up around Z, like a lathe; `degrees:` for part of a turn. `Swept(outline, along: .lines(points))`, `.smooth(points)` or `.helix(radius:pitch:turns:)` sweeps a profile along a path, for rails, handles, gaskets and springs; `Swept(Circle(d: 2), along: …)` for a round one.
-- **`Cable(through: points, d: 1.7)`** is a round wire with soft corners.
-- **Lettering**: `Text("FAHLO", size: 8, font: "Helvetica-Bold")` is a profile, so `.cut(on: .top, depth: 0.6) { Text(…) }` engraves it and `Extruded(Text(…), h: 1)` embosses it. Any font on the Mac, holes in letters included.
-- **Bought parts**: `Imported("parts/pcb.step")` reads a STEP, IGES or STL file, relative to the Swift file that names it, once per change. Usually a `.ghost`. Its `.pieces` are the separate solids in it, each with the box around it (`min`, `max`), to make a case fit round the chips of a board; `Pieces(some)` shows a choice of them as one.
-- **`.threaded(core:depth:pitch:from:to:)`** joins a right-handed 45° thread to a round core standing around Z. The turns are fixed to z = 0, so a screw and a hole drawn from the same height line up. OpenCascade often gets threads wrong without saying so, so each try is measured; turn the core (`.rotated(75)`) if a later cut would cross its seam.
-- **`Stack(.up)`**, `.down`, `.left`, `.right`, `.front`, `.back`, with `spacing:`, places each solid against the one before, so positions follow the sizes. `Group` joins solids where they are. `if` and `for` work inside both.
-- **Modifiers** `.offset(x:y:z:)`, `.rotated(_:around:)`, `.mirrored(_:)`, `.adding { }`, `.subtracting { }`, `.intersecting { }`. `.repeated(6)` is six copies turned evenly round the Z axis, and `.repeated(3, over: 180)` spreads them over half a turn, for a bar across the axis that makes two ribs each.
-- **Edges by rule**: `.rounded(2)`, `.rounded(2, edges: .vertical)`, `.top`, `.front` (edges in that side of the bounding box), `.horizontal`, `.parallel(to: .x)`, `[.top, .bottom]` for either, `.top.excluding(.front)`, `.vertical.and(.front)`, `.straight`, `.circles`, `.curved`, `.longer(than:)`, `.shorter(than:)`, `.within(x:y:z:)`, or your own test. `.new` takes the edges the last boolean or `cut(on:)` made, such as a hole's rims, wherever the sizes move them. `.tagged("hole")` names a solid, and `.of("hole")` takes the edges along its surface however many steps later, wherever it is; `.at(.top)` after any rule keeps the edges furthest that way, so `.of("hole").at(.top)` is the hole's top rim even when the hole stops inside the solid. Edges that meet with different radii go in one step: `.rounded([(4, .vertical), (2, .top)])`, where an edge takes the first radius it matches; `.rounded(firstOf: [[…], […]])` tries other radii when OpenCascade fails on the first, and `.ifAny` after a rule drops the note when no edge matches. `.withoutSeams()` before it removes the lines between flush blocks.
-- **Chamfers and drafts**: `.chamfered(1, edges: .top)` bevels at 45°, `.rounded(from: 1, to: 4, edges: …)` grows along each edge, `.drafted(2)` tilts the upright sides inward going up for moulding.
-- **Sides**: `.hollow(wall:open:)` is OpenCascade's shelling. `.cut(on:from:depth:)` cuts `Rectangle`, `Circle` and `Slot` profiles through one side, drawn as you look at it, through the hollow's wall by default; `depth: 5` is 5 mm deep. `.extrude(on:from:h:)` is the opposite: it raises them from the side, `.extrude(on: .front, h: 1) { Text("C2C") }`.
-- **Planes and faces**: `.placed(on: Plane(at: [0, 0, 20], facing: [1, 0, 1]))` moves a solid from the ground onto a tilted plane. `.cut(onFace:depth:)` and `.extrude(onFace:h:)` draw on one flat face, from its middle, picked by what it is: `.sloped`, `.facing([1, 0, 1])`, `.on(.top)`, `.of("boss").at(.top)` for a tagged solid's, or your own test. The other way, `solid.section(z: 10)`, `solid.section(on: plane)` and `solid.outline(ofFace: .on(.top))` give a sketch from a solid, for a gasket or a sleeve that fits.
-- **Roles**: `.part("cup")` names a part that is made, `.ghost("battery")` one that is only shown. `let shell = body.once()` makes a solid that several parts use only once.
-- **Measuring**: `solid.volume`, `solid.size`, `a.gap(to: b)`, `a.overlap(with: b)`, `solid.walls(thinnerThan: 1.2)`, where the walls are thinner than that and how thin the thinnest is, and on a build `built.volume(of: "cup")`, `built.size(of:)`, `built.gap("cap", "battery")`, `built.clashes()`, every pair of parts that overlap, and `built.fits(within: 0.2)`, every pair that overlaps, touches or is nearer than 0.2 mm.
-- **Geometry doesn't throw.** A step OpenCascade refuses is left out and reported in `issues`; a rounding that is too big is tried smaller first. Pass them to `notes` and the viewer shows them.
-- **Both ways to OCCTSwift**: a raw `Shape` goes anywhere a solid does, `.applying { $0.something() }` runs any OCCTSwift operation, and `solid.shape` or `solid.build()` gives plain `Shape`s back.
+A project depends on it with `.package(url: "https://github.com/letCAD/letCAD.git", branch: "main")` and `.product(name: "LetCAD", package: "letCAD")`. `c2c` compiles the model with the letCAD commit in this repository's `Package.resolved`, whatever the project's own says; `swift package update letCAD` here takes the newest. To change letCAD and see it in the viewer, set `LETCAD_HOME` to your checkout of it, in a folder called `letCAD`, for both `swift build` and `c2c`.
 
 `build()` gives the parts by name, ready for the `Assembly`:
 
@@ -319,45 +276,17 @@ a.notes += built.issues
 
 Writing an edge rule by hand is fiddly, so let the viewer write it. Put the caret in a `.rounded(…)` or `.chamfered(…)` call, then ⌥-click (Option-click) the model: on an edge, that edge; inside a face, the edges round it. ⇧⌥-click adds more to the same rule. The call's `edges:` is replaced with the shortest rule that takes exactly those edges, and they're drawn in orange on the model; ⌘S saves it. With the caret anywhere else, the rule is written at the caret, from the part as it is made.
 
-The edges are found where the call is, before the steps after it, and the rule is made of words about what they are: the sides of the solid at that step (`.top`, `.front`…), `.vertical`, `.horizontal`, `.circles`, `.new`, the solids you tagged (`.of("hole")`), combined with `.and`, `.excluding` and `.at(side)`. So it keeps taking the same edges when a slider changes the sizes. Tag the tools you cut and add, like `Cylinder(d: 3, h: 20).tagged("screw")`, and picks round them come out as `.of("screw")`. When no rule fits, it falls back to `.within(x:y:z:)` around where the edges are now, and says so, since that won't follow the sizes. It needs a model whose `body` is written with Shapes, and builds the clicked part up to that call, so it takes a moment.
+The edges are found where the call is, before the steps after it, and the rule is made of words about what they are: the sides of the solid at that step (`.top`, `.front`…), `.vertical`, `.horizontal`, `.circles`, `.new`, the solids you tagged (`.of("hole")`), combined with `.and`, `.excluding` and `.at(side)`. So it keeps taking the same edges when a slider changes the sizes. Tag the tools you cut and add, like `Cylinder(d: 3, h: 20).tagged("screw")`, and picks round them come out as `.of("screw")`. When no rule fits, it falls back to `.within(x:y:z:)` around where the edges are now, and says so, since that won't follow the sizes. It needs a model whose `body` is written with letCAD, and builds the clicked part up to that call, so it takes a moment.
 
 ### Instant preview
 
-When the model's `body` is written with Shapes (a `var body: some Solid`, or a `func body(...)` whose arguments all have defaults, in `Model`), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2 in the browser, Metal in the Mac app) until the draft's meshes arrive. Code2CADCore's `SketchShader` turns the tree into the shader's distance functions for both. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview while sliding*. When a part is isolated and the `body` takes `only:` (like `func body(only: Set<String>? = nil)`), the preview describes just the shown parts too, so a big model previews as fast as the part you're working on.
+When the model's `body` is written with letCAD (a `var body: some Solid`, or a `func body(...)` whose arguments all have defaults, in `Model`), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2 in the browser, Metal in the Mac app) until the draft's meshes arrive. Code2CADCore's `SketchShader` turns the tree into the shader's distance functions for both. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview while sliding*. When a part is isolated and the `body` takes `only:` (like `func body(only: Set<String>? = nil)`), the preview describes just the shown parts too, so a big model previews as fast as the part you're working on.
 
 - **Exact**: the building blocks, `Extruded` with its twist and scale, `extrude(on:)`, `Revolved`, lettering, `Stack`, placing, mirroring, the booleans, `cut(on:)` profiles, and rounding `.all`, `.vertical`, `.top`, `.bottom` or `.horizontal` edges of a box or a cylinder.
 - **Close**: curves of an `Outline` are drawn as short lines, a `Loft` goes straight from outline to outline, without the ones and the points that change it less than 0.02 mm, a `Cable` has tight corners; `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.
 - **Not drawn**: threads; chamfers, drafts, other edge rules and several radii in one step show sharp or upright; what is cut into or raised from a face with `onFace:` is left out; `Swept`, `Imported`, a `Loft` through sketches and `extruded(upTo:)` keep their mesh from the last build; `.applying` steps are skipped, and a part containing a raw OCCTSwift `Shape` keeps its mesh from the last build. Edges aren't outlined. On a high-resolution screen the preview draws fewer pixels while it can't keep up.
 
-`Examples/cube` is the smallest model, a cube with rounded edges: start there. `Examples/lsh20` is a round case for a D cell: each part is a `Solid` with its own sizes and a `var body`, the sizes the parts agree on are in one `Enclosure` struct, and the `Model` hands them out and puts the parts in place, so any part also builds on its own. Its `Requirements.swift` asks for a thinnest wall and room around the cell: drag *Lip wall* below 1 mm or above 1.4 mm to see one fail. `Examples/pen-cup` is a twisted cup made from one sketch. `Examples/wrench` is drawn flat first, by joining, rounding, growing and cutting sketches, then made thick both ways from the middle. `Examples/phone-stand` draws a shelf on a sloped face and ends its posts where they meet the back. `Examples/plug` and `Examples/cam-cover` are covers for flat-pack furniture, a push-in plug for a screw hole and a snap-in cover for a cam lock. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `c2c Examples/bottle`. A project of your own depends on this repository for it, `.package(url: "https://github.com/s4cha/code2CAD.git", branch: "main")` and `.product(name: "Shapes", package: "code2CAD")`, and c2c compiles it with the model.
-
-## Parts: standard parts with their real sizes
-
-`Parts` is a library of standard hardware written as Shapes solids, so a model can import it like any SwiftPM product. Each part takes its sizes from the standard's tables, and the holes for it come from the same tables, so a screw, its hole and its nut always agree:
-
-```swift
-import Parts
-import Shapes
-
-Box(60, 40, 12)
-    .subtracting {
-        Hole.counterbore(.m3, depth: 12).at(Pattern.corners(50, 30)).offset(z: 12)
-        Bearing(.b608).seat(through: 5).offset(z: 12)
-    }
-SocketHeadScrew(.m3, length: 16).at(Pattern.corners(50, 30)).offset(z: 12 - 3).ghost("screws")  // seated in the bores, for the clearance checks
-```
-
-| | |
-|---|---|
-| Sizes | `Metric` M2 to M12: coarse pitch (ISO 261), tap drill, clearance holes close, normal and loose (ISO 273), `ScrewLength.longest(upTo:)` |
-| Screws | `SocketHeadScrew` (ISO 4762), `ButtonHeadScrew` (ISO 7380-1), `CountersunkScrew` (ISO 10642), plain or with a real thread (`threaded: true`) |
-| Nuts and washers | `HexNut` (ISO 4032, or thin ISO 4035), `Washer` (ISO 7089), `HeatSetInsert` (common tapered inserts, M2 to M8) |
-| Holes | `Hole.clearance`, `.tap`, `.counterbore`, `.countersink`, `.insert`, `.nutTrap`, `.drilled`, placed with `.at(Pattern.corners / circle / row)`, `row(_:spacing:along: .y)` for a column |
-| Bearings | `Bearing` (MR63 to 6202, with `seat(fit:through:)`), `LinearBearing` (LM6UU to LM12UU) |
-| Extrusion | `Extrusion(.p2020 / .p2040 / .p2060 / .p2080, length:)`, slot 6, M5 bore |
-| Connectors | `USBC.cutout()`, `.plugCutout()`, `.receptacle()`; `JST(.ph / .xh, pins:)` with `cutout()` and `header` |
-
-Screws and holes start at z = 0, the surface they go into, and go down. A size a standard doesn't have, like an M2 button head, builds nothing and says so in the notes. A slider can choose the size: `// code2cad: 3, 4, 5 Screws: Size` over `var size: Double = 3`, then `Metric(size)`. A project uses it with `.product(name: "Parts", package: "code2CAD")`; it depends on Shapes only, so the two can move to their own package together.
+`Examples/cube` is the smallest model, a cube with rounded edges: start there. `Examples/lsh20` is a round case for a D cell: each part is a `Solid` with its own sizes and a `var body`, the sizes the parts agree on are in one `Enclosure` struct, and the `Model` hands them out and puts the parts in place, so any part also builds on its own. Its `Requirements.swift` asks for a thinnest wall and room around the cell: drag *Lip wall* below 1 mm or above 1.4 mm to see one fail. `Examples/pen-cup` is a twisted cup made from one sketch. `Examples/wrench` is drawn flat first, by joining, rounding, growing and cutting sketches, then made thick both ways from the middle. `Examples/phone-stand` draws a shelf on a sloped face and ends its posts where they meet the back. `Examples/plug` and `Examples/cam-cover` are covers for flat-pack furniture, a push-in plug for a screw hole and a snap-in cover for a cam lock. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `c2c Examples/bottle`.
 
 ## How it works
 

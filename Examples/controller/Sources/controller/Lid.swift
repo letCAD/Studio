@@ -1,5 +1,5 @@
-import Parts
-import Shapes
+import LetCADParts
+import LetCAD
 
 // The flat lid, standing on z = 0, with a counterbore in each corner so the button heads sit flush
 struct Lid: Solid {

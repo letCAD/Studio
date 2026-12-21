@@ -41,7 +41,7 @@ final class Engine: ObservableObject {
     @Published private(set) var report: Report?
     @Published private(set) var meshes: [String: Mesh] = [:]  // by part name, for the report shown
     @Published private(set) var files: [SourceFile] = []
-    @Published private(set) var symbols = Completion.Symbols()  // the Shapes library's names, for completion
+    @Published private(set) var symbols = Completion.Symbols()  // the LetCAD library's names, for completion
     @Published private(set) var fitMeshes: [String: Mesh] = [:]  // the overlaps between parts, by file
     @Published private(set) var port: UInt16?
 
@@ -277,7 +277,7 @@ final class Engine: ObservableObject {
         }
     }
 
-    // the instant preview: the model's Shapes tree for these sizes, described without OpenCascade, see Workspace.sketch
+    // the instant preview: the model's LetCAD tree for these sizes, described without OpenCascade, see Workspace.sketch
     enum SketchResult { case tree(SketchTree), none, notNow }
 
     func sketch(_ values: [String: Double]) async -> SketchResult {

@@ -1,4 +1,4 @@
-import Shapes
+import LetCAD
 
 // The cap, with a lip below it that slides into the cup. It stands on the bottom of its lip at z = 0.
 struct Cap: Solid {

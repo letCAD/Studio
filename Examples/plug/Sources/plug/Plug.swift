@@ -1,4 +1,4 @@
-import Shapes
+import LetCAD
 
 // A push-in cover for a 5 mm hole, like the ones that hide cam-lock screws in flat-pack furniture.
 // A domed head sits on the panel, the stem below it grips the hole with four ribs and a split

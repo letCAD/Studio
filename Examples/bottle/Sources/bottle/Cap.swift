@@ -1,5 +1,5 @@
 import Foundation
-import Shapes
+import LetCAD
 
 // The screw cap: a knurled cylinder with the thread's groove inside, the name engraved on top and a loop to
 // clip it to a bag. The threads are fixed to z = 0, so the cap is drawn where it sits on the bottle, and its groove
