@@ -28,12 +28,13 @@ final class Preview {
         var color = SIMD4<Float>(0.5, 0.6, 0.75, 1)  // linear
         var lo = SIMD4<Float>(repeating: 0), hi = SIMD4<Float>(repeating: 0)  // the box around the part
         var clip = SIMD4<Float>(0, 0, 1, 0)  // the cut: dropped where dot(xyz, p) > w
-        var flags = SIMD4<Float>(repeating: 0)  // x: the cut is on
+        var flags = SIMD4<Float>(repeating: 0)  // x: the cut is on, y: how wide the lines along its edges are, in pixels
+        var line = SIMD4<Float>(0, 0, 0, 1)  // their colour, linear
     }
 
     // the parts it draws; the rest, raw shapes and parts that can't compile, keep their meshes
     @discardableResult
-    func show(_ tree: SketchTree?, device: MTLDevice?, model: SCNNode, colors: [String: Int], hidden: Set<String>, cut: SIMD4<Float>?) -> Set<String> {
+    func show(_ tree: SketchTree?, device: MTLDevice?, model: SCNNode, pixels: CGFloat, colors: [String: Int], hidden: Set<String>, cut: SIMD4<Float>?) -> Set<String> {
         var names: Set<String> = []
         for piece in pieces.values { piece.node.isHidden = true }
         guard let tree, let device else { shown = []; return [] }
@@ -62,6 +63,9 @@ final class Preview {
             piece.uniforms.toModel = toWorld.inverse
             piece.uniforms.clip = cut ?? SIMD4(0, 0, 1, 0)
             piece.uniforms.flags.x = cut == nil ? 0 : 1
+            piece.uniforms.flags.y = Float(EdgeLines.Kind.sharp.width * pixels)
+            let own = piece.uniforms.color
+            piece.uniforms.line = SIMD4(EdgeLines.line(SIMD3(own.x, own.y, own.z), Float(EdgeLines.Kind.sharp.strength)), 1)
             piece.node.isHidden = hidden.contains(part.name)
         }
         shown = names
@@ -128,8 +132,22 @@ final class Preview {
     // the distance functions, as in the browser's sketch.js, with the numbers passed along as `U`
     static let header = """
         #include <metal_stdlib>
-        #include <SceneKit/scn_metal>
         using namespace metal;
+
+        // from SceneKit's scn_metal, field for field: that header comes with Xcode and isn't found when an app compiles a shader
+        enum { SCNVertexSemanticPosition };
+        struct SCNSceneBuffer {
+          float4x4 viewTransform, inverseViewTransform, projectionTransform, viewProjectionTransform, viewToCubeTransform, lastFrameViewProjectionTransform;
+          float4 ambientLightingColor, fogColor;
+          float3 fogParameters;
+          float2 inverseResolution;
+          float time, sinTime, cosTime, random01, motionBlurIntensity, environmentIntensity;
+          float4x4 inverseProjectionTransform, inverseViewProjectionTransform;
+          float2 nearFar;
+          float4 viewportSize;
+          float4x4 inverseTransposeViewTransform;
+          float4 clusterScale;
+        };
 
         static float3 xf(constant float4* U, int k, float3 p) { return float3(dot(U[k].xyz, p) + U[k].w, dot(U[k + 1].xyz, p) + U[k + 1].w, dot(U[k + 2].xyz, p) + U[k + 2].w); }
         static float dot2(float2 v) { return dot(v, v); }
@@ -219,7 +237,7 @@ final class Preview {
 
         struct SketchUniforms {
           float4x4 toModel, toWorld;
-          float4 color, lo, hi, clip, flags;
+          float4 color, lo, hi, clip, flags, line;
         };
         struct SketchNodeBuffer { float4x4 modelTransform; };
         struct SketchIn { float3 position [[attribute(SCNVertexSemanticPosition)]]; };
@@ -245,6 +263,20 @@ final class Preview {
           float3 a = (u.lo.xyz - ro) * inv, b = (u.hi.xyz - ro) * inv;
           float3 lo = min(a, b), hi = max(a, b);
           return float2(max(max(lo.x, lo.y), max(lo.z, 0.0)), min(min(hi.x, hi.y), hi.z));
+        }
+
+        // how much of the pixel an edge covers, as in the browser's sketch.js: beside a corner, a step along the surface one
+        // way leaves it and a step the other way doesn't
+        static float edgeAt(constant float4* U, float3 p, float3 n, float w) {
+          p -= n * shape(p, U);
+          float here = shape(p, U), off = 0.0;
+          float3 across = normalize(abs(n.z) < 0.7 ? cross(n, float3(0.0, 0.0, 1.0)) : cross(n, float3(1.0, 0.0, 0.0))), up = cross(n, across);
+          for (int i = 0; i < 4; i++) {
+            float a = float(i) * 0.7853982;
+            float3 along = (across * cos(a) + up * sin(a)) * w;
+            off = max(off, abs(0.5 * (shape(p + along, U) + shape(p - along, U)) - here));
+          }
+          return smoothstep(0.15, 0.3, off / w);
         }
 
         fragment SketchOut sketchFragment(SketchVary in [[stage_in]], constant SCNSceneBuffer& scn_frame [[buffer(0)]],
@@ -277,9 +309,12 @@ final class Preview {
           float lambert = max(dot(n, light), 0.0) * 2.2;
           float spec = pow(max(dot(n, normalize(light - rd)), 0.0), 24.0) * 0.12 * lambert;
           float3 albedo = u.color.rgb;
-          if (u.flags.x > 0.5 && abs(dot(u.clip.xyz, p) - u.clip.w) < max(0.001 * t, 0.004)) albedo *= 0.75;  // the cut face
+          bool cut = u.flags.x > 0.5 && abs(dot(u.clip.xyz, p) - u.clip.w) < max(0.001 * t, 0.004);
+          if (cut) albedo *= 0.75;
+          float wide = u.flags.y * t * 2.0 / (scn_frame.projectionTransform[1][1] * scn_frame.viewportSize.y);
+          float line = cut ? 0.0 : edgeAt(U, p, n, wide);
           SketchOut out;
-          out.color = float4(albedo * (hemi + lambert) / 3.14159265 + spec, u.color.a);
+          out.color = float4(mix(albedo * (hemi + lambert) / 3.14159265 + spec, u.line.rgb, line), u.color.a);
           float4 clip = scn_frame.viewProjectionTransform * (u.toWorld * float4(p, 1.0));
           out.depth = clip.z / clip.w;
           return out;

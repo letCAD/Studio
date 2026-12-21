@@ -18,6 +18,7 @@ struct Report: Decodable, Equatable {
         let volume: Double
         let color: Int?
         var explode: [Double]?  // where it goes when the model is exploded, in mm at full spread
+        var edges: String?  // the file with the lines along its edges, nil from an older c2c
         var id: String { name }
     }
     // a direction to look from, the first is where the camera starts

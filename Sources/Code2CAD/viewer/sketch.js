@@ -6,6 +6,7 @@
 // its numbers in a uniform array, so a shader is compiled again only when the part changes shape, not when a size changes.
 
 import * as THREE from 'three';
+import { lineColor, strengths, widths } from './edges.js';
 
 // ---- the shader
 
@@ -108,6 +109,8 @@ precision highp float;
 uniform vec4 U[${compiled.numbers.length / 4}];
 uniform vec3 uOffset, uMin, uMax;  // where the part is moved to, and the box around it before that
 uniform vec4 uColor;               // linear, and how opaque
+uniform vec3 uLine;                // the colour of its edges
+uniform float uLineWidth, uHeight; // in pixels
 uniform vec4 uClip;
 uniform float uClipOn;
 uniform mat4 uProjection;
@@ -160,6 +163,23 @@ vec3 shade(vec3 p, vec3 n, vec3 rd, vec3 albedo) {
   return albedo * (hemi + lambert) / 3.14159265 + spec;
 }
 
+// how much of the pixel an edge covers: beside a corner, a step along the surface one way leaves it and a step the other
+// way doesn't, while on a flat face both stay and on a round one both hardly leave it. The step is a line's width, so
+// lines are as wide on screen however far the part is
+float edgeAt(vec3 p, vec3 n, float t) {
+  float w = uLineWidth * t * 2.0 / (uProjection[1][1] * uHeight);
+  p -= uOffset;
+  p -= n * shape(p);  // the ray stops a little before the surface
+  float here = shape(p), off = 0.0;
+  vec3 u = normalize(abs(n.z) < 0.7 ? cross(n, vec3(0.0, 0.0, 1.0)) : cross(n, vec3(1.0, 0.0, 0.0))), v = cross(n, u);
+  for (int i = 0; i < 4; i++) {
+    float a = float(i) * 0.7853982;
+    vec3 step = (u * cos(a) + v * sin(a)) * w;
+    off = max(off, abs(0.5 * (shape(p + step) + shape(p - step)) - here));
+  }
+  return smoothstep(0.15, 0.3, off / w);
+}
+
 float depthOf(vec3 p) {
   vec4 clip = uProjection * viewMatrix * vec4(p, 1.0);
   return clip.z / clip.w * 0.5 + 0.5;
@@ -173,8 +193,11 @@ void main() {
   vec3 p = ro + rd * t;
   vec3 albedo = uColor.rgb;
   // a face made by the cut is flat and a little darker, as on the meshes
-  if (uClipOn > 0.5 && abs(dot(uClip.xyz, p) + uClip.w) < max(0.001 * t, 0.004)) albedo *= 0.75;
-  fragColor = linearToOutputTexel(vec4(shade(p, normalAt(p, t), rd, albedo), uColor.a));
+  bool cut = uClipOn > 0.5 && abs(dot(uClip.xyz, p) + uClip.w) < max(0.001 * t, 0.004);
+  if (cut) albedo *= 0.75;
+  vec3 n = normalAt(p, t);
+  float line = cut ? 0.0 : edgeAt(p, n, t);
+  fragColor = linearToOutputTexel(vec4(mix(shade(p, n, rd, albedo), uLine, line), mix(uColor.a, 1.0, line * 0.4)));
   gl_FragDepth = depthOf(p);
 }`;
 }
@@ -186,7 +209,7 @@ export class SketchView {
     this.maxUniforms = maxUniforms;
     this.group = new THREE.Group();
     this.pieces = new Map();  // by part name
-    this.shared = { uClip: { value: new THREE.Vector4() }, uClipOn: { value: 0 }, uProjection: { value: new THREE.Matrix4() }, uLight: { value: new THREE.Vector3(0, 0, 1) } };
+    this.shared = { uClip: { value: new THREE.Vector4() }, uClipOn: { value: 0 }, uProjection: { value: new THREE.Matrix4() }, uLineWidth: { value: 1 }, uHeight: { value: 1 }, uLight: { value: new THREE.Vector3(0, 0, 1) } };
     scene.add(this.group);
   }
 
@@ -196,7 +219,7 @@ export class SketchView {
       glslVersion: THREE.GLSL3, side: THREE.BackSide, depthWrite: true,
       uniforms: {
         U: { value: new Float32Array(4) }, uOffset: { value: new THREE.Vector3() }, uMin: { value: new THREE.Vector3() }, uMax: { value: new THREE.Vector3() },
-        uColor: { value: new THREE.Vector4() }, ...this.shared,
+        uColor: { value: new THREE.Vector4() }, uLine: { value: new THREE.Color() }, ...this.shared,
       },
       vertexShader, fragmentShader: 'void main() {}',
     }));
@@ -204,6 +227,8 @@ export class SketchView {
     mesh.renderOrder = 50;
     mesh.onBeforeRender = (renderer, scene, camera) => {
       this.shared.uProjection.value.copy(camera.projectionMatrix);
+      this.shared.uHeight.value = renderer.domElement.height;
+      this.shared.uLineWidth.value = widths.sharp * renderer.getPixelRatio();
       if (this.lamp) this.shared.uLight.value.copy(this.lamp.getWorldPosition(new THREE.Vector3())).normalize();
     };
     this.pieces.set(name, mesh);
@@ -232,6 +257,7 @@ export class SketchView {
       material.transparent = clear > 0;
       u.U.value = compiled.numbers;
       u.uColor.value.set(c.r, c.g, c.b, 1 - clear);
+      u.uLine.value.copy(lineColor(c, strengths.sharp));
       u.uOffset.value.set(...(look.offset ?? [0, 0, 0]));
       const box = new THREE.Box3(new THREE.Vector3(...part.bounds.slice(0, 3)), new THREE.Vector3(...part.bounds.slice(3))).expandByScalar(0.05);
       u.uMin.value.copy(box.min);
