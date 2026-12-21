@@ -124,6 +124,23 @@ private let model = """
         #expect(colors.sizes == ["cap.height": "Cap", "body.length": "Body"])
     }
 
+    // what the Mac app paints and the assembly STEP is coloured with
+    @Test func aPartsColourIsItsMarkThenItsJsonThenItsLayers() {
+        let colors = ColorAssignment(marks: marks,
+                                     parts: [("cap", 0x111111, "Cap"), ("body", nil, "Body"), ("body_rib", 0x123456, "Body"), ("screw", nil, "Bought"), ("nut", nil, "Nowhere")],
+                                     layers: [("Cap", "Model.swift", "struct Cap"), ("Body", "Model.swift", "struct Body"), ("Bought", nil, nil)],
+                                     sizes: [])
+        let layers = [(label: "Cap", color: 0xaaaaaa), (label: "Body", color: 0xbbbbbb), (label: "Bought", color: 0xd9c65a)]
+        func color(_ name: String, _ json: Int?, _ layer: String) -> Int {
+            colors.color(ofPart: name, json: json, layer: layer, marks: marks, layers: layers)
+        }
+        #expect(color("cap", 0x111111, "Cap") == 0xe8994a)  // marked for the part, over code2cad.json
+        #expect(color("body", nil, "Body") == 0x5b8ec4)  // its layer's mark
+        #expect(color("body_rib", 0x123456, "Body") == 0x123456)  // code2cad.json's, over the layer's mark
+        #expect(color("screw", nil, "Bought") == 0xd9c65a)  // its layer's colour
+        #expect(color("nut", nil, "Nowhere") == 0x8fa6bf)  // no layer at all
+    }
+
     @Test func partNamesMatchWithStars() {
         #expect(glob("screw*", "screw_m3"))
         #expect(glob("*_left", "arm_left"))

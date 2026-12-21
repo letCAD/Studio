@@ -36,8 +36,8 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
             let out = URL(fileURLWithPath: arguments.dropFirst().first ?? "out")
             let standard = try defaults.map { try D(overrides: $0, checked: false) } ?? D()
             let model = try file.map { try D(overrides: $0, on: standard) } ?? standard
-            let requirements = scanSizes(place.texts()).requirements
-            let report = try build(model, standard: standard, config: try Config.load(place.folder), requirements: requirements, into: out, draft: draft, only: only, launched: launched)
+            let scan = scanSizes(place.texts())
+            let report = try build(model, standard: standard, config: try Config.load(place.folder), requirements: scan.requirements, colors: scan.colors, into: out, draft: draft, only: only, launched: launched)
             for part in report.parts { print("\(part.name): \(mm(part.volume)) cm3") }
             for line in report.info { print(line) }
             for note in report.notes { print("note: \(note)") }

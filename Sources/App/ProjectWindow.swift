@@ -85,7 +85,7 @@ private struct ModelScreen: View {
         .toolbar {
             ToolbarItemGroup {
                 Button { workspace.exportAll() } label: { Label("Export", systemImage: "square.and.arrow.up") }
-                    .help("Export every part as STL and STEP (⌘E)")
+                    .help("Export every part as STL and STEP, and the whole model as one assembly STEP (⌘E)")
                     .disabled(workspace.exporting)
                 Button { workspace.openInBrowser() } label: { Label("Browser", systemImage: "safari") }
                     .help("Open this model in the browser viewer too")

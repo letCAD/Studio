@@ -15,10 +15,10 @@ private struct TwoBoxes: Design {
 }
 
 @Suite struct ExportFolderTests {
-    private func built(draft: Bool) throws -> (URL, Report) {
+    private func built(draft: Bool, config json: String = "{}", colors: [ColorMark] = [], only: Set<String>? = nil) throws -> (URL, Report) {
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("code2cad-export-\(UUID().uuidString)")
-        let config = try JSONDecoder().decode(Config.self, from: Data("{}".utf8))
-        return (out, try build(TwoBoxes(), config: config, into: out, draft: draft))
+        let config = try JSONDecoder().decode(Config.self, from: Data(json.utf8))
+        return (out, try build(TwoBoxes(), config: config, colors: colors, into: out, draft: draft, only: only))
     }
 
     private func exists(_ out: URL, _ file: String) -> Bool {
@@ -30,7 +30,7 @@ private struct TwoBoxes: Design {
         defer { try? FileManager.default.removeItem(at: out) }
         #expect(report.parts.map(\.file) == ["stl/lid.stl", "stl/base.stl"])
         #expect(report.references.map(\.file) == ["stl/reference/board.stl"])
-        for file in ["stl/lid.stl", "stl/base.stl", "step/lid.step", "step/base.step", "stl/reference/board.stl", "step/reference/board.step", "report.json"] {
+        for file in ["stl/lid.stl", "stl/base.stl", "step/lid.step", "step/base.step", "stl/reference/board.stl", "step/reference/board.step", "assembly.step", "report.json"] {
             #expect(exists(out, file), "\(file) is missing")
         }
         for file in ["lid.stl", "lid.step", "reference"] { #expect(!exists(out, file), "\(file) is in the old place") }
@@ -41,5 +41,53 @@ private struct TwoBoxes: Design {
         defer { try? FileManager.default.removeItem(at: out) }
         #expect(exists(out, "stl/lid.stl"))
         #expect(!exists(out, "step"))
+        #expect(!exists(out, "assembly.step"))
+    }
+
+    // the lid takes the colour marked in the code, the base code2cad.json's, the board its layer's
+    @Test func theAssemblyStepHoldsEveryPartNamedAndColoured() throws {
+        let json = #"""
+        {"title": "Two boxes", "layers": [{"label": "Case", "color": "#ff0000", "parts": ["lid", "base"]}], "parts": [{"match": "base", "color": "#00ff00"}]}
+        """#
+        let lid = ColorMark(key: "Lid.color", owner: "Lid", field: "color", file: "Model.swift", value: "#0000ff", parts: ["lid"], line: 0, column: 0)
+        let (out, report) = try built(draft: false, config: json, colors: [lid])
+        defer { try? FileManager.default.removeItem(at: out) }
+        #expect(report.problems.isEmpty, "\(report.problems)")
+        let file = out.appendingPathComponent("assembly.step")
+        #expect(exists(out, "assembly.step"))
+        #expect(exists(out, "step/lid.step"), "the part STEPs are still written")
+
+        let doc = try Document.loadSTEP(from: file)
+        #expect(doc.lengthUnit?.scale == 1, "not in millimetres: \(String(describing: doc.lengthUnit))")
+        let roots = doc.rootNodes
+        #expect(roots.count == 1, "one assembly, not loose parts")
+        let root = try #require(roots.first)
+        #expect(root.name == "Two boxes")
+        #expect(root.isAssembly)
+        #expect(root.children.map(\.name) == ["lid", "base", "reference"])
+        let reference = try #require(root.children.last)
+        #expect(reference.referredNode?.children.map(\.name) ?? reference.children.map(\.name) == ["board"])
+
+        // the colour sits on the part, which each instance refers to
+        func rgb(_ node: AssemblyNode) -> Int? {
+            guard let c = node.color ?? node.referredNode?.color else { return nil }
+            return [c.red, c.green, c.blue].reduce(0) { $0 << 8 | Int(($1 * 255).rounded()) }
+        }
+        let byName = Dictionary(root.children.map { ($0.name ?? "", $0) }, uniquingKeysWith: { a, _ in a })
+        #expect(byName["lid"].flatMap(rgb) == 0x0000ff)
+        #expect(byName["base"].flatMap(rgb) == 0x00ff00)
+        let board = try #require((reference.referredNode ?? reference).children.first)
+        #expect(rgb(board) == 0xd9c65a)  // not printed, the layer code2CAD makes for bought parts
+
+        // shapes where the model has them: the base 30 mm along
+        let bounds = try #require(byName["base"]?.shape?.bounds)
+        #expect(abs(bounds.min.x - 30) < 1e-3 && abs(bounds.max.x - 40) < 1e-3)
+    }
+
+    @Test func aFocusedBuildWritesNoAssembly() throws {
+        let (out, _) = try built(draft: false, only: ["lid"])
+        defer { try? FileManager.default.removeItem(at: out) }
+        #expect(exists(out, "step/lid.step"))
+        #expect(!exists(out, "assembly.step"))
     }
 }
