@@ -1,3 +1,4 @@
+import Code2CADCore
 import Foundation
 
 // What the viewer server answers on /state, the same JSON the browser viewer reads.
@@ -8,6 +9,7 @@ struct EngineState: Decodable {
     let base: String?  // where the shown model's files are served, /out/ or /preview/<name>/
     let report: Report?
     let code: Double  // changes when a source file does
+    var colors: [ColorMark]?  // marked in the code, painted over the report's colours
 }
 
 struct Report: Decodable, Equatable {
@@ -18,7 +20,7 @@ struct Report: Decodable, Equatable {
         var id: String { name }
     }
     struct Value: Decodable, Equatable, Identifiable {
-        let key, group, label: String
+        let key, group, label, owner, field: String
         let min, max, value, standard: Double
         let toggle: Bool
         var choices: [Double]?
@@ -31,8 +33,10 @@ struct Report: Decodable, Equatable {
             let part: String
             let other: String?
             let value: Double
+            let points: [[Double]]
         }
-        let key, group, label: String
+        let key, group, label, file: String
+        let line: Int  // of its let, from 0
         let value: Double
         let check: String?  // wall or gap, nil when it drives the geometry
         let status: String  // drives, met, failed or unchecked
@@ -44,7 +48,13 @@ struct Report: Decodable, Equatable {
     struct Layer: Decodable, Equatable {
         let label: String
         let color: Int
-        let visible: Bool
+        let printed, visible: Bool
+        let file, find: String?  // where its code is: a file and text in it
+    }
+    // how near parts come, measured in exact builds of everything
+    struct Clearance: Decodable, Equatable {
+        let gap, reach: Double
+        let fits: [FitList.Fit]
     }
     let id: String
     let draft: Bool
@@ -58,9 +68,18 @@ struct Report: Decodable, Equatable {
     var values: [Value] = []
     var layers: [Layer] = []
     var requirements: [Requirement]?
+    var clearance: Clearance?
+}
+
+extension FitList.Fit: @retroactive Equatable {
+    public static func == (a: Self, b: Self) -> Bool {
+        (a.a, a.b, a.kind, a.distance, a.volume) == (b.a, b.b, b.kind, b.distance, b.volume) && a.file == b.file && a.expected == b.expected && a.points == b.points
+    }
 }
 
 // a Swift file of the model, from /code
 struct SourceFile: Decodable, Equatable {
+    struct Git: Decodable, Equatable { var hunks: [GitHunk] = [] }
     let name, text: String
+    var git: Git?  // the lines that differ from the last commit, nil outside git
 }

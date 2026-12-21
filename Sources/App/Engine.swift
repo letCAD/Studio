@@ -41,7 +41,8 @@ final class Engine: ObservableObject {
     @Published private(set) var report: Report?
     @Published private(set) var meshes: [String: Mesh] = [:]  // by part name, for the report shown
     @Published private(set) var files: [SourceFile] = []
-    @Published private(set) var shapesWords: [String] = []  // names in the Shapes library, for completion
+    @Published private(set) var symbols = Completion.Symbols()  // the Shapes library's names, for completion
+    @Published private(set) var fitMeshes: [String: Mesh] = [:]  // the overlaps between parts, by file
     @Published private(set) var port: UInt16?
 
     private var process: Process?
@@ -164,29 +165,28 @@ final class Engine: ObservableObject {
         }
         guard let report = state.report, let base = state.base, report.id != shownId else { return }
         shownId = report.id
+        let files = (report.parts + report.references).map { ($0.name, $0.file) } + (report.clearance?.fits ?? []).compactMap { $0.file.map { ("fit:" + $0, $0) } }
         var meshes: [String: Mesh] = [:]
         await withTaskGroup(of: (String, Mesh?).self) { group in
-            for part in report.parts + report.references {
-                let url = self.url!.appendingPathComponent(base + part.file)
-                let name = part.name
+            for (name, file) in files {
+                let url = self.url!.appendingPathComponent(base + file)
                 group.addTask { (name, await Mesh.load(url)) }
             }
             for await (name, mesh) in group { meshes[name] = mesh }
         }
         // a newer report may have come meanwhile; the latest one wins
         guard shownId == report.id else { return }
-        self.meshes = meshes
+        self.fitMeshes = Dictionary(uniqueKeysWithValues: meshes.filter { $0.key.hasPrefix("fit:") }.map { (String($0.key.dropFirst(4)), $0.value) })
+        self.meshes = meshes.filter { !$0.key.hasPrefix("fit:") }
         self.report = report
     }
 
+    // read with Code2CADCore's Completion, as the server does for the browser
     private func loadShapes() async {
         struct File: Decodable { let text: String }
         guard let files: [File] = await get("/shapes") else { return }
-        var words = Set<String>()
-        for file in files {
-            for found in file.text.matches(of: #/(?:func|var|let|case|struct|enum|class)\s+([A-Za-z_]\w*)/#) { words.insert(String(found.1)) }
-        }
-        shapesWords = words.sorted()
+        let texts = files.map(\.text)
+        symbols = await Task.detached { Completion.symbols(texts) }.value
     }
 
     private func get<T: Decodable>(_ path: String) async -> T? {
@@ -197,13 +197,74 @@ final class Engine: ObservableObject {
 
     @discardableResult
     private func post(_ path: String, _ body: some Encodable) async -> Bool {
-        guard let url = url?.appendingPathComponent(path) else { return false }
+        await send(path, body)?.status == 200
+    }
+
+    // the answer and its status, nil when the server can't be reached
+    private func send(_ path: String, _ body: some Encodable) async -> (status: Int, data: Data)? {
+        guard let url = url?.appendingPathComponent(path) else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONEncoder().encode(body)
-        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
-        return (response as? HTTPURLResponse)?.statusCode == 200
+        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return nil }
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+    }
+
+    // slider values into the Swift files, only where they still have the old numbers
+    func write(_ edits: [NumberEdit]) async -> Bool {
+        let done = await post("/numbers", edits)
+        if done, let files: [SourceFile] = await get("/code") { self.files = files }
+        return done
+    }
+
+    // the edges a click on the model takes, and the rule for them: the program finds them, see Server.pick
+    struct PickAnswer: Decodable {
+        let edges: [[[Double]]]?
+        let rule: String?
+        let count: Int?
+        let stable: Bool?
+        let picked: String?  // edge, edges or face
+        let error: String?
+    }
+
+    struct PickRequest: Encodable {
+        struct Pick: Encodable {
+            let file: String?
+            let line: Int?
+            let part: String
+            let points: [[Double]]
+            let reach: Double
+        }
+        let values: [String: Double]
+        let pick: Pick
+    }
+
+    enum PickResult { case answer(PickAnswer), busy, failed, offline }
+
+    func pick(_ request: PickRequest) async -> PickResult {
+        guard let (status, data) = await send("/pick", request) else { return .offline }
+        if status == 409 { return .busy }
+        guard status == 200, let answer = try? JSONDecoder().decode(PickAnswer.self, from: data) else { return .failed }
+        return .answer(answer)
+    }
+
+    // what a size changes: the server builds a draft with it nudged, and compares them with Code2CADCore's SurfaceChanges
+    struct Change { let name: String; let moves: Bool; let mesh: Mesh }
+
+    enum NudgeResult { case changes([Change]), restart, failed, notNow }
+
+    func nudge(_ key: String) async -> NudgeResult {
+        struct Answer: Decodable { struct Part: Decodable { let name: String; let moves: Bool; let file: String }; let parts: [Part] }
+        guard let (status, data) = await send("/nudge", [key]) else { return .notNow }
+        if status == 404 { return .restart }
+        if status == 422 { return .failed }
+        guard status == 200, let answer = try? JSONDecoder().decode(Answer.self, from: data), let url else { return .notNow }
+        var out: [Change] = []
+        for part in answer.parts {
+            if let mesh = await Mesh.load(url.appendingPathComponent(part.file)) { out.append(Change(name: part.name, moves: part.moves, mesh: mesh)) }
+        }
+        return .changes(out)
     }
 
     // builds these sizes: a draft first, then the exact model. While a slider moves, only the last value is sent

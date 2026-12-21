@@ -1,4 +1,5 @@
 import AppKit
+import Code2CADCore
 import SceneKit
 import SwiftUI
 
@@ -70,19 +71,42 @@ struct Mesh: Sendable {
     }
 }
 
-// the colour of a part: its own, else its layer's, else the browser viewer's grey blue
-func partColor(_ part: Report.Part, _ report: Report) -> NSColor {
-    let rgb = part.color ?? report.layers.first { $0.label == part.layer }?.color ?? 0x8fa6bf
-    return NSColor(srgbRed: CGFloat((rgb >> 16) & 0xff) / 255, green: CGFloat((rgb >> 8) & 0xff) / 255, blue: CGFloat(rgb & 0xff) / 255, alpha: 1)
+func nsColor(_ rgb: Int, alpha: CGFloat = 1) -> NSColor {
+    NSColor(srgbRed: CGFloat((rgb >> 16) & 0xff) / 255, green: CGFloat((rgb >> 8) & 0xff) / 255, blue: CGFloat(rgb & 0xff) / 255, alpha: alpha)
+}
+
+// what is drawn over the parts
+struct Overlays: Equatable {
+    var fits: [(item: FitList.Item, fit: FitList.Fit)] = []  // overlaps in red, close pairs in orange, expected in grey
+    var pickedFit: Int?
+    var changes: [String] = []  // the changed surfaces' parts, see `changeMeshes`
+    var edges: [[SIMD3<Float>]] = []  // an edge rule's edges, in orange
+    static func == (a: Self, b: Self) -> Bool {
+        a.fits.map(\.item) == b.fits.map(\.item) && a.pickedFit == b.pickedFit && a.changes == b.changes && a.edges == b.edges
+    }
+}
+
+// the section cut: along an axis, at a share of the model's size, keeping one side or the other
+struct Cut: Equatable {
+    var axis: Int
+    var at: Double  // 0...1
+    var flipped: Bool
 }
 
 // The model in SceneKit, which draws with Metal. Drag to turn, scroll or pinch to zoom, ⌥ or two fingers to pan.
+// ⌥-click an edge or a face to write its edge rule, click a part to select it.
 struct ModelView: NSViewRepresentable {
     let report: Report?
     let meshes: [String: Mesh]
+    let colors: [String: Int]  // by part
     let hidden: Set<String>
     let selected: String?
     let resetToken: Int  // changes to put the camera back
+    var cut: Cut?
+    var overlays = Overlays()
+    var fitMeshes: [String: Mesh] = [:]
+    var changeMeshes: [String: Mesh] = [:]
+    var onClick: (_ part: String?, _ point: SIMD3<Double>, _ reach: Double, _ option: Bool, _ shift: Bool) -> Void = { _, _, _, _, _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -96,11 +120,15 @@ struct ModelView: NSViewRepresentable {
         view.defaultCameraController.interactionMode = .orbitTurntable
         view.defaultCameraController.inertiaEnabled = true
         view.pointOfView = context.coordinator.camera
+        let click = NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.clicked(_:)))
+        view.addGestureRecognizer(click)
+        context.coordinator.view = view
         return view
     }
 
     func updateNSView(_ view: SCNView, context: Context) {
         let coordinator = context.coordinator
+        coordinator.onClick = onClick
         if let report, coordinator.shownId != report.id {
             coordinator.show(report, meshes)
             if !coordinator.framed { coordinator.frame(view); coordinator.framed = true }
@@ -109,25 +137,41 @@ struct ModelView: NSViewRepresentable {
             coordinator.resetToken = resetToken
             coordinator.frame(view)
         }
-        for node in coordinator.model.childNodes {
-            node.isHidden = hidden.contains(node.name ?? "")
+        for node in coordinator.parts.childNodes {
+            let name = node.name ?? ""
+            node.isHidden = hidden.contains(name)
             let material = node.geometry?.firstMaterial
-            material?.emission.contents = node.name == selected ? NSColor.systemPink.withAlphaComponent(0.35) : NSColor.black
+            material?.diffuse.contents = nsColor(colors[name] ?? 0x8fa6bf)
+            material?.emission.contents = name == selected ? NSColor.systemPink.withAlphaComponent(0.35) : NSColor.black
         }
+        if coordinator.overlays != overlays || coordinator.overlayMeshes != Set(fitMeshes.keys).union(changeMeshes.keys) {
+            coordinator.draw(overlays, fitMeshes, changeMeshes)
+        }
+        coordinator.setCut(cut)
     }
 
     @MainActor
-    final class Coordinator {
+    final class Coordinator: NSObject {
         let scene = SCNScene()
         let model = SCNNode()  // in the model's millimetres, Z up as in code2CAD
+        let parts = SCNNode()
+        let overlayRoot = SCNNode()
         let camera = SCNNode()
+        weak var view: SCNView?
         var shownId: String?
         var framed = false
         var resetToken = 0
+        var overlays = Overlays()
+        var overlayMeshes = Set<String>()
+        var cut: Cut?
+        var onClick: (String?, SIMD3<Double>, Double, Bool, Bool) -> Void = { _, _, _, _, _ in }
 
-        init() {
+        override init() {
+            super.init()
             model.eulerAngles.x = -.pi / 2  // SceneKit is Y up
             scene.rootNode.addChildNode(model)
+            model.addChildNode(parts)
+            model.addChildNode(overlayRoot)
             camera.camera = SCNCamera()
             camera.camera?.automaticallyAdjustsZRange = true
             camera.camera?.fieldOfView = 35
@@ -151,30 +195,160 @@ struct ModelView: NSViewRepresentable {
             camera.addChildNode(head)
         }
 
+        // a material that the section cut can cut: the shader drops what is on the far side of the plane
+        static func material(_ color: NSColor, transparency: CGFloat = 1) -> SCNMaterial {
+            let material = SCNMaterial()
+            material.lightingModel = .blinn
+            material.diffuse.contents = color
+            material.specular.contents = NSColor(white: 0.25, alpha: 1)
+            material.shininess = 0.3
+            material.isDoubleSided = true
+            material.transparency = transparency
+            material.shaderModifiers = [.fragment: cutShader]
+            material.setValue(NSValue(scnVector4: SCNVector4(0, 0, 1, 1e9)), forKey: "cutPlane")
+            return material
+        }
+
+        // the point in the part's own space, which is the model's: drop it beyond the plane
+        static let cutShader = """
+            #pragma arguments
+            float4 cutPlane;
+            #pragma body
+            float4 local = scn_node.inverseModelViewTransform * float4(_surface.position, 1.0);
+            if (dot(local.xyz, cutPlane.xyz) > cutPlane.w) { discard_fragment(); }
+            """
+
         func show(_ report: Report, _ meshes: [String: Mesh]) {
             shownId = report.id
-            model.childNodes.forEach { $0.removeFromParentNode() }
+            parts.childNodes.forEach { $0.removeFromParentNode() }
             for part in report.parts + report.references {
                 guard let mesh = meshes[part.name] else { continue }
                 let geometry = mesh.geometry()
-                let material = SCNMaterial()
-                material.lightingModel = .blinn
-                material.diffuse.contents = partColor(part, report)
-                material.specular.contents = NSColor(white: 0.25, alpha: 1)
-                material.shininess = 0.3
-                material.isDoubleSided = true
                 // bought parts are shown, not made: a little see-through, as in the browser
-                if report.references.contains(where: { $0.name == part.name }) { material.transparency = 0.6 }
-                geometry.materials = [material]
+                geometry.materials = [Self.material(.gray, transparency: report.references.contains { $0.name == part.name } ? 0.6 : 1)]
                 let node = SCNNode(geometry: geometry)
                 node.name = part.name
-                model.addChildNode(node)
+                parts.addChildNode(node)
             }
+            cut = nil  // set again for the new materials
+        }
+
+        func setCut(_ asked: Cut?) {
+            guard asked != cut else { return }
+            cut = asked
+            var plane = SCNVector4(0, 0, 1, 1e9)
+            if let asked {
+                let (low, high) = parts.boundingBox
+                let lo = [low.x, low.y, low.z], hi = [high.x, high.y, high.z]
+                let at = lo[asked.axis] + (hi[asked.axis] - lo[asked.axis]) * asked.at
+                var n: [CGFloat] = [0, 0, 0]
+                n[asked.axis] = asked.flipped ? -1 : 1
+                plane = SCNVector4(n[0], n[1], n[2], asked.flipped ? -at : at)
+            }
+            let value = NSValue(scnVector4: plane)
+            for node in parts.childNodes + overlayRoot.childNodes { node.geometry?.materials.forEach { $0.setValue(value, forKey: "cutPlane") } }
+        }
+
+        func draw(_ overlays: Overlays, _ fitMeshes: [String: Mesh], _ changeMeshes: [String: Mesh]) {
+            self.overlays = overlays
+            overlayMeshes = Set(fitMeshes.keys).union(changeMeshes.keys)
+            overlayRoot.childNodes.forEach { $0.removeFromParentNode() }
+            let (low, high) = parts.boundingBox
+            let size = Float(max(high.x - low.x, high.y - low.y, high.z - low.z, 1))
+            let radius = CGFloat(max(size * 0.004, 0.12))
+            let fitColors = ["overlap": 0xe11d1d, "close": 0xf97316, "expected": 0x9ca3af]
+            for (item, fit) in overlays.fits {
+                let rgb = fitColors[item.kind] ?? 0xe11d1d
+                let big: CGFloat = item.index == overlays.pickedFit ? 1.8 : 1
+                if let file = fit.file, let mesh = fitMeshes[file] {
+                    add(mesh, color: nsColor(rgb), seeThrough: item.index == overlays.pickedFit ? 0.6 : 0.4)
+                    continue
+                }
+                guard let points = fit.points, points.count == 2 else { continue }
+                let (p, q) = (vector(points[0]), vector(points[1]))
+                for at in fit.distance > 0 ? [p, q] : [p] {
+                    let dot = SCNNode(geometry: SCNSphere(radius: radius * big))
+                    dot.geometry?.firstMaterial = unlit(nsColor(rgb))
+                    dot.simdPosition = at
+                    overlayRoot.addChildNode(dot)
+                }
+                if fit.distance > 0 { line([p, q], nsColor(rgb)) }
+            }
+            for name in overlays.changes {
+                if let mesh = changeMeshes[name] { add(mesh, color: NSColor(srgbRed: 0.9, green: 0.09, blue: 0.48, alpha: 1), seeThrough: 0.55) }
+            }
+            for edge in overlays.edges { line(edge, NSColor(srgbRed: 0.98, green: 0.45, blue: 0.09, alpha: 1)) }
+            let wanted = cut
+            cut = nil
+            setCut(wanted)
+        }
+
+        private func vector(_ p: [Double]) -> SIMD3<Float> { SIMD3(Float(p[0]), Float(p[1]), Float(p[2])) }
+
+        private func unlit(_ color: NSColor) -> SCNMaterial {
+            let material = SCNMaterial()
+            material.lightingModel = .constant
+            material.diffuse.contents = color
+            material.readsFromDepthBuffer = false  // seen through the parts in front
+            return material
+        }
+
+        // a surface over the parts: solid where it can be seen, and faintly through what is in front
+        private func add(_ mesh: Mesh, color: NSColor, seeThrough: CGFloat) {
+            let geometry = mesh.geometry()
+            let solid = Self.material(color)
+            solid.emission.contents = color.withAlphaComponent(0.35)
+            let ghost = Self.material(color, transparency: seeThrough)
+            ghost.lightingModel = .constant
+            ghost.readsFromDepthBuffer = false
+            let front = SCNNode(geometry: geometry)
+            front.geometry?.materials = [solid]
+            front.renderingOrder = 10
+            let behind = SCNNode(geometry: geometry.copy() as? SCNGeometry)
+            behind.geometry?.materials = [ghost]
+            behind.renderingOrder = 11
+            overlayRoot.addChildNode(front)
+            overlayRoot.addChildNode(behind)
+        }
+
+        private func line(_ points: [SIMD3<Float>], _ color: NSColor) {
+            guard points.count > 1 else { return }
+            let source = SCNGeometrySource(vertices: points.map { SCNVector3($0) })
+            let indices = (0..<Int32(points.count - 1)).flatMap { [$0, $0 + 1] }
+            let geometry = SCNGeometry(sources: [source], elements: [SCNGeometryElement(indices: indices, primitiveType: .line)])
+            geometry.firstMaterial = unlit(color)
+            let node = SCNNode(geometry: geometry)
+            node.renderingOrder = 20
+            overlayRoot.addChildNode(node)
+        }
+
+        @objc func clicked(_ gesture: NSClickGestureRecognizer) {
+            guard let view else { return }
+            let flags = NSApp.currentEvent?.modifierFlags ?? []
+            let at = gesture.location(in: view)
+            let hits = view.hitTest(at, options: [.searchMode: SCNHitTestSearchMode.all.rawValue, .ignoreHiddenNodes: true])
+                .filter { $0.node.parent === parts }
+                .filter { hit in  // not what the cut took away
+                    guard let cut else { return true }
+                    let p = hit.localCoordinates
+                    let v = [p.x, p.y, p.z][cut.axis]
+                    let (low, high) = parts.boundingBox
+                    let lo = [low.x, low.y, low.z][cut.axis], hi = [high.x, high.y, high.z][cut.axis]
+                    let plane = lo + (hi - lo) * cut.at
+                    return cut.flipped ? v >= plane : v <= plane
+                }
+            guard let hit = hits.first else { return onClick(nil, .zero, 0, flags.contains(.option), flags.contains(.shift)) }
+            let p = hit.localCoordinates
+            // how far from an edge a click still means it: a few pixels at the click
+            let distance = simd_distance(camera.simdWorldPosition, SIMD3<Float>(hit.worldCoordinates))
+            let fov = Float(camera.camera?.fieldOfView ?? 35) * .pi / 180
+            let reach = max(0.05, Double(7 * 2 * distance * tan(fov / 2) / Float(max(view.bounds.height, 1))))
+            onClick(hit.node.name, SIMD3(Double(p.x), Double(p.y), Double(p.z)), reach, flags.contains(.option), flags.contains(.shift))
         }
 
         // looks at the whole model from the front right, above, like the browser's Angle view
         func frame(_ view: SCNView) {
-            let (low, high) = model.boundingBox
+            let (low, high) = parts.boundingBox
             let center = SCNVector3((low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2)
             let world = model.convertPosition(center, to: nil)
             let size = max(high.x - low.x, high.y - low.y, high.z - low.z, 1)

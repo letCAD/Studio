@@ -71,10 +71,17 @@ private struct ModelScreen: View {
             Sidebar(workspace: workspace, engine: engine)
                 .frame(minWidth: 230, idealWidth: 270, maxWidth: 380)
             ZStack(alignment: .bottom) {
-                ModelView(report: engine.report, meshes: engine.meshes, hidden: workspace.hidden, selected: workspace.selected,
-                          resetToken: workspace.resetToken)
+                ModelView(report: engine.report, meshes: engine.meshes, colors: partColors, hidden: workspace.hidden, selected: workspace.selected,
+                          resetToken: workspace.resetToken, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
+                          overlays: overlays, fitMeshes: engine.fitMeshes,
+                          changeMeshes: Dictionary(workspace.changes.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a })) { part, point, reach, option, shift in
+                    if option, let part { workspace.pick(part: part, point: point, reach: reach, adding: shift) } else { workspace.selected = part }
+                }
                 overlay
-                StatusBar(workspace: workspace, engine: engine)
+                VStack(alignment: .leading, spacing: 6) {
+                    if workspace.cutAxis != nil { CutBar(workspace: workspace) }
+                    StatusBar(workspace: workspace, engine: engine)
+                }
             }
             .frame(minWidth: 360)
             if workspace.showCode {
@@ -83,13 +90,22 @@ private struct ModelScreen: View {
             }
         }
         .onChange(of: engine.report?.id) { _ in workspace.reportChanged() }
-        .onChange(of: engine.files.map(\.name)) { _ in workspace.reportChanged() }
+        .onChange(of: engine.files) { _ in workspace.reportChanged() }
+        .onChange(of: engine.state?.colors ?? []) { _ in workspace.refreshShared() }
+        .onExitCommand { workspace.clearPick() }
         .toolbar {
             ToolbarItemGroup {
                 Button { workspace.rebuild() } label: { Label("Rebuild", systemImage: "arrow.clockwise") }
                     .help("Build these sizes again (⌘R)")
                 Button { workspace.resetCamera() } label: { Label("Fit", systemImage: "scope") }
                     .help("Show the whole model (⌘0)")
+                Picker("Cut", selection: $workspace.cutAxis) {
+                    Text("No cut").tag(Int?.none)
+                    Text("Cut X").tag(Int?.some(0))
+                    Text("Cut Y").tag(Int?.some(1))
+                    Text("Cut Z").tag(Int?.some(2))
+                }
+                .help("A section cut through the model")
                 Button { workspace.exportAll() } label: { Label("Export", systemImage: "square.and.arrow.up") }
                     .help("Export every part as STL and STEP (⌘E)")
                     .disabled(workspace.exporting)
@@ -100,6 +116,22 @@ private struct ModelScreen: View {
                     .help("Show or hide the code (⌥⌘0)")
             }
         }
+    }
+
+    private var partColors: [String: Int] {
+        guard let report = engine.report else { return [:] }
+        return Dictionary((report.parts + report.references).map { ($0.name, workspace.color(of: $0)) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    private var overlays: Overlays {
+        var o = Overlays()
+        if workspace.showFit, let summary = workspace.fitSummary, let fits = engine.report?.clearance?.fits {
+            o.fits = summary.items.compactMap { item in item.index < fits.count ? (item, fits[item.index]) : nil }
+        }
+        o.pickedFit = workspace.pickedFit
+        o.changes = workspace.changes.map(\.name)
+        o.edges = workspace.pickedEdges
+        return o
     }
 
     // while there is no model to show yet
@@ -131,6 +163,10 @@ private struct StatusBar: View {
             }
             ForEach(report?.problems ?? [], id: \.self) { Text($0).foregroundStyle(.red).lineLimit(2) }
             ForEach(report?.notes ?? [], id: \.self) { Text($0).foregroundStyle(.secondary).lineLimit(2) }
+            if let note = workspace.pickNote { Text(note.text).foregroundStyle(note.good ? Color.primary : Color.red).lineLimit(3) }
+            if let note = workspace.changeNote, let label = report?.values.first(where: { $0.key == workspace.hovered })?.label {
+                Text("\(label): \(note)").foregroundStyle(.pink)
+            }
             HStack(spacing: 6) {
                 if state?.building != nil || workspace.exporting { ProgressView().controlSize(.small) }
                 Text(status(state, report))
@@ -197,11 +233,37 @@ private struct Sidebar: View {
         let report = engine.report
         List(selection: $workspace.selected) {
             if let requirements = report?.requirements, !requirements.isEmpty {
-                Section("Requirements") {
+                Section {
                     ForEach(requirements) { RequirementRow(requirement: $0) }
+                } header: {
+                    HStack { Text("Requirements"); Spacer(); Text(RequirementText.summary(requirements.map { ($0.status, $0.check) })).foregroundStyle(.secondary) }
                 }
             }
-            ForEach(groups(report?.values ?? []), id: \.name) { group in
+            if let isolated = workspace.isolated, let keys = workspace.reads[isolated], let all = report?.values.count {
+                HStack {
+                    Text(workspace.allSizes ? "All sizes, \(isolated) alone" : "Sizes \(isolated) uses: \(keys.count) of \(all)").font(.caption)
+                    Spacer()
+                    Button(workspace.allSizes ? "Only \(isolated)'s" : "Show all") { workspace.allSizes.toggle() }.buttonStyle(.link).font(.caption)
+                }
+            }
+            if let summary = workspace.fitSummary {
+                Section {
+                    ForEach(workspace.showFit ? summary.items : [], id: \.index) { item in fitRow(item) }
+                    HStack {
+                        Text("Gap").font(.caption)
+                        TextField("", value: Binding(get: { workspace.gap ?? summary.gap }, set: { workspace.gap = max(0, $0) }),
+                                  format: .number.precision(.fractionLength(0...3)))
+                            .frame(width: 60).textFieldStyle(.roundedBorder).controlSize(.small)
+                        Text("mm").font(.caption).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    HStack {
+                        Text("Fit"); Spacer(); Text(summary.text).foregroundStyle(.secondary)
+                        Toggle("", isOn: $workspace.showFit).labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                    }
+                }
+            }
+            ForEach(groups((report?.values ?? []).filter { workspace.listed($0.key) }), id: \.name) { group in
                 Section(group.name) {
                     ForEach(group.values.filter { $0.advanced != true }) { sizeRow($0) }
                     let advanced = group.values.filter { $0.advanced == true }
@@ -227,15 +289,29 @@ private struct Sidebar: View {
     }
 
     private func sizeRow(_ value: Report.Value) -> some View {
-        SizeRow(value: value, current: workspace.values[value.key] ?? value.value) { new, done in
+        SizeRow(value: value, current: workspace.values[value.key] ?? value.value, committed: workspace.committed(value),
+                tint: workspace.color(ofSize: value.key).map { Color(nsColor: nsColor($0)) }) { new, done in
             workspace.set(value.key, new, done: done)
-        } sliding: { workspace.slide($0) }
+        } sliding: { workspace.slide($0) } hover: { workspace.hover($0 ? value.key : nil) }
+    }
+
+    private func fitRow(_ item: FitList.Item) -> some View {
+        let colors: [String: Color] = ["overlap": .red, "close": .orange, "expected": .gray]
+        return HStack {
+            Circle().fill(colors[item.kind] ?? .red).frame(width: 8, height: 8)
+            Text(item.key).fontWeight(item.index == workspace.pickedFit ? .semibold : .regular)
+            Spacer()
+            Text(item.amount).font(.caption).foregroundStyle(.secondary)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { workspace.pickedFit = workspace.pickedFit == item.index ? nil : item.index }
+        .help(item.title)
     }
 
     private func partRow(_ part: Report.Part, _ report: Report) -> some View {
         let hidden = workspace.hidden.contains(part.name)
         return HStack(spacing: 8) {
-            Circle().fill(Color(nsColor: partColor(part, report))).frame(width: 10, height: 10)
+            Circle().fill(Color(nsColor: nsColor(workspace.color(of: part)))).frame(width: 10, height: 10)
             Text(part.name.replacingOccurrences(of: "_", with: " ")).foregroundStyle(hidden ? .secondary : .primary)
             Spacer()
             Button {
@@ -248,8 +324,15 @@ private struct Sidebar: View {
         }
         .tag(part.name)
         .contextMenu {
-            Button("Show Only This") { workspace.hidden = Set((report.parts + report.references).map(\.name)).subtracting([part.name]) }
-            Button("Show All") { workspace.hidden = [] }
+            Button("Show Only This") {
+                workspace.hidden = Set((report.parts + report.references).map(\.name)).subtracting([part.name])
+                workspace.isolated = part.layer
+            }
+            Button("Show Only \(part.layer)") {
+                workspace.hidden = Set((report.parts + report.references).filter { $0.layer != part.layer }.map(\.name))
+                workspace.isolated = part.layer
+            }
+            Button("Show All") { workspace.hidden = []; workspace.isolated = nil }
             Divider()
             Button("Export STL…") { workspace.export(part, step: false) }.disabled(report.draft)
             Button("Export STEP…") { workspace.export(part, step: true) }.disabled(report.draft)
@@ -309,18 +392,11 @@ private struct RequirementRow: View {
         }
     }
 
+    // worded by Code2CADCore, as the browser page words it
     private var detail: String? {
         let r = requirement
-        switch r.status {
-        case "drives": return nil
-        case "unchecked": return "Checked when the exact model is built"
-        case "failed":
-            guard let s = r.spots.first else { return r.note ?? "Not met" }
-            let more = r.spots.count > 1 ? ", and \(r.spots.count - 1) more" : ""
-            return (s.other.map { "\(s.part) / \($0) \(mm(s.value)) apart" } ?? "\(s.part) \(mm(s.value)) thick") + more
-        default:
-            return r.measured.map { (r.check == "wall" ? "Thinnest " : "Nearest ") + mm($0) }
-        }
+        return RequirementText.detail(status: r.status, check: r.check, measured: r.measured, note: r.note,
+                                      spots: r.spots.map { .init(part: $0.part, other: $0.other, value: $0.value) })
     }
 
     private func mm(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0...2))) + " mm" }
@@ -330,17 +406,28 @@ private struct RequirementRow: View {
 private struct SizeRow: View {
     let value: Report.Value
     let current: Double
+    let committed: Double  // as the last commit had it
+    let tint: Color?  // the colour of the layer whose struct declares it
     let changed: (Double, Bool) -> Void  // the new value, and whether it is the last of a drag
     let sliding: (Bool) -> Void
+    let hover: (Bool) -> Void  // over the eye: what it changes is shown in pink
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if value.toggle {
                 Toggle(value.label, isOn: Binding(get: { current != 0 }, set: { changed($0 ? 1 : 0, true) }))
             } else {
-                HStack {
+                HStack(spacing: 4) {
                     Text(value.label).lineLimit(1)
+                    Image(systemName: "eye").font(.caption2).foregroundStyle(.secondary)
+                        .onHover { hover($0) }
+                        .help("Hover to see in pink what it changes")
                     Spacer()
+                    if current != committed {
+                        Button { changed(committed, true) } label: { Image(systemName: "arrow.uturn.backward").font(.caption2) }
+                            .buttonStyle(.borderless)
+                            .help("Back to \(committed.formatted()), as in the last commit")
+                    }
                     TextField("", value: Binding(get: { current }, set: { changed(min(max($0, value.min), value.max), true) }),
                               format: .number.precision(.fractionLength(0...2)))
                         .multilineTextAlignment(.trailing)
@@ -359,11 +446,12 @@ private struct SizeRow: View {
                     Slider(value: Binding(get: { current }, set: { changed($0, false) }), in: value.min...max(value.max, value.min + 0.001),
                            onEditingChanged: { sliding($0) })
                     .controlSize(.small)
+                    .tint(tint)
                 }
             }
         }
         .padding(.vertical, 2)
-        .help(current == value.standard ? "As in the code" : "In the code: \(value.standard.formatted())")
+        .help(current == committed ? "As in the last commit" : "In the last commit: \(committed.formatted())")
     }
 }
 
@@ -394,11 +482,32 @@ private struct CodePane: View {
             .padding(8)
             Divider()
             if let file = workspace.file {
-                Editor(text: Binding(get: { workspace.text(file) }, set: { workspace.edit(file, $0) }), words: engine.shapesWords)
+                Editor(text: Binding(get: { workspace.text(file) }, set: { workspace.edit(file, $0) }), caret: $workspace.caret,
+                       complete: { text, caret in Completion.suggest(text, caret: caret, texts: [text] + engine.files.filter { $0.name != file }.map(\.text), symbols: engine.symbols) })
                     .id(file)
             } else {
                 Text("No code yet").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+}
+
+// the section cut's position, and which side is kept
+private struct CutBar: View {
+    @ObservedObject var workspace: Workspace
+
+    var body: some View {
+        HStack {
+            Text("Cut \(["X", "Y", "Z"][workspace.cutAxis ?? 0])").font(.callout)
+            Slider(value: $workspace.cutAt, in: 0...1).frame(width: 180).controlSize(.small)
+            Button { workspace.cutFlipped.toggle() } label: { Image(systemName: "arrow.left.arrow.right") }
+                .buttonStyle(.borderless).help("Show the other side")
+            Button { workspace.cutAxis = nil } label: { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.borderless).help("No cut")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 10)
     }
 }

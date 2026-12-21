@@ -1,11 +1,13 @@
 import AppKit
+import Code2CADCore
 import SwiftUI
 
 // The model's Swift code, typed as in Xcode: colours, ⌘/ to comment, ⌘[ ⌘] to indent, Tab and Return keep the indentation,
-// and completion with Esc or ⌃Space from the names in the code and in the Shapes library.
+// and completion with Esc or ⌃Space: what fits at the caret, from Code2CADCore's Completion, as in the browser.
 struct Editor: NSViewRepresentable {
     @Binding var text: String
-    let words: [String]
+    @Binding var caret: Int  // UTF-16, for ⌥-click on the model
+    let complete: (String, Int) -> Completion.Answer?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -63,17 +65,20 @@ struct Editor: NSViewRepresentable {
             highlight(view)
         }
 
-        func textView(_ textView: NSTextView, completions words: [String], forPartialWordRange range: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?) -> [String] {
-            let typed = (textView.string as NSString).substring(with: range)
-            guard !typed.isEmpty else { return [] }
-            let inCode = Set(textView.string.matches(of: #/[A-Za-z_]\w{2,}/#).map { String($0.0) })
-            let all = inCode.union(parent.words).union(Self.keywords)
-            return all.filter { $0.hasPrefix(typed) && $0 != typed }.sorted { ($0.count, $0) < ($1.count, $1) }
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            let at = view.selectedRange().location
+            if parent.caret != at { DispatchQueue.main.async { self.parent.caret = at } }
         }
 
-        static let keywords: Set<String> = ["struct", "var", "let", "func", "return", "some", "if", "else", "for", "in", "guard", "switch",
-                                            "case", "default", "extension", "enum", "true", "false", "nil", "self", "static", "import", "private",
-                                            "throws", "try", "while", "where", "init", "body", "Double", "Int", "Bool", "String"]
+        // the entries for the word being typed, inserted with their placeholders' names, as the browser inserts them
+        func textView(_ textView: NSTextView, completions words: [String], forPartialWordRange range: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?) -> [String] {
+            let caret = range.location + range.length
+            guard let answer = parent.complete(textView.string, caret), answer.from == range.location else { return [] }
+            var seen = Set<String>()
+            return answer.entries.map { $0.insert.replacing(#/\$\{([^}]*)\}/#) { String($0.1) }.replacingOccurrences(of: "\t", with: "    ") }
+                .filter { seen.insert($0).inserted }
+        }
 
         // Xcode's default colours, enough to read the code; the whole file each time, model files are short
         func highlight(_ view: NSTextView) {

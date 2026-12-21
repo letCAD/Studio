@@ -14,6 +14,7 @@ public enum Completion {
     public struct Symbols: Sendable {
         public var globals: [Symbol] = []
         public var members: [Symbol] = []
+        public init(globals: [Symbol] = [], members: [Symbol] = []) { (self.globals, self.members) = (globals, members) }
     }
 
     public struct Answer: Codable, Sendable, Equatable {
