@@ -30,6 +30,7 @@ let package = Package(
         // It uses Shapes only, so it can move to its own package with it
         .target(name: "Parts", dependencies: ["Shapes"]),
         .testTarget(name: "Code2CADCoreTests", dependencies: ["Code2CADCore"]),
+        .testTarget(name: "Code2CADTests", dependencies: ["Code2CAD"]),
         .testTarget(name: "PartsTests", dependencies: ["Parts", "Shapes"]),
         .testTarget(name: "ShapesTests", dependencies: ["Shapes", .product(name: "OCCTSwift", package: "OCCTSwift")]),
     ]

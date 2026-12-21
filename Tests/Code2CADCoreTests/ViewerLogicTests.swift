@@ -89,6 +89,23 @@ private let model = """
         #expect(numberText(12) == "12")
         #expect(numberText(2.1) == "2.1")
     }
+
+    @Test func negativeSizesAreReadWithTheirSign() throws {
+        let code = """
+        struct Recess {
+            var across: Double = -20
+        }
+        """
+        let sizes = [(key: "recess.across", owner: "Recess", field: "across")]
+        let place = try #require(SizePlaces.find(texts: ["Recess.swift": code], sizes: sizes)["recess.across"])
+        #expect(place.old == "-20")
+        #expect(place.committed == -20)
+        let hunk = GitHunk(at: 1, count: 1, old: ["    var across: Double = -18"])
+        #expect(SizePlaces.find(texts: ["Recess.swift": code], sizes: sizes, hunks: ["Recess.swift": [hunk]])["recess.across"]?.committed == -18)
+        let places = SizePlaces.find(texts: ["Recess.swift": code], sizes: sizes)
+        let edits = SizePlaces.unsaved(values: ["recess.across": -15], standard: ["recess.across": -20], places: places)
+        #expect(edits == [NumberEdit(file: "Recess.swift", line: 1, column: "    var across: Double = ".utf16.count, old: "-20", new: "-15")])
+    }
 }
 
 @Suite struct ColorTests {

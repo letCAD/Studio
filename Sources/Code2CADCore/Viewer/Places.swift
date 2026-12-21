@@ -47,7 +47,7 @@ public enum SizePlaces {
     // the first file with `struct Owner` decides: the property after it, or none
     private static func place(_ files: [(String, [String])], _ owner: String, _ field: String) -> (String, Int, String, String)? {
         guard let ownerPattern = (try? Regex("\\bstruct \(owner)\\b"))?.wordBoundaryKind(.simple),
-              let numberPattern = try? Regex<(Substring, Substring, Substring)>("^(\\s*(?:public )?var \(field): Double = )([\\d.]*)") else { return nil }
+              let numberPattern = try? Regex<(Substring, Substring, Substring)>("^(\\s*(?:public )?var \(field): Double = )(-?[\\d.]*)") else { return nil }
         for (file, lines) in files {
             guard let from = lines.firstIndex(where: { $0.contains(ownerPattern) }) else { continue }
             guard let line = lines.indices.first(where: { $0 > from && lines[$0].contains(numberPattern) }),
@@ -60,7 +60,7 @@ public enum SizePlaces {
     // the code is what counts: a size is changed when its value isn't the one in the last commit
     static func committed(field: String, file: String, line: Int, old: String, hunks: [GitHunk]) -> Double {
         guard let hunk = hunks.first(where: { line >= $0.at && line < $0.at + $0.count }) else { return number(old) }
-        guard let pattern = try? Regex<(Substring, Substring)>("^\\s*(?:public )?var \(field): Double = ([\\d.]+)") else { return number(old) }
+        guard let pattern = try? Regex<(Substring, Substring)>("^\\s*(?:public )?var \(field): Double = (-?[\\d.]+)") else { return number(old) }
         let lines = hunk.old.count == hunk.count ? [line - hunk.at < hunk.old.count ? hunk.old[line - hunk.at] : nil] : hunk.old.map { Optional($0) }
         let found = lines.compactMap { $0?.firstMatch(of: pattern) }.first
         return found.map { number(String($0.1)) } ?? number(old)  // a line the last commit didn't have: what the file says now

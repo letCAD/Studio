@@ -18,8 +18,12 @@ struct Battery: Solid {
 
     var body: some Solid {
         Stack(.up) {
+            Cylinder(d: diameter / 2.0, h: 0.5)
             Cylinder(d: diameter, h: height - buttonHeight)
+            .rounded(2)
             Cylinder(d: buttonDiameter, h: buttonHeight)
+            .rounded(1, edges: .top)
+
         }
     }
 }

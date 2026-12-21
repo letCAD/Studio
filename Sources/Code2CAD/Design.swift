@@ -90,10 +90,11 @@ extension Design {
 
     public init(values: [String: Double], on base: Self = Self(), checked: Bool = true, from source: String = "sizes") throws {
         self = base
-        let known = Self.parameters
+        let known = Self.parameters, written = Self()
         for (key, value) in values {
             guard let p = known.first(where: { $0.key == key }) else { throw BuildError("\(source), unknown size \(key)") }
-            guard !checked || p.allows(value) else {
+            // a size as the code writes it is the model's own, even outside its slider: the Mac app sends every size
+            guard !checked || p.allows(value) || value == written[keyPath: p.path] else {
                 if let choices = p.choices {
                     throw BuildError("\(p.group), \(p.label): \(value) is not one of \(choices.map { "\($0)" }.joined(separator: ", "))")
                 }
