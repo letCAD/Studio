@@ -17,7 +17,13 @@ struct Report: Decodable, Equatable {
         let name, file, layer: String
         let volume: Double
         let color: Int?
+        var explode: [Double]?  // where it goes when the model is exploded, in mm at full spread
         var id: String { name }
+    }
+    // a direction to look from, the first is where the camera starts
+    struct View: Decodable, Equatable {
+        let label: String
+        let direction: [Double]
     }
     struct Value: Decodable, Equatable, Identifiable {
         let key, group, label, owner, field: String
@@ -69,6 +75,14 @@ struct Report: Decodable, Equatable {
     var layers: [Layer] = []
     var requirements: [Requirement]?
     var clearance: Clearance?
+    var views: [View]?
+}
+
+// the package's folders, models and code files, from /folders, as the browser's file tree
+struct FolderTree: Decodable {
+    let current: String  // the model shown
+    let top: Folder?
+    var changes: [String: String]?  // path: M changed, A added, U not in git yet, D deleted
 }
 
 extension FitList.Fit: @retroactive Equatable {

@@ -110,12 +110,15 @@ private struct Viewport: View {
                 RadialGradient(colors: [Theme.color(0xffffff, 0x27272a), Theme.view], center: UnitPoint(x: 0.5, y: 0.4),
                                startRadius: 0, endRadius: max(geometry.size.width, geometry.size.height) * 0.6)
             }
-            ModelView(report: engine.report, meshes: engine.meshes, colors: partColors, hidden: workspace.hidden, selected: workspace.selected,
-                      resetToken: workspace.resetToken, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
+            ModelView(report: engine.report, meshes: engine.meshes, colors: partColors, hidden: workspace.hiddenParts, selected: workspace.selected,
+                      resetToken: workspace.resetToken, look: workspace.look, offsets: workspace.offsets, clear: workspace.clearness, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
                       overlays: overlays, fitMeshes: engine.fitMeshes,
                       changeMeshes: Dictionary(workspace.changes.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a }),
                       sketch: workspace.instant ? workspace.sketch : nil) { part, point, reach, option, shift in
-                if option, let part { workspace.pick(part: part, point: point, reach: reach, adding: shift) } else { workspace.selected = part }
+                if option, let part { workspace.pick(part: part, point: point, reach: reach, adding: shift) } else {
+                    workspace.selected = part
+                    if let part { workspace.revealCode(of: part) }  // as the browser: click a part to see its code
+                }
             }
             .opacity(engine.report == nil ? 0.35 : 1)
             if let report = engine.report {
@@ -123,7 +126,7 @@ private struct Viewport: View {
                     HStack(alignment: .top) {
                         LayersPanel(workspace: workspace, report: report)
                         Spacer(minLength: 12)
-                        ToolsPanel(workspace: workspace)
+                        ToolsPanel(workspace: workspace, report: report)
                     }
                     Spacer()
                     Notes(workspace: workspace, engine: engine)
@@ -141,7 +144,7 @@ private struct Viewport: View {
 
     private var overlays: Overlays {
         var o = Overlays()
-        if workspace.showFit, let summary = workspace.fitSummary, let fits = engine.report?.clearance?.fits {
+        if workspace.showFit, workspace.explode == 0, let summary = workspace.fitSummary, let fits = engine.report?.clearance?.fits {
             o.fits = summary.items.compactMap { item in item.index < fits.count ? (item, fits[item.index]) : nil }
         }
         o.pickedFit = workspace.pickedFit
@@ -180,114 +183,219 @@ private struct Loader: View {
     }
 }
 
-// the parts by layer, each with its eye and colour, as the browser's layers panel
+// the layers, as the browser's panel: an eye, the colour (a picker when the code marks it), the name, "alone", and how see-through;
+// each layer's parts under it, to select, hide, isolate or export one
 private struct LayersPanel: View {
     @ObservedObject var workspace: Workspace
     let report: Report
+    @State private var open: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            section("Printed", report.parts)
-            if !report.references.isEmpty { section("Not printed", report.references) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    let printed = report.layers.filter { layer in report.parts.contains { $0.layer == layer.label } }
+                    let bought = report.layers.filter { layer in !printed.contains(layer) && report.references.contains { $0.layer == layer.label } }
+                    section("Printed", printed, first: true)
+                    section("Not printed", bought, first: printed.isEmpty)
+                }
+            }
+            .frame(maxHeight: 340)
+            .fixedSize(horizontal: false, vertical: report.layers.count + open.count < 8)
+            HStack(spacing: 10) {
+                Text("Opacity").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.label)
+                WebSlider(value: Binding(get: { 1 - workspace.seeThrough }, set: { workspace.seeThrough = 1 - $0 }), range: 0...1)
+            }
+            .padding(.top, 8)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1).padding(.horizontal, -14) }
         }
-        .frame(width: 290, alignment: .leading)
+        .frame(width: 304, alignment: .leading)
         .panel()
     }
 
-    @ViewBuilder private func section(_ title: String, _ parts: [Report.Part]) -> some View {
-        if !parts.isEmpty {
+    @ViewBuilder private func section(_ title: String, _ layers: [Report.Layer], first: Bool) -> some View {
+        if !layers.isEmpty {
             Text(title.uppercased()).font(.system(size: 11, weight: .medium)).kerning(0.6).foregroundStyle(Theme.dim)
-                .padding(.top, title == "Printed" ? 0 : 10).padding(.bottom, 4)
-            ScrollView {
-                VStack(spacing: 1) { ForEach(parts) { row($0) } }
+                .padding(.top, first ? 0 : 10).padding(.bottom, 4)
+            ForEach(layers, id: \.label) { layer in
+                row(layer)
+                if open.contains(layer.label) {
+                    ForEach((report.parts + report.references).filter { $0.layer == layer.label }) { partRow($0) }
+                }
             }
-            .frame(maxHeight: 240)
-            .fixedSize(horizontal: false, vertical: parts.count < 9)
         }
     }
 
-    private func row(_ part: Report.Part) -> some View {
+    private func row(_ layer: Report.Layer) -> some View {
+        let off = workspace.layersOff.contains(layer.label)
+        let aside = workspace.isolated != nil && workspace.isolated != layer.label
+        let alone = workspace.isolated == layer.label && workspace.isolatedPart == nil
+        let parts = (report.parts + report.references).filter { $0.layer == layer.label }
+        return HStack(spacing: 8) {
+            Button {
+                if off { workspace.layersOff.remove(layer.label) } else { workspace.layersOff.insert(layer.label) }
+            } label: {
+                Image(systemName: off ? "eye.slash" : "eye").font(.system(size: 12)).frame(width: 26, height: 24)
+                    .foregroundStyle(off ? Theme.dim : Theme.text)
+            }
+            .buttonStyle(.plain)
+            .help(off ? "Show" : "Hide")
+            Swatch(workspace: workspace, layer: layer, color: parts.first.map { workspace.color(of: $0) } ?? layer.color)
+            Button {
+                if open.contains(layer.label) { open.remove(layer.label) } else { open.insert(layer.label) }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(layer.label).font(Theme.small).lineLimit(1)
+                    if parts.count > 1 { Text("\(parts.count)").font(Theme.tiny).foregroundStyle(Theme.dim) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Show its parts")
+            Button { workspace.isolate(layer: layer.label) } label: {
+                Image(systemName: "scope").font(.system(size: 12)).frame(width: 24, height: 24)
+                    .foregroundStyle(alone ? Theme.accent : Theme.dim)
+                    .background(alone ? Theme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+            .help(alone ? "Show all" : "Show \(layer.label) alone: changes build only it, without the checks")
+            WebSlider(value: Binding(get: { 1 - (workspace.layerClear[layer.label] ?? 0) }, set: { workspace.layerClear[layer.label] = 1 - $0 }), range: 0...1)
+                .frame(width: 64)
+                .help("Opacity")
+        }
+        .opacity(off || aside ? 0.4 : 1)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 1)
+        .background(parts.contains { $0.name == workspace.selected } ? Theme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private func partRow(_ part: Report.Part) -> some View {
         let hidden = workspace.hidden.contains(part.name)
         let selected = workspace.selected == part.name
         return HStack(spacing: 8) {
             Button {
                 if hidden { workspace.hidden.remove(part.name) } else { workspace.hidden.insert(part.name) }
             } label: {
-                Image(systemName: hidden ? "eye.slash" : "eye").font(.system(size: 12)).frame(width: 26, height: 24)
-                    .foregroundStyle(hidden ? Theme.dim : Theme.text)
+                Image(systemName: hidden ? "eye.slash" : "eye").font(.system(size: 11)).frame(width: 22, height: 20)
+                    .foregroundStyle(hidden ? Theme.dim : Theme.label)
             }
             .buttonStyle(.plain)
-            .help(hidden ? "Show" : "Hide")
-            RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: nsColor(workspace.color(of: part))))
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.black.opacity(0.12)))
-                .frame(width: 12, height: 12)
-            Text(part.name.replacingOccurrences(of: "_", with: " ")).font(Theme.small).fontWeight(selected ? .semibold : .regular)
-                .lineLimit(1)
+            Text(part.name.replacingOccurrences(of: "_", with: " ")).font(Theme.small).fontWeight(selected ? .semibold : .regular).lineLimit(1)
             Spacer()
-            if workspace.isolated == part.layer {
-                Image(systemName: "scope").font(.system(size: 11)).foregroundStyle(Theme.accent)
-            }
+            if workspace.isolatedPart == part.name { Image(systemName: "scope").font(.system(size: 11)).foregroundStyle(Theme.accent) }
         }
         .opacity(hidden ? 0.45 : 1)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 1)
+        .padding(.leading, 28).padding(.trailing, 6)
         .background(selected ? Theme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
-        .onTapGesture { workspace.selected = selected ? nil : part.name }
-        .contextMenu {
-            Button("Show Only This") {
-                workspace.hidden = Set((report.parts + report.references).map(\.name)).subtracting([part.name])
-                workspace.isolated = part.layer
+        .onTapGesture {
+            workspace.selected = selected ? nil : part.name
+            if !selected { workspace.revealCode(of: part.name) }
+        }
+        .contextMenu { PartMenu(workspace: workspace, part: part, report: report) }
+    }
+}
+
+// a layer's colour; when the code marks it with `code2cad: color`, a picker that writes the new colour there
+private struct Swatch: View {
+    @ObservedObject var workspace: Workspace
+    let layer: Report.Layer
+    let color: Int
+
+    var body: some View {
+        let square = RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: nsColor(color)))
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.black.opacity(0.12)))
+            .frame(width: 12, height: 12)
+        if workspace.colorMark(ofLayer: layer.label) != nil {
+            square.overlay {
+                ColorPicker("", selection: Binding(get: { Color(nsColor: nsColor(color)) }, set: { workspace.recolor(layer: layer.label, $0) }), supportsOpacity: false)
+                    .labelsHidden().opacity(0.02)
             }
-            Button("Show Only \(part.layer)") {
-                workspace.hidden = Set((report.parts + report.references).filter { $0.layer != part.layer }.map(\.name))
-                workspace.isolated = part.layer
-            }
-            Button("Show All") { workspace.hidden = []; workspace.isolated = nil }
-            Divider()
-            Button("Export STL…") { workspace.export(part, step: false) }.disabled(report.draft)
-            Button("Export STEP…") { workspace.export(part, step: true) }.disabled(report.draft)
+            .help("Change its colour in the code")
+        } else {
+            square
         }
     }
 }
 
-// the section cut and the camera, as the browser's tools panel
+// right-click on a part: alone, export
+private struct PartMenu: View {
+    @ObservedObject var workspace: Workspace
+    let part: Report.Part
+    let report: Report
+
+    var body: some View {
+        Button(workspace.isolatedPart == part.name ? "Show All" : "Isolate") { workspace.isolate(part: part.name) }
+        Button("Show Its Code") { workspace.revealCode(of: part.name) }
+        Divider()
+        Button("Export STL…") { workspace.export(part, step: false) }.disabled(report.draft)
+        Button("Export STEP…") { workspace.export(part, step: true) }.disabled(report.draft)
+    }
+}
+
+// explode, the section cut, the named views and the code, as the browser's tools panel
 private struct ToolsPanel: View {
     @ObservedObject var workspace: Workspace
+    let report: Report
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if report.parts.contains(where: { ($0.explode ?? []).contains { $0 != 0 } }) {
+                HStack(spacing: 10) {
+                    Text("Explode").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.label)
+                    WebSlider(value: $workspace.explode, range: 0...1)
+                }
+            }
             HStack {
                 Text("Cut").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.label)
                 Spacer()
                 HStack(spacing: 2) {
                     segment(nil, "cube", "No cut")
-                    segment(0, "square.split.2x1", "Cut across X")
-                    segment(1, "rectangle.split.2x1", "Cut across Y")
-                    segment(2, "square.split.1x2", "Cut across Z")
+                    segment(0, "square.split.2x1", "Cut across X (again: the other side)")
+                    segment(1, "rectangle.split.2x1", "Cut across Y (again: the other side)")
+                    segment(2, "square.split.1x2", "Cut across Z (again: the other side)")
                 }
                 .padding(2)
                 .background(Theme.muted, in: RoundedRectangle(cornerRadius: 8))
             }
             if workspace.cutAxis != nil {
-                HStack(spacing: 8) {
-                    WebSlider(value: $workspace.cutAt, range: 0...1)
-                    Button { workspace.cutFlipped.toggle() } label: { Image(systemName: "arrow.left.arrow.right").font(.system(size: 11)) }
-                        .buttonStyle(.plain).foregroundStyle(Theme.dim).help("Show the other side")
+                WebSlider(value: $workspace.cutAt, range: 0...1)
+            }
+            let views = report.views ?? []
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Button { workspace.resetCamera() } label: { Image(systemName: "house") }.buttonStyle(WebButton(height: 28)).frame(width: 36)
+                        .help("Back to \(views.first?.label ?? "the first view") (⌘0)")
+                    ForEach(0..<Self.faces.count, id: \.self) { i in
+                        Button(Self.faces[i].0) { workspace.lookFrom(Self.faces[i].1) }.buttonStyle(WebButton(height: 28))
+                    }
+                }
+                if views.count > 1 {
+                    HStack(spacing: 6) {
+                        ForEach(views.dropFirst(), id: \.label) { view in
+                            Button(view.label) { workspace.lookFrom(view.direction) }.buttonStyle(WebButton(height: 28))
+                        }
+                    }
                 }
             }
-            HStack(spacing: 8) {
-                Button("Fit view") { workspace.resetCamera() }.buttonStyle(WebButton(height: 28)).help("Show the whole model (⌘0)")
-                Button(workspace.showCode ? "Hide code" : "Show code") { workspace.showCode.toggle() }.buttonStyle(WebButton(height: 28))
-            }
+            .padding(.top, 10)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+            Button(workspace.showCode ? "Hide code" : "Show code") { workspace.showCode.toggle() }
+                .buttonStyle(WebButton(height: 30))
         }
-        .frame(width: 270)
+        .frame(width: 292)
         .panel()
     }
 
+    // the view cube's faces, in the model's directions, Z up
+    static let faces: [(String, [Double])] = [("Top", [0, -0.0001, 1]), ("Front", [0, -1, 0]), ("Right", [1, 0, 0])]
+
     private func segment(_ axis: Int?, _ symbol: String, _ help: String) -> some View {
         let on = workspace.cutAxis == axis
-        return Button { workspace.cutAxis = axis } label: {
+        return Button {
+            if on, axis != nil { workspace.cutFlipped.toggle() } else { workspace.cutAxis = axis }  // the chosen cut again shows the other side
+        } label: {
             Image(systemName: symbol).font(.system(size: 13)).frame(width: 36, height: 26)
                 .foregroundStyle(on ? Theme.text : Theme.dim)
                 .background(on ? Theme.bg : .clear, in: RoundedRectangle(cornerRadius: 6))
@@ -328,10 +436,11 @@ private struct Notes: View {
                 .overlay(Capsule().strokeBorder(Theme.warn, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                 .help((["Drawn on the GPU from the Shapes code, before OpenCascade builds it. Rounding, hollowing and cuts are close; edges are not drawn."] + issues).joined(separator: "\n"))
             }
-            if let isolated = workspace.isolated {
+            if let isolated = workspace.isolatedPart?.replacingOccurrences(of: "_", with: " ") ?? workspace.isolated {
                 HStack(spacing: 10) {
-                    Text("\(isolated) alone").font(Theme.small)
-                    Button("Show all") { workspace.hidden = []; workspace.isolated = nil }.buttonStyle(WebButton(height: 26)).fixedSize()
+                    Text("Only \(isolated)").font(Theme.small)
+                    Text("changes build only this, without the checks").font(Theme.tiny).foregroundStyle(Theme.dim)
+                    Button("Show all") { workspace.isolate() }.buttonStyle(WebButton(height: 26)).fixedSize()
                 }
                 .padding(.leading, 14).padding(.trailing, 5).padding(.vertical, 5)
                 .background(.regularMaterial, in: Capsule())
@@ -387,6 +496,7 @@ private struct Sidebar: View {
     var body: some View {
         let report = engine.report
         VStack(spacing: 0) {
+            FileTree(workspace: workspace)
             Header(workspace: workspace, engine: engine)
             Rectangle().fill(Theme.line).frame(height: 1)
             if let isolated = workspace.isolated, let keys = workspace.reads[isolated], let all = report?.values.count {
@@ -465,7 +575,7 @@ private struct Sidebar: View {
         SizeRow(value: value, current: workspace.values[value.key] ?? value.value, committed: workspace.committed(value),
                 tint: workspace.color(ofSize: value.key).map { Color(nsColor: nsColor($0)) }, hovered: workspace.hovered == value.key) { new, done in
             workspace.set(value.key, new, done: done)
-        } sliding: { workspace.slide($0) } hover: { workspace.hover($0 ? value.key : nil) }
+        } sliding: { workspace.slide($0) } hover: { workspace.hover($0 ? value.key : nil) } reveal: { workspace.revealCode(ofSize: value.key) }
     }
 
     // in the report's order, which follows code2cad.json's groups
@@ -598,7 +708,13 @@ private struct Header: View {
                 Text(RequirementText.summary(requirements.map { ($0.status, $0.check) })).foregroundStyle(Theme.dim)
             }
             ScrollView {
-                VStack(spacing: 4) { ForEach(requirements) { RequirementRow(requirement: $0) } }
+                VStack(spacing: 4) {
+                    ForEach(requirements) { requirement in
+                        RequirementRow(requirement: requirement)
+                            .contentShape(Rectangle())
+                            .onTapGesture { workspace.revealCode(requirement.file, line: requirement.line) }
+                    }
+                }
             }
             .frame(maxHeight: 220)
             .fixedSize(horizontal: false, vertical: requirements.count < 6)
@@ -615,6 +731,8 @@ private struct Footer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            Toggle("Rebuild after each change", isOn: $workspace.live).toggleStyle(WebSwitch())
+                .help("Off, a change waits for Rebuild")
             Toggle("Instant preview while sliding", isOn: Binding(get: { workspace.instant }, set: { workspace.instant = $0; if !$0 { workspace.hideSketch() } }))
                 .toggleStyle(WebSwitch())
             HStack(spacing: 8) {
@@ -689,6 +807,7 @@ private struct SizeRow: View {
     let changed: (Double, Bool) -> Void  // the new value, and whether it is the last of a drag
     let sliding: (Bool) -> Void
     let hover: (Bool) -> Void  // over the eye: what it changes is shown in pink
+    var reveal: () -> Void = {}  // its line in the code
 
     var body: some View {
         let edited = current != committed
@@ -700,6 +819,8 @@ private struct SizeRow: View {
                 }
                 Text(value.label).font(Theme.small).fontWeight(edited ? .semibold : .regular)
                     .foregroundStyle(edited ? Theme.warn : Theme.label).lineLimit(1)
+                    .onTapGesture { reveal() }
+                    .help("Show it in the code")
                 Image(systemName: "eye").font(.system(size: 11))
                     .foregroundStyle(hovered ? Theme.pink : Theme.dim.opacity(0.6))
                     .frame(width: 20, height: 20)
@@ -767,8 +888,8 @@ private struct CodePane: View {
             HStack(spacing: 6) {
                 HStack(spacing: 2) {
                     ForEach(engine.files, id: \.name) { file in
-                        let on = workspace.file == file.name
-                        Button { workspace.file = file.name } label: {
+                        let on = workspace.file == file.name && workspace.otherFile == nil
+                        Button { workspace.revealCode(file.name) } label: {
                             HStack(spacing: 5) {
                                 Text(file.name.replacingOccurrences(of: ".swift", with: ""))
                                 if workspace.drafts[file.name] != nil { Circle().fill(Color(nsColor: Theme.Code.caret)).frame(width: 5, height: 5) }
@@ -793,9 +914,22 @@ private struct CodePane: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            if let file = workspace.file {
+            if let other = workspace.otherFile {
+                HStack {
+                    Text(other.path).lineLimit(1).truncationMode(.head)
+                    Spacer()
+                    Text("read-only")
+                    Button("Close") { workspace.closeOtherFile() }.buttonStyle(CodeButton())
+                }
+                .font(.system(size: 12)).foregroundStyle(Color(nsColor: Theme.Code.dim))
+                .padding(.horizontal, 14).padding(.bottom, 6)
+                Editor(text: .constant(other.text), caret: .constant(0), complete: { _, _ in [] }, editable: false)
+                    .id(other.path)
+            } else if let file = workspace.file {
                 Editor(text: Binding(get: { workspace.text(file) }, set: { workspace.edit(file, $0) }), caret: $workspace.caret,
-                       complete: { text, caret in Completion.suggest(text, caret: caret, texts: [text] + engine.files.filter { $0.name != file }.map(\.text), symbols: engine.symbols) })
+                       complete: { text, caret in await workspace.suggestions(file, text, caret) },
+                       hunks: engine.files.first { $0.name == file }?.git?.hunks ?? [],
+                       reveal: workspace.reveal.flatMap { $0.file == file ? (token: $0.token, line: $0.line, find: $0.find) : nil })
                     .id(file)
             } else {
                 Text("No code yet").foregroundStyle(Color(nsColor: Theme.Code.dim)).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -822,5 +956,109 @@ private struct CodeButton: ButtonStyle {
             .foregroundStyle(primary ? Color.black : Color.white)
             .background(primary ? Color(nsColor: Theme.Code.caret) : Color(nsColor: Theme.Code.tab), in: RoundedRectangle(cornerRadius: 6))
             .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+// MARK: - files
+
+// the package's folders, models and code, as the browser's tree: a model opens in this window, the model's files in
+// the editor, any other file read-only beside them; uncommitted files are marked as git sees them
+private struct FileTree: View {
+    @ObservedObject var workspace: Workspace
+    @AppStorage("code2cad.folders") private var open = true
+    @State private var folded: Set<String> = []
+
+    var body: some View {
+        if let tree = workspace.folders, let top = tree.top {
+            VStack(alignment: .leading, spacing: 0) {
+                Button { open.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
+                        Text(path(tree, top)).lineLimit(1).truncationMode(.head)
+                        Spacer()
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.dim)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 18).padding(.vertical, 8)
+                if open {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) { folder(top, tree, depth: 0) }
+                            .padding(.horizontal, 12).padding(.bottom, 8)
+                    }
+                    .frame(maxHeight: 220)
+                }
+                Rectangle().fill(Theme.line).frame(height: 1)
+            }
+        } else {
+            Color.clear.frame(height: 0).onAppear { workspace.loadFolders() }
+        }
+    }
+
+    private func path(_ tree: FolderTree, _ top: Folder) -> String {
+        let here = tree.current == top.path ? [] : tree.current.dropFirst(top.path.count + 1).split(separator: "/").map(String.init)
+        return ([top.name] + here).joined(separator: " / ")
+    }
+
+    private func folder(_ f: Folder, _ tree: FolderTree, depth: Int) -> AnyView {
+        let current = f.path == tree.current
+        let closed = folded.contains(f.path) || (!current && !tree.current.hasPrefix(f.path + "/") && depth > 0 && !folded.contains("+" + f.path))
+        return AnyView(VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5) {
+                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.dim)
+                    .rotationEffect(.degrees(closed ? 0 : 90))
+                Image(systemName: f.model ? "cube" : "folder").font(.system(size: 11)).foregroundStyle(f.model ? Theme.accent : Theme.dim)
+                Text(f.name).font(Theme.small).fontWeight(current ? .semibold : .regular).lineLimit(1)
+                Spacer()
+                gitMark(tree, f.path, folder: true)
+            }
+            .padding(.leading, CGFloat(depth) * 12).padding(.vertical, 3)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { workspace.switchModel(f) }
+            .onTapGesture {
+                if closed { folded.remove(f.path); folded.insert("+" + f.path) } else { folded.insert(f.path); folded.remove("+" + f.path) }
+            }
+            .help(f.model ? (current ? "The model shown" : "Double-click to open this model") : f.path)
+            .contextMenu {
+                if f.model && !current { Button("Open This Model") { workspace.switchModel(f) } }
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f.path)]) }
+                Button("Copy Path") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(f.path, forType: .string) }
+            }
+            if !closed {
+                ForEach(f.children, id: \.path) { folder($0, tree, depth: depth + 1) }
+                ForEach(f.files, id: \.self) { name in file(name, in: f, tree, depth: depth + 1) }
+            }
+        })
+    }
+
+    private func file(_ name: String, in f: Folder, _ tree: FolderTree, depth: Int) -> some View {
+        let path = f.path + "/" + name
+        let shown = workspace.otherFile?.path == path || (f.path == tree.current || path.hasPrefix(tree.current + "/")) && workspace.otherFile == nil && workspace.file == name
+        return HStack(spacing: 5) {
+            Image(systemName: name.hasSuffix(".swift") ? "swift" : "doc.text").font(.system(size: 10)).foregroundStyle(name.hasSuffix(".swift") ? Color.orange : Theme.dim)
+            Text(name).font(Theme.small).lineLimit(1)
+            Spacer()
+            gitMark(tree, path, folder: false)
+        }
+        .padding(.leading, CGFloat(depth) * 12 + 13).padding(.vertical, 3).padding(.trailing, 4)
+        .background(shown ? Theme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 5))
+        .contentShape(Rectangle())
+        .onTapGesture { workspace.openFromTree(path, in: f) }
+        .contextMenu {
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+            Button("Copy Path") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(path, forType: .string) }
+        }
+    }
+
+    @ViewBuilder private func gitMark(_ tree: FolderTree, _ path: String, folder: Bool) -> some View {
+        let changes = tree.changes ?? [:]
+        if let letter = changes[path] {
+            Text(letter).font(.system(size: 10, weight: .semibold)).foregroundStyle(letter == "D" ? Theme.bad : letter == "M" ? Color.blue : Theme.good)
+                .help(["M": "Changed", "A": "Added", "U": "Not in git yet", "D": "Deleted"][letter] ?? letter)
+        } else if folder, changes.keys.contains(where: { $0.hasPrefix(path + "/") }) {
+            Circle().fill(Color.blue).frame(width: 5, height: 5).help("Has uncommitted changes")
+        }
     }
 }

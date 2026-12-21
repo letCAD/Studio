@@ -138,6 +138,9 @@ struct ModelView: NSViewRepresentable {
     let hidden: Set<String>
     let selected: String?
     let resetToken: Int  // changes to put the camera back
+    var look: (token: Int, direction: [Double])?  // a named view asked for
+    var offsets: [String: SIMD3<Float>] = [:]  // exploded, by part
+    var clear: [String: Double] = [:]  // how see-through, by part
     var cut: Cut?
     var overlays = Overlays()
     var fitMeshes: [String: Mesh] = [:]
@@ -166,6 +169,11 @@ struct ModelView: NSViewRepresentable {
     func updateNSView(_ view: SCNView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onClick = onClick
+        coordinator.home = report?.views?.first?.direction
+        if let look, coordinator.lookToken != look.token {
+            coordinator.lookToken = look.token
+            coordinator.frame(view, from: look.direction)
+        }
         if let report, coordinator.shownId != report.id {
             coordinator.show(report, meshes)
             if !coordinator.framed { coordinator.frame(view); coordinator.framed = true }
@@ -179,9 +187,17 @@ struct ModelView: NSViewRepresentable {
         for node in coordinator.parts.childNodes {
             let name = node.name ?? ""
             node.isHidden = hidden.contains(name) || sketched.contains(name)
+            node.simdPosition = offsets[name] ?? .zero
+            node.opacity = CGFloat(1 - (clear[name] ?? 0) * 0.92)
             let material = node.geometry?.firstMaterial
-            material?.diffuse.contents = nsColor(colors[name] ?? 0x8fa6bf)
-            material?.emission.contents = name == selected ? nsColor(0xeab308).withAlphaComponent(0.3) : NSColor.black
+            // as the browser: the selected part keeps its colour, the others turn grey
+            var color = nsColor(colors[name] ?? 0x8fa6bf)
+            if let selected, selected != name, let grey = NSColor(srgbRed: 0.706, green: 0.729, blue: 0.769, alpha: 1).usingColorSpace(.sRGB),
+               let own = color.usingColorSpace(.sRGB) {
+                color = own.blended(withFraction: 0.8, of: grey) ?? color
+            }
+            material?.diffuse.contents = color
+            material?.emission.contents = NSColor.black
         }
         if coordinator.overlays != overlays || coordinator.overlayMeshes != Set(fitMeshes.keys).union(changeMeshes.keys) {
             coordinator.draw(overlays, fitMeshes, changeMeshes)
@@ -200,6 +216,7 @@ struct ModelView: NSViewRepresentable {
         var shownId: String?
         var framed = false
         var resetToken = 0
+        var lookToken = 0
         var overlays = Overlays()
         var overlayMeshes = Set<String>()
         var cut: Cut?
@@ -409,15 +426,22 @@ struct ModelView: NSViewRepresentable {
         }
 
         // looks at the whole model from the front right, above, like the browser's Angle view
-        func frame(_ view: SCNView) {
+        // the model's own direction, Z up, as SceneKit's, Y up
+        var home: [Double]?
+
+        func frame(_ view: SCNView, from asked: [Double]? = nil) {
             let (low, high) = parts.boundingBox
             let center = SCNVector3((low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2)
             let world = model.convertPosition(center, to: nil)
             let size = max(high.x - low.x, high.y - low.y, high.z - low.z, 1)
-            let direction = simd_normalize(SIMD3<Float>(1, 0.8, 1.3))  // Y up here: x right, y up, z towards the viewer
+            // from the report's first view, as the browser; its x, y, z turned to SceneKit's Y up
+            let d = (asked ?? home).flatMap { $0.count == 3 ? $0 : nil } ?? [1, -1.3, 0.8]
+            var direction = simd_normalize(SIMD3<Float>(Float(d[0]), Float(d[2]), Float(-d[1])))
+            if !direction.x.isFinite { direction = simd_normalize(SIMD3<Float>(1, 0.8, 1.3)) }
+            let up: SIMD3<Float> = abs(direction.y) > 0.99 ? SIMD3(0, 0, -1) : SIMD3(0, 1, 0)  // looking straight down, the model's +Y is up
             let distance = Float(size) * 2.2
             camera.simdPosition = SIMD3(Float(world.x), Float(world.y), Float(world.z)) + direction * distance
-            camera.simdLook(at: SIMD3(Float(world.x), Float(world.y), Float(world.z)), up: SIMD3(0, 1, 0), localFront: SIMD3(0, 0, -1))
+            camera.simdLook(at: SIMD3(Float(world.x), Float(world.y), Float(world.z)), up: up, localFront: SIMD3(0, 0, -1))
             view.pointOfView = camera
             view.defaultCameraController.target = world
         }

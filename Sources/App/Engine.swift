@@ -286,6 +286,24 @@ final class Engine: ObservableObject {
         return tree.none == true ? .none : .tree(tree)
     }
 
+    // while isolated, builds make only the parts shown and skip the checks; nil builds everything again
+    func focus(_ parts: [String]?) {
+        struct Focus: Encodable { let parts: [String]? }
+        Task { await post("/focus", Focus(parts: parts)) }
+    }
+
+    // the package's tree, for the file explorer
+    func folders() async -> FolderTree? { await get("/folders") }
+
+    // a file outside the model, shown read-only
+    func file(_ path: String) async -> String? {
+        guard var parts = url.flatMap({ URLComponents(url: $0.appendingPathComponent("file"), resolvingAgainstBaseURL: false) }) else { return nil }
+        parts.queryItems = [URLQueryItem(name: "path", value: path)]
+        guard let address = parts.url, let (data, response) = try? await URLSession.shared.data(from: address),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
     // saves a file typed in the editor, only if it still has `old` on disk; the server compiles it and rebuilds
     func save(_ file: String, old: String, new: String) async -> Bool {
         struct Edit: Encodable { let file, old, new: String }
