@@ -228,3 +228,25 @@ private let model = """
         #expect(STL.read(Data("solid x\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\n".utf8)) == [0, 0, 0, 1, 0, 0, 0, 1, 0])
     }
 }
+
+@Suite struct SketchShaderTests {
+    let tree = #"{"op":"subtract","a":{"op":"box","size":[10,20,5],"round":[0,0,0]},"b":{"op":"place","m":[1,0,0,2,0,1,0,0,0,0,1,1],"child":{"op":"cylinder","r":2,"h":10,"round":[0,0,0]}}}"#
+
+    @Test func glslAsTheBrowserHadIt() throws {
+        let compiled = SketchShader.compile(try JSONDecoder().decode(SketchNode.self, from: Data(tree.utf8)))
+        #expect(compiled.source == "float n1(vec3 p) {\n  return sdBox(xf(0, p), vec3(U[3].x, U[3].y, U[3].z), vec3(U[3].w, U[4].x, U[4].y));\n}\n"
+            + "float n3(vec3 p) {\n  return sdCylinder(xf(5, p), U[8].x, U[8].y, U[8].z, U[8].w);\n}\n"
+            + "float n0(vec3 p) {\n  float d = n1(p); return d > 0.5 ? d : max(d, -n3(p));\n}\nfloat shape(vec3 p) { return n0(p); }")
+        #expect(compiled.numbers == [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 20, 5, 0, 0, 0, 0, 0, 1, 0, 0, -2, 0, 1, 0, 0, 0, 0, 1, -1, 2, 10, 0, 0])
+    }
+
+    @Test func metalReadsTheSameNumbers() throws {
+        let node = try JSONDecoder().decode(SketchNode.self, from: Data(tree.utf8))
+        let metal = SketchShader.compile(node, for: .metal)
+        #expect(metal.numbers == SketchShader.compile(node).numbers)
+        #expect(metal.source.contains("float n0(float3 p, constant float4* U) {\n  float d = n1(p, U); return d > 0.5 ? d : max(d, -n3(p, U));\n}"))
+        #expect(metal.source.contains("sdBox(xf(U, 0, p), float3(U[3].x, U[3].y, U[3].z)"))
+        #expect(metal.source.hasSuffix("float shape(float3 p, constant float4* U) { return n0(p, U); }"))
+        #expect(!metal.source.contains("vec"))
+    }
+}

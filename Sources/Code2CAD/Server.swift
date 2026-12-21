@@ -764,8 +764,20 @@ final class Server<D: Design>: @unchecked Sendable {
             let mark = Data("SKETCH\t".utf8)
             guard line.starts(with: mark), let first = sketcher?.waiting.first else { continue }  // something the model printed
             sketcher?.waiting.removeFirst()
-            send(first.connection, 200, "application/json", Data(line.dropFirst(mark.count)))
+            send(first.connection, 200, "application/json", Self.withShaders(Data(line.dropFirst(mark.count))))
         }
+    }
+
+    // each part with the GLSL that Code2CADCore's SketchShader makes of it, for the page; the Mac app makes Metal of the same tree
+    private static func withShaders(_ json: Data) -> Data {
+        guard var object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any], var parts = object["parts"] as? [[String: Any]],
+              let decoded = (try? JSONDecoder().decode(SketchTree.self, from: json))?.parts, decoded.count == parts.count else { return json }
+        for i in parts.indices where decoded[i].opaque != true {
+            let compiled = SketchShader.compile(decoded[i].node, for: .glsl)
+            parts[i]["shader"] = ["source": compiled.source, "numbers": compiled.numbers.map(Double.init)] as [String: Any]
+        }
+        object["parts"] = parts
+        return (try? JSONSerialization.data(withJSONObject: object)) ?? json
     }
 
     private func stopSketcher() {
