@@ -101,7 +101,9 @@ swift run code2CADApp   # or straight from this folder
 - The model's code on the right, with Swift colours, ⌘S to save and rebuild, ⌘/ to comment, ⌘[ ⌘] to indent, and completion with Esc or ⌃Space.
 - ⌘E exports every part as STL and STEP with the checks (`c2c build` with the sizes shown), ⌘R rebuilds, ⌘0 fits the model, ⇧⌘B opens the same model in the browser, ⇧⌘X in Xcode.
 
-Like `make install`, the app keeps using this folder: it runs this folder's `c2c` for each window, which compiles the model and builds it, and reads the same JSON as the browser page. It has what the browser page has beside the model: slider values written back into the code, the instant preview while a slider moves (raymarched in Metal), ⌥-click edge rules, a section cut, the Fit list with its clashes drawn on the model, and hovering a size's eye to see in pink what it changes.
+Like `make install`, the app keeps using this folder: it runs this folder's `c2c` for each window, which compiles the model and builds it, and reads the same JSON as the browser page. It has what the browser page has beside the model: slider values written back into the code, the instant preview while a slider moves (raymarched in Metal), ⌥-click edge rules, a section cut, the Fit list with its clashes drawn on the model, and hovering a size's eye to see in pink what it changes, explode, isolating a layer or a part (changes then build only it), the layers with their eye, colour picker and opacity, the named views, the package's file tree, and clicking a part, a size or a requirement to see its code.
+
+Its code editor completes as Xcode does, with SourceKit-LSP, the language server that comes with Xcode and its command line tools (`xcrun sourcekit-lsp`): the list opens as you type and after a dot, with what the model's package, Shapes and Swift offer at the caret; Return or Tab takes an entry, its arguments become `<#placeholders#>` that Tab goes through, and Esc or ⌃Space asks. The first answers wait for SourceKit-LSP to read the package; until then, or without it, the browser's word list answers.
 
 ## What your project needs
 

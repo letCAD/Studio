@@ -3,11 +3,15 @@ import Code2CADCore
 import SwiftUI
 
 // The model's Swift code, typed as in Xcode: colours, ⌘/ to comment, ⌘[ ⌘] to indent, Tab and Return keep the indentation,
-// and completion with Esc or ⌃Space: what fits at the caret, from Code2CADCore's Completion, as in the browser.
+// and completion as in Xcode: a list that opens as you type and after a dot, from SourceKit-LSP (the shared word list
+// when it isn't there), Return or Tab to take one, Esc or ⌃Space to ask, and `<#placeholders#>` that Tab goes through.
 struct Editor: NSViewRepresentable {
     @Binding var text: String
     @Binding var caret: Int  // UTF-16, for ⌥-click on the model
-    let complete: (String, Int) -> Completion.Answer?
+    let complete: (String, Int) async -> [Suggestion]
+    var editable = true
+    var hunks: [GitHunk] = []  // the lines that differ from the last commit, marked in the margin as the browser's
+    var reveal: (token: Int, line: Int?, find: String?)?  // a line or some text to scroll to and select
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -53,7 +57,11 @@ struct Editor: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
-        guard let view = scroll.documentView as? CodeTextView, view.string != text else { return }
+        guard let view = scroll.documentView as? CodeTextView else { return }
+        view.isEditable = editable
+        if let ruler = scroll.verticalRulerView as? LineNumbers, ruler.hunks != hunks { ruler.hunks = hunks; ruler.needsDisplay = true }
+        defer { context.coordinator.reveal(view, reveal) }
+        guard view.string != text else { return }
         // another file, or the file changed on disk: keep the caret where it was when it still fits
         let caret = view.selectedRange()
         view.string = text
@@ -71,29 +79,176 @@ struct Editor: NSViewRepresentable {
             return style
         }()
         static let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.Code.text, .paragraphStyle: paragraph]
+        static let placeholder = nsColor(0x4a4f63)
         var parent: Editor
+        weak var view: NSTextView?
+        let popup = CompletionPopup()
+        private var asking: Task<Void, Never>?
+        private var shown: [Suggestion] = []  // the last answer, filtered again as the word grows
+        private var took = false  // an entry was just put in: its own last letter doesn't ask again
 
-        init(_ parent: Editor) { self.parent = parent }
+        init(_ parent: Editor) {
+            self.parent = parent
+            super.init()
+            popup.accept = { [weak self] in self?.take($0) }
+        }
 
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }
             parent.text = view.string
             highlight(view)
+            // as Xcode: a letter, a digit after one, or a dot asks; anything else closes the list
+            let text = view.string as NSString
+            let caret = view.selectedRange().location
+            guard caret > 0, view.selectedRange().length == 0, !took else { took = false; return popup.close() }
+            let last = text.substring(with: NSRange(location: caret - 1, length: 1))
+            if last == "." || last.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || $0 == "_" }) {
+                ask(view, wait: popup.isOpen ? 0 : 0.08)
+            } else {
+                popup.close()
+            }
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }
-            let at = view.selectedRange().location
+            let selection = view.selectedRange()
+            let at = selection.location
             if parent.caret != at { DispatchQueue.main.async { self.parent.caret = at } }
+            if popup.isOpen, let first = shown.first, at < first.from || at > NSMaxRange(wordRange(view)) { popup.close() }
+            // a click in a placeholder takes all of it, so typing replaces it
+            if selection.length == 0, let token = placeholder(in: view.string, around: at), token.location != at {
+                DispatchQueue.main.async { view.setSelectedRange(token) }
+            }
         }
 
-        // the entries for the word being typed, inserted with their placeholders' names, as the browser inserts them
-        func textView(_ textView: NSTextView, completions words: [String], forPartialWordRange range: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?) -> [String] {
-            let caret = range.location + range.length
-            guard let answer = parent.complete(textView.string, caret), answer.from == range.location else { return [] }
-            var seen = Set<String>()
-            return answer.entries.map { $0.insert.replacing(#/\$\{([^}]*)\}/#) { String($0.1) }.replacingOccurrences(of: "\t", with: "    ") }
-                .filter { seen.insert($0).inserted }
+        // the keys the list takes while it is open; Tab goes to the next placeholder otherwise, Esc opens the list
+        func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            if popup.isOpen {
+                switch selector {
+                case #selector(NSResponder.moveUp(_:)): popup.move(-1); return true
+                case #selector(NSResponder.moveDown(_:)): popup.move(1); return true
+                case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)): popup.choose(); return true
+                case #selector(NSResponder.cancelOperation(_:)): popup.close(); return true
+                default: popup.close(); return false
+                }
+            }
+            switch selector {
+            case #selector(NSResponder.insertTab(_:)):
+                guard let next = nextPlaceholder(textView.string, after: NSMaxRange(textView.selectedRange())) else { return false }
+                textView.setSelectedRange(next)
+                textView.scrollRangeToVisible(next)
+                return true
+            case #selector(NSResponder.insertBacktab(_:)):
+                guard let before = previousPlaceholder(textView.string, before: textView.selectedRange().location) else { return false }
+                textView.setSelectedRange(before)
+                return true
+            case #selector(NSResponder.cancelOperation(_:)):
+                ask(textView, wait: 0, always: true)
+                return true
+            default:
+                return false
+            }
+        }
+
+        // a line, or the first place some text is, scrolled to and selected, once per ask
+        private var revealed = 0
+
+        func reveal(_ view: NSTextView, _ asked: (token: Int, line: Int?, find: String?)?) {
+            guard let asked, asked.token != revealed else { return }
+            revealed = asked.token
+            let text = view.string as NSString
+            var range: NSRange?
+            if let find = asked.find, !find.isEmpty {
+                let found = text.range(of: find)
+                if found.location != NSNotFound { range = found }
+            }
+            if range == nil, let line = asked.line {
+                var at = 0, n = 0
+                while n < line, at < text.length { at = NSMaxRange(text.lineRange(for: NSRange(location: at, length: 0))); n += 1 }
+                range = text.lineRange(for: NSRange(location: min(at, text.length), length: 0))
+            }
+            guard let range else { return }
+            DispatchQueue.main.async {
+                view.window?.makeFirstResponder(view)
+                view.setSelectedRange(range)
+                view.scrollRangeToVisible(range)
+                view.showFindIndicator(for: range)
+            }
+        }
+
+        // the word before the caret, back to a dot or a space
+        private func wordRange(_ view: NSTextView) -> NSRange {
+            let text = view.string as NSString
+            let caret = view.selectedRange().location
+            var start = caret
+            while start > 0 {
+                let c = text.character(at: start - 1)
+                guard let scalar = Unicode.Scalar(c), CharacterSet.alphanumerics.contains(scalar) || scalar == "_" else { break }
+                start -= 1
+            }
+            return NSRange(location: start, length: caret - start)
+        }
+
+        // what fits at the caret: the last answer filtered at once, then the new one
+        func ask(_ view: NSTextView, wait: Double, always: Bool = false) {
+            self.view = view
+            let word = wordRange(view)
+            let typed = (view.string as NSString).substring(with: word)
+            if popup.isOpen, !shown.isEmpty { show(view, shown, typed: typed) }
+            asking?.cancel()
+            let text = view.string, caret = view.selectedRange().location
+            asking = Task { [weak self] in
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
+                guard !Task.isCancelled, let self else { return }
+                let items = await self.parent.complete(text, caret)
+                guard !Task.isCancelled, view.string == text, view.selectedRange().location == caret else { return }
+                // after a dot only members; elsewhere not for a lone digit
+                if !always, typed.isEmpty, !(text as NSString).substring(to: caret).hasSuffix(".") { return }
+                if !always, typed.first?.isNumber == true { return }
+                self.shown = items
+                self.show(view, items, typed: typed)
+            }
+        }
+
+        private func show(_ view: NSTextView, _ items: [Suggestion], typed: String) {
+            let from = items.first?.from ?? wordRange(view).location
+            let rect = view.firstRect(forCharacterRange: NSRange(location: from, length: 0), actualRange: nil)
+            popup.show(items, typed: typed, under: rect, in: view.window)
+        }
+
+        // the chosen entry in place of the word, its first placeholder selected
+        private func take(_ item: Suggestion) {
+            guard let view else { return }
+            let caret = view.selectedRange().location
+            let from = min(item.from, caret)
+            let insert = item.xcodeText
+            took = true
+            view.insertText(insert, replacementRange: NSRange(location: from, length: caret - from))
+            if let first = nextPlaceholder(view.string, after: from), first.location < from + (insert as NSString).length {
+                view.setSelectedRange(first)
+            }
+        }
+
+        // MARK: - placeholders, `<#name#>` as Xcode writes them
+
+        private static let token = #/<#[^#\n]*#>/#
+
+        private func tokens(_ text: String) -> [NSRange] {
+            text.matches(of: Self.token).map { NSRange($0.range, in: text) }
+        }
+
+        private func placeholder(in text: String, around at: Int) -> NSRange? {
+            tokens(text).first { $0.location < at && at < NSMaxRange($0) }
+        }
+
+        private func nextPlaceholder(_ text: String, after at: Int) -> NSRange? {
+            let all = tokens(text)
+            return all.first { $0.location >= at } ?? all.first
+        }
+
+        private func previousPlaceholder(_ text: String, before at: Int) -> NSRange? {
+            let all = tokens(text)
+            return all.last { NSMaxRange($0) <= at } ?? all.last
         }
 
         // Xcode's default colours, enough to read the code; the whole file each time, model files are short
@@ -117,6 +272,14 @@ struct Editor: NSViewRepresentable {
             paintGroup(#/\b(\d+(?:\.\d+)?)/#, Theme.Code.number)
             paint(#/"(?:[^"\\\n]|\\.)*"/#, Theme.Code.string)
             paint(#/\/\/[^\n]*/#, Theme.Code.comment)  // last, so a number or a string in a comment is a comment
+            // placeholders as Xcode's tokens: the name on a rounded grey, the <# #> around it hidden
+            for found in text.matches(of: Self.token) {
+                let all = NSRange(found.range, in: text)
+                storage.addAttributes([.backgroundColor: Self.placeholder, .foregroundColor: Theme.Code.text], range: all)
+                let hidden: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.clear, .font: NSFont.systemFont(ofSize: 1)]
+                storage.addAttributes(hidden, range: NSRange(location: all.location, length: 2))
+                storage.addAttributes(hidden, range: NSRange(location: NSMaxRange(all) - 2, length: 2))
+            }
             storage.endEditing()
         }
     }
@@ -137,7 +300,9 @@ final class CodeTextView: NSTextView {
 
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if flags == .control, event.charactersIgnoringModifiers == " " { return complete(nil) }
+        if flags == .control, event.charactersIgnoringModifiers == " ", let coordinator = delegate as? Editor.Coordinator {
+            return coordinator.ask(self, wait: 0, always: true)
+        }
         super.keyDown(with: event)
     }
 
@@ -197,6 +362,7 @@ final class CodeTextView: NSTextView {
 // the line numbers in the margin, dim as in the browser
 final class LineNumbers: NSRulerView {
     private weak var text: NSTextView?
+    var hunks: [GitHunk] = []
 
     init(view: NSTextView, scroll: NSScrollView) {
         text = view
@@ -228,9 +394,24 @@ final class LineNumbers: NSRulerView {
             let y = rect.minY + view.textContainerInset.height + offset + (rect.height - size.height) / 2
             label.draw(at: NSPoint(x: ruleThickness - size.width - 10, y: y), withAttributes: attributes)
         }
+        // git's marks, as the browser's: green for added lines, blue for changed, a red notch where lines were deleted
+        func mark(_ number: Int, _ rect: NSRect) {
+            let row = number - 1  // hunks count from 0
+            for hunk in hunks {
+                let y = rect.minY + view.textContainerInset.height + offset
+                if hunk.count == 0, row == hunk.at {
+                    NSColor.systemRed.setFill()
+                    NSRect(x: ruleThickness - 4, y: y - 1, width: 4, height: 2).fill()
+                } else if row >= hunk.at, row < hunk.at + hunk.count {
+                    (hunk.old.isEmpty ? NSColor(srgbRed: 0.133, green: 0.773, blue: 0.369, alpha: 1) : NSColor(srgbRed: 0.231, green: 0.510, blue: 0.965, alpha: 1)).setFill()
+                    NSRect(x: ruleThickness - 3, y: y, width: 3, height: rect.height).fill()
+                }
+            }
+        }
         var at = characters.location
         while at < NSMaxRange(characters) && at < string.length {
             let glyph = layout.glyphIndexForCharacter(at: at)
+            mark(line, layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil))
             draw(line, layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil))
             line += 1
             at = NSMaxRange(string.lineRange(for: NSRange(location: at, length: 0)))
