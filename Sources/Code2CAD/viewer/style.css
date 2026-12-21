@@ -53,6 +53,25 @@ h1 { font-size: 15px; font-weight: 600; letter-spacing: -.015em; margin: 0 0 6px
 #fit li.expected::before { background: var(--dim); }
 #fit li:hover, #fit li.picked { outline: 1px solid var(--line); }
 #fit li small { color: var(--dim); margin-left: 4px; }
+/* what the design must meet, from `code2cad: requirement` in the code: met, not met, or only driving the geometry */
+#requirements { margin-top: 10px; font-size: 12.5px; }
+#requirements .fit-head { display: flex; align-items: center; gap: 8px; }
+#requirements .fit-head span { color: var(--dim); flex: 1; }
+#requirements ul { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; max-height: 220px; overflow-y: auto; scrollbar-width: thin; }
+#requirements li { padding: 5px 8px 5px 24px; border-radius: 6px; cursor: pointer; position: relative; background: var(--muted); display: grid; grid-template-columns: 1fr auto; gap: 0 6px; }
+#requirements li::before { position: absolute; left: 8px; top: 5px; width: 12px; text-align: center; font-weight: 700; }
+#requirements li.met::before { content: '✓'; color: light-dark(#16a34a, #4ade80); }
+#requirements li.failed { background: light-dark(#fef2f2, #2a1215); }
+#requirements li.failed::before { content: '✗'; color: var(--bad); }
+#requirements li.drives::before { content: '•'; color: var(--dim); }
+#requirements li.unchecked::before { content: '–'; color: var(--dim); }
+#requirements li b { font-weight: 500; }
+#requirements li .value { font-variant-numeric: tabular-nums; }
+#requirements li small { grid-column: 1 / 3; color: var(--dim); }
+#requirements li.failed small { color: var(--bad); }
+#requirements li:hover, #requirements li.picked { outline: 1px solid var(--line); }
+details.advanced { border-bottom: none; padding: 10px 0 0; }
+details.advanced > summary { font-weight: 500; font-size: 12px; color: var(--dim); }
 .bad { color: var(--bad); }
 #status.bad::before { background: var(--bad); box-shadow: 0 0 0 3px light-dark(rgb(220 38 38 / .15), rgb(248 113 113 / .15)); }
 @keyframes pulse { 50% { opacity: .35; } }

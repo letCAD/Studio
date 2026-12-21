@@ -6,12 +6,14 @@ import Foundation
 struct SizeCode: Equatable {
     var defaults: [String: Double] = [:]
     var colors: [ColorMark] = []
+    var checksRequirements = false  // a `code2cad: requirement wall(…)` or `gap(…)` to check after each exact build
     private var rest: [String: String] = [:]  // the code without those numbers and colours
 
     init(_ files: [String: String]) {
         rest = files
         let scan = scanSizes(files)
         colors = scan.colors
+        checksRequirements = scan.requirements.contains { $0.check != nil }
         for mark in scan.colors {
             var lines = rest[mark.file]!.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             lines[mark.line] = lines[mark.line].replacing(/"#[0-9A-Fa-f]{6}"/, with: "\"#\"", maxReplacements: 1)

@@ -28,7 +28,7 @@ struct Cap: Solid {
             Cylinder(r: lip - lipWall, h: lipDepth + shell - top + 1).offset(z: -1)
         }
         .chamfered(0.8, edges: .top)
-        .cut(on: .top, depth: 0.6) {
+        .cut(on: .top, depth: .mm(labelDepth)) {
             if label > 0.5 { Text("LSH20", size: enclosure.innerRadius * 0.45) }
         }
     }

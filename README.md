@@ -47,6 +47,7 @@ struct Cover: Solid {
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page
 - Pink marks on what a size changes, layers with transparency, a section cut, an exploded view, STL export
 - Checks: each part is one valid, watertight solid, and the pairs you list don't overlap
+- Requirements written in the code, such as a thinnest wall or the room around a battery, listed above the sliders with ✓ or ✗ after each exact build, and ✗ fails `c2c build` and CI
 
 macOS 13 or later, Swift 6.2.
 
@@ -95,7 +96,7 @@ swift run code2CADApp   # or straight from this folder
 
 - Open a project with ⌘O, from Open Recent (shared with `c2c`'s start page), or by dropping its folder on a window. A folder that holds several models offers a list.
 - File → New from Template (⌘N) copies one of the examples as a new project.
-- Sizes as sliders, menus and switches on the left, with a draft while you drag and the exact model after. Parts with their colours, to hide, show alone, or export one as STL or STEP.
+- Sizes as sliders, menus and switches on the left, with a draft while you drag and the exact model after, the requirements above them with ✓ or ✗, and advanced sizes folded away. Parts with their colours, to hide, show alone, or export one as STL or STEP.
 - The model's code on the right, with Swift colours, ⌘S to save and rebuild, ⌘/ to comment, ⌘[ ⌘] to indent, and completion with Esc or ⌃Space.
 - ⌘E exports every part as STL and STEP with the checks (`c2c build` with the sizes shown), ⌘R rebuilds, ⌘0 fits the model, ⇧⌘B opens the same model in the browser, ⇧⌘X in Xcode.
 
@@ -154,7 +155,22 @@ struct Body {
 }
 ```
 
-That's `// code2cad: <min>...<max> <Group>: <Label>`, `toggle` instead of a range for a 0 or 1 checkbox, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. Without `Group:`, the struct name is the group.
+That's `// code2cad: <min>...<max> <Group>: <Label>`, `toggle` instead of a range for a 0 or 1 checkbox, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. Without `Group:`, the struct name is the group. Put `advanced` in front, `// code2cad: advanced 0...0.5 Case: Slip fit`, for a tuning size: it is folded away under **Advanced** at the end of its group until you open it. Only the properties marked like this become sliders.
+
+**Optionally, requirements in the code**: what the design must meet rather than a size to try, such as a strap width, the thinnest wall you can print, or the room kept around a battery:
+
+```swift
+// code2cad: requirement Strap: Width
+let strapWidth = 25.0
+// code2cad: requirement wall(cup, cap) Print: Thinnest wall
+let thinnestWall = 1.0
+// code2cad: requirement gap(battery / cap) Battery: Room around the cell
+let batteryRoom = 0.4
+```
+
+That's `// code2cad: requirement <Group>: <Label>`, followed by a `let` or `var` with a number, at the top level or in any struct. A plain one drives the geometry, like the strap width your code reads, and is only shown. `wall(parts)` checks that the parts are nowhere thinner, `wall` alone every printed part. `gap(a / b)` checks that the two are at least that far apart, a single name every pair it's in, several separated by commas, `*` matches anything. The viewer lists them in a **Requirements** panel above the sliders, read-only: changing one is done in the code, on purpose. After each exact build a checked one gets ✓ with the thinnest wall or the nearest gap found, or ✗ with where it fails, drawn on the model; click it to look there and to see its line in the code. A requirement not met is a problem, so `c2c build` exits with 1 and CI fails. Drafts and focused builds don't check them.
+
+The wall is measured with rays sent straight into each part from points all over its surface, about half the wall apart: how far each goes before it comes out on the other side. A place counts only when it is thin over a few mm², so the tip of a sharp corner, such as where two strokes of an engraved letter meet, is left out. Long sharp edges still count, such as a knife edge, a thread's crest or a narrow ridge between engraved letters, so list the parts to check rather than every one when a part has those. In a model's own tests, `built.walls(of: "cup", thinnerThan: 1.2)` from Shapes gives the same answer.
 
 **Optionally, colours in the code**, marked the same way:
 
@@ -270,7 +286,7 @@ Box(60, 40, 25)
 - **Chamfers and drafts**: `.chamfered(1, edges: .top)` bevels at 45°, `.rounded(from: 1, to: 4, edges: …)` grows along each edge, `.drafted(2)` tilts the upright sides inward going up for moulding.
 - **Sides**: `.hollow(wall:open:)` is OpenCascade's shelling. `.cut(on:from:depth:)` cuts `Rectangle`, `Circle` and `Slot` profiles through one side, drawn as you look at it, through the hollow's wall by default; `depth: 5` is 5 mm deep.
 - **Roles**: `.part("cup")` names a part that is made, `.ghost("battery")` one that is only shown. `let shell = body.once()` makes a solid that several parts use only once.
-- **Measuring**: `solid.volume`, `solid.size`, `a.gap(to: b)`, `a.overlap(with: b)`, and on a build `built.volume(of: "cup")`, `built.size(of:)`, `built.gap("cap", "battery")`, `built.clashes()`, every pair of parts that overlap, and `built.fits(within: 0.2)`, every pair that overlaps, touches or is nearer than 0.2 mm.
+- **Measuring**: `solid.volume`, `solid.size`, `a.gap(to: b)`, `a.overlap(with: b)`, `solid.walls(thinnerThan: 1.2)`, where the walls are thinner than that and how thin the thinnest is, and on a build `built.volume(of: "cup")`, `built.size(of:)`, `built.gap("cap", "battery")`, `built.clashes()`, every pair of parts that overlap, and `built.fits(within: 0.2)`, every pair that overlaps, touches or is nearer than 0.2 mm.
 - **Geometry doesn't throw.** A step OpenCascade refuses is left out and reported in `issues`; a rounding that is too big is tried smaller first. Pass them to `notes` and the viewer shows them.
 - **Both ways to OCCTSwift**: a raw `Shape` goes anywhere a solid does, `.applying { $0.something() }` runs any OCCTSwift operation, and `solid.shape` or `solid.build()` gives plain `Shape`s back.
 
@@ -300,7 +316,7 @@ When the model's `body` is written with Shapes (a `var body: some Solid`, or a `
 - **Close**: curves of an `Outline` are drawn as short lines, a `Loft` goes straight from outline to outline, without the ones and the points that change it less than 0.02 mm, a `Cable` has tight corners; `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.
 - **Not drawn**: threads; chamfers, drafts, other edge rules and several radii in one step show sharp or upright; `Swept` and `Imported` keep their mesh from the last build; `.applying` steps are skipped, and a part containing a raw OCCTSwift `Shape` keeps its mesh from the last build. Edges aren't outlined. On a high-resolution screen the preview draws fewer pixels while it can't keep up.
 
-`Examples/cube` is the smallest model, a cube with rounded edges: start there. `Examples/lsh20` is a round case for a D cell: each part is a `Solid` with its own sizes and a `var body`, the sizes the parts agree on are in one `Enclosure` struct, and the `Model` hands them out and puts the parts in place, so any part also builds on its own. `Examples/plug` and `Examples/cam-cover` are covers for flat-pack furniture, a push-in plug for a screw hole and a snap-in cover for a cam lock. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `c2c Examples/bottle`. A project of your own depends on this repository for it, `.package(url: "https://github.com/s4cha/code2CAD.git", branch: "main")` and `.product(name: "Shapes", package: "code2CAD")`, and c2c compiles it with the model.
+`Examples/cube` is the smallest model, a cube with rounded edges: start there. `Examples/lsh20` is a round case for a D cell: each part is a `Solid` with its own sizes and a `var body`, the sizes the parts agree on are in one `Enclosure` struct, and the `Model` hands them out and puts the parts in place, so any part also builds on its own. Its `Requirements.swift` asks for a thinnest wall and room around the cell: drag *Lip wall* below 1 mm or above 1.4 mm to see one fail. `Examples/plug` and `Examples/cam-cover` are covers for flat-pack furniture, a push-in plug for a screw hole and a snap-in cover for a cam lock. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `c2c Examples/bottle`. A project of your own depends on this repository for it, `.package(url: "https://github.com/s4cha/code2CAD.git", branch: "main")` and `.product(name: "Shapes", package: "code2CAD")`, and c2c compiles it with the model.
 
 ## Parts: standard parts with their real sizes
 

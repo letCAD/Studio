@@ -38,9 +38,17 @@ public struct Parameter<D> {
     public let path: WritableKeyPath<D, Double>
     public let toggle: Bool  // 0 or 1, shown as a checkbox
     public let choices: [Double]?  // the only values allowed, shown as buttons or a menu
+    public var isAdvanced = false  // a tuning size, folded away in the viewer until asked for
 
     public init(_ key: String, _ group: String, _ label: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<D, Double>, toggle: Bool = false, choices: [Double]? = nil) {
         (self.key, self.group, self.label, self.range, self.path, self.toggle, self.choices) = (key, group, label, range, path, toggle, choices)
+    }
+
+    // `.size(…).advanced()`: folded away with the tuning sizes
+    public func advanced() -> Self {
+        var p = self
+        p.isAdvanced = true
+        return p
     }
 
     public func allows(_ value: Double) -> Bool { choices?.contains(value) ?? range.contains(value) }

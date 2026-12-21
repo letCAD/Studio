@@ -36,7 +36,8 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
             let out = URL(fileURLWithPath: arguments.dropFirst().first ?? "out")
             let standard = try defaults.map { try D(overrides: $0, checked: false) } ?? D()
             let model = try file.map { try D(overrides: $0, on: standard) } ?? standard
-            let report = try build(model, standard: standard, config: try Config.load(place.folder), into: out, draft: draft, only: only, launched: launched)
+            let requirements = scanSizes(place.texts()).requirements
+            let report = try build(model, standard: standard, config: try Config.load(place.folder), requirements: requirements, into: out, draft: draft, only: only, launched: launched)
             for part in report.parts { print("\(part.name): \(mm(part.volume)) cm3") }
             for line in report.info { print(line) }
             for note in report.notes { print("note: \(note)") }
@@ -44,6 +45,11 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
                 for f in c.fits where f.kind != "overlap" && !f.expected && f.distance < c.gap {
                     print(f.kind == "touch" ? "close: \(f.a) touches \(f.b)" : "close: \(f.a) / \(f.b) \(mm(f.distance)) mm apart, below \(mm(c.gap)) mm")
                 }
+            }
+            for r in report.requirements ?? [] {  // failures are in the problems too
+                let found = r.measured.map { r.check == "wall" ? ", thinnest \(mm($0)) mm" : ", nearest \(mm($0)) mm" } ?? ""
+                let mark = ["met": "ok", "failed": "FAILED", "drives": "drives the design"][r.status] ?? r.status
+                print("requirement \(r.group): \(r.label) \(mm(r.value)) mm\(found): \(mark)")
             }
             print(report.problems.isEmpty ? (draft ? "draft built, not checked" : "all checks passed") : "PROBLEMS: " + report.problems.joined(separator: "; "))
             exit(report.problems.isEmpty ? 0 : 1)

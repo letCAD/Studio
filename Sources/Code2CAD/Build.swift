@@ -15,6 +15,7 @@ public struct Report: Codable {
         public let min, max, value, standard: Double
         public let toggle: Bool
         public var choices: [Double]? = nil  // the only values allowed
+        public var advanced: Bool? = nil  // true for a tuning size, folded away in the viewer
     }
     // how near two parts come, for the viewer to colour and list
     public struct Fit: Codable {
@@ -46,6 +47,7 @@ public struct Report: Codable {
     public var views: [View] = []
     public var anchors: [String: [Double]]?
     public var clearance: Clearance? = nil  // nil in drafts and focused builds, which aren't checked
+    public var requirements: [Requirement]? = nil  // the code's `code2cad: requirement`s, checked in exact builds of everything
 
     func write(to folder: URL) throws {
         try JSONEncoder().encode(self).write(to: folder.appendingPathComponent("report.json"), options: .atomic)
@@ -58,7 +60,7 @@ func progress(_ step: String, _ done: Int, _ total: Int, since: Date) {
     fflush(stdout)
 }
 
-public func build<D: Design>(_ model: D, standard: D = D(), config: Config, into out: URL, draft: Bool, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
+public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], into out: URL, draft: Bool, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
     let started = launched
     var steps: [String: Double] = [:]
     var stepStart = Date()
@@ -71,7 +73,8 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, into
     report.values = D.parameters.map {
         let place = D.place(of: $0.path)
         return .init(key: $0.key, group: $0.group, label: $0.label, owner: place.owner, field: place.field, min: $0.range.lowerBound,
-                     max: $0.range.upperBound, value: model[keyPath: $0.path], standard: standard[keyPath: $0.path], toggle: $0.toggle, choices: $0.choices)
+                     max: $0.range.upperBound, value: model[keyPath: $0.path], standard: standard[keyPath: $0.path], toggle: $0.toggle, choices: $0.choices,
+                     advanced: $0.isAdvanced ? true : nil)
     }
 
     progress("shapes", 0, 1, since: stepStart)
@@ -134,6 +137,16 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, into
         report.problems += problems
     }
     if !draft && only == nil { finish("checks") }
+    if !requirements.isEmpty {
+        if !draft && only == nil {
+            let (checked, problems) = checkRequirements(requirements, a, since: stepStart)
+            report.requirements = checked
+            report.problems += problems
+            finish("requirements")
+        } else {
+            report.requirements = uncheckedRequirements(requirements)
+        }
+    }
     report.steps = steps
     report.layers = layers
     report.notes = a.notes

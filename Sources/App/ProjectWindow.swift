@@ -196,12 +196,19 @@ private struct Sidebar: View {
     var body: some View {
         let report = engine.report
         List(selection: $workspace.selected) {
+            if let requirements = report?.requirements, !requirements.isEmpty {
+                Section("Requirements") {
+                    ForEach(requirements) { RequirementRow(requirement: $0) }
+                }
+            }
             ForEach(groups(report?.values ?? []), id: \.name) { group in
                 Section(group.name) {
-                    ForEach(group.values) { value in
-                        SizeRow(value: value, current: workspace.values[value.key] ?? value.value) { new, done in
-                            workspace.set(value.key, new, done: done)
-                        } sliding: { workspace.slide($0) }
+                    ForEach(group.values.filter { $0.advanced != true }) { sizeRow($0) }
+                    let advanced = group.values.filter { $0.advanced == true }
+                    if !advanced.isEmpty {
+                        DisclosureGroup("Advanced") {
+                            ForEach(advanced) { sizeRow($0) }
+                        }
                     }
                 }
             }
@@ -217,6 +224,12 @@ private struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+    }
+
+    private func sizeRow(_ value: Report.Value) -> some View {
+        SizeRow(value: value, current: workspace.values[value.key] ?? value.value) { new, done in
+            workspace.set(value.key, new, done: done)
+        } sliding: { workspace.slide($0) }
     }
 
     private func partRow(_ part: Report.Part, _ report: Report) -> some View {
@@ -255,6 +268,62 @@ private struct Sidebar: View {
         }
         return order.map { Group(name: $0, values: by[$0]!) }
     }
+}
+
+// a requirement: what it asks for, and whether the model meets it. Changed in the code, never here
+private struct RequirementRow: View {
+    let requirement: Report.Requirement
+
+    var body: some View {
+        let r = requirement
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: symbol).foregroundStyle(color)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack {
+                    Text(r.group == "Requirements" ? r.label : "\(r.group): \(r.label)").lineLimit(1)
+                    Spacer()
+                    Text((r.check == nil ? "" : "≥ ") + mm(r.value)).monospacedDigit().foregroundStyle(.secondary)
+                }
+                if let detail {
+                    Text(detail).font(.caption).foregroundStyle(r.status == "failed" ? .red : .secondary).lineLimit(2)
+                }
+            }
+        }
+        .help(r.status == "drives" ? "Drives the design: change it in the code" : "Checked in each exact build")
+    }
+
+    private var symbol: String {
+        switch requirement.status {
+        case "met": "checkmark.circle.fill"
+        case "failed": "xmark.circle.fill"
+        case "unchecked": "minus.circle"
+        default: "circle.fill"
+        }
+    }
+
+    private var color: Color {
+        switch requirement.status {
+        case "met": .green
+        case "failed": .red
+        default: .secondary
+        }
+    }
+
+    private var detail: String? {
+        let r = requirement
+        switch r.status {
+        case "drives": return nil
+        case "unchecked": return "Checked when the exact model is built"
+        case "failed":
+            guard let s = r.spots.first else { return r.note ?? "Not met" }
+            let more = r.spots.count > 1 ? ", and \(r.spots.count - 1) more" : ""
+            return (s.other.map { "\(s.part) / \($0) \(mm(s.value)) apart" } ?? "\(s.part) \(mm(s.value)) thick") + more
+        default:
+            return r.measured.map { (r.check == "wall" ? "Thinnest " : "Nearest ") + mm($0) }
+        }
+    }
+
+    private func mm(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(0...2))) + " mm" }
 }
 
 // a size: a slider, the choices it allows, or a switch

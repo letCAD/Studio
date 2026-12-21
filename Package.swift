@@ -28,6 +28,7 @@ let package = Package(
         // standard parts with their real sizes: screws, nuts, inserts, holes, bearings, extrusion, connectors.
         // It uses Shapes only, so it can move to its own package with it
         .target(name: "Parts", dependencies: ["Shapes"]),
+        .testTarget(name: "Code2CADCoreTests", dependencies: ["Code2CADCore"]),
         .testTarget(name: "PartsTests", dependencies: ["Parts", "Shapes"]),
         .testTarget(name: "ShapesTests", dependencies: ["Shapes", .product(name: "OCCTSwift", package: "OCCTSwift")]),
     ]
