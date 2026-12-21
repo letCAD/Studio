@@ -1,4 +1,5 @@
 import AppKit
+import Code2CADCore
 import SceneKit
 import SwiftUI
 
@@ -326,7 +327,7 @@ struct ModelView: NSViewRepresentable {
             let flags = NSApp.currentEvent?.modifierFlags ?? []
             let at = gesture.location(in: view)
             let hits = view.hitTest(at, options: [.searchMode: SCNHitTestSearchMode.all.rawValue, .ignoreHiddenNodes: true])
-                .filter { $0.node.parentNode === parts }
+                .filter { $0.node.parent === parts }
                 .filter { hit in  // not what the cut took away
                     guard let cut else { return true }
                     let p = hit.localCoordinates

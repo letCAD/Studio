@@ -73,7 +73,7 @@ struct Report: Decodable, Equatable {
 
 extension FitList.Fit: @retroactive Equatable {
     public static func == (a: Self, b: Self) -> Bool {
-        (a.a, a.b, a.kind, a.distance, a.volume, a.file, a.expected) == (b.a, b.b, b.kind, b.distance, b.volume, b.file, b.expected) && a.points == b.points
+        (a.a, a.b, a.kind, a.distance, a.volume) == (b.a, b.b, b.kind, b.distance, b.volume) && a.file == b.file && a.expected == b.expected && a.points == b.points
     }
 }
 
