@@ -178,6 +178,20 @@ extension Solid {
         Modified(self, { named($0, name, ghost: true, color: color) }, preview: { sketchNamed($0, name, ghost: true, color: color) })
     }
 
+    // the colour the viewer paints it, written "#rrggbb": the part it becomes, and the parts in it that have no colour
+    // yet, so a colour written further in wins. The viewer's colour picker writes a new colour back into this string,
+    // and changing it repaints without a build, so it must be a literal
+    //
+    //     Cylinder(d: 30, h: 5).color("#5b8ec4").part("cap")
+    public func color(_ hex: String, file: String = #fileID, line: Int = #line, column: Int = #column) -> Modified {
+        guard let rgb = rgb(hex) else {
+            let issue = "Colour \"\(hex)\" is not written \"#rrggbb\", like \"#5b8ec4\""
+            return Modified(self, { var r = $0; r.issues.append(issue); return r }, preview: { var r = $0; r.issues.append(issue); return r })
+        }
+        let paint = Paint(rgb: rgb, at: CodeLine(file: file, line: line, column: column))
+        return Modified(self, { painted($0, paint) }, preview: { sketchPainted($0, paint) })
+    }
+
     // any OCCTSwift operation the DSL doesn't have; a nil answer leaves the solid as it was, with a warning
     public func applying(_ step: String = "A custom step", _ change: @escaping (Shape) -> Shape?) -> Modified {
         Modified(self, { input in
@@ -201,7 +215,27 @@ func named(_ input: Rendered, _ name: String, ghost: Bool, color: Int?) -> Rende
         return r
     }
     r.solids = []
-    r.parts.insert(Part(name: name, shape: shape, ghost: ghost, color: color), at: 0)
+    let paint = color.map { Paint(rgb: $0) } ?? r.paint
+    r.paint = nil  // it's the part's now
+    r.parts.insert(Part(name: name, shape: shape, ghost: ghost, color: paint?.rgb, colorAt: paint?.at), at: 0)
     Picking.capture(&r, part: name, shape)
     return r
+}
+
+// the colour for the solids that aren't a part yet, and for the parts in it without one
+func painted(_ input: Rendered, _ paint: Paint) -> Rendered {
+    var r = input
+    if !r.solids.isEmpty { r.paint = r.paint ?? paint }
+    r.parts = r.parts.map { part in
+        var p = part
+        if p.color == nil { (p.color, p.colorAt) = (paint.rgb, paint.at) }
+        return p
+    }
+    return r
+}
+
+// "#5b8ec4" as 0x5b8ec4, nil when it isn't written that way
+func rgb(_ hex: String) -> Int? {
+    guard hex.count == 7, hex.first == "#", hex.dropFirst().allSatisfy(\.isHexDigit) else { return nil }
+    return Int(hex.dropFirst(), radix: 16)
 }

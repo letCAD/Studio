@@ -121,6 +121,38 @@ private func volume(_ made: Rendered) -> Double { made.solids.first?.volume ?? -
         #expect(built.ghosts.map(\.name) == ["pin"])
     }
 
+    @Test func colorPaintsThePartItBecomesAndWhereItIsWritten() throws {
+        let line = #line; let cup = Box(10).subtracting { Box(4).color("#ff0000") }.color("#5b8ec4").part("cup")
+        let model = Group {
+            cup
+            Group { Box(5).part("lid").color("#E8994A"); Box(5).part("clip", color: 0x123456) }.color("#000000")  // set ones stay
+            Box(3).color("#aaaaaa").offset(z: 20)  // what isn't a part is the body
+            Cylinder(d: 5, h: 20).ghost("pin")
+        }
+        let built = model.build()
+        #expect(built.issues.isEmpty)
+        let painted = Dictionary(built.parts.map { ($0.name, $0.color) }, uniquingKeysWith: { a, _ in a })
+        #expect(painted == ["body": 0xaaaaaa, "cup": 0x5b8ec4, "lid": 0xe8994a, "clip": 0x123456, "pin": nil])  // a cut's tool doesn't paint
+        let at = try #require(built.parts.first { $0.name == "cup" }?.colorAt)
+        #expect(at == CodeLine(file: "ShapesTests/ShapesTests.swift", line: line, column: 90))  // the "(" of `.color`
+        #expect(at.file == "ShapesTests.swift")
+        #expect(built.parts.first { $0.name == "clip" }?.colorAt == nil)
+
+        // the same without building, for the viewer
+        let colors = Dictionary(model.partColors().map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+        #expect(colors.mapValues(\.rgb) == ["body": 0xaaaaaa, "cup": 0x5b8ec4, "lid": 0xe8994a, "clip": 0x123456])
+        #expect(colors["cup"]?.at == at)
+        let preview = model.previewJSON()
+        #expect(preview.contains("\"colorAt\":{\"column\":90,\"file\":\"ShapesTests.swift\",\"line\":\(line)}"))
+
+        // a colour written further in wins, as in SwiftUI
+        #expect(Box(5).color("#111111").color("#222222").part("a").build().parts.first?.color == 0x111111)
+        // and one that isn't "#rrggbb" says so, the solid is left as it was
+        let wrong = Box(5).color("blue").part("a").build()
+        #expect(wrong.parts.first?.color == nil)
+        #expect(wrong.issues.contains { $0.contains("\"blue\"") })
+    }
+
     @Test func controlFlowWorksInBuilders() {
         let holes = 3
         let rounded = false

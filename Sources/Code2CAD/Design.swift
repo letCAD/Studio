@@ -1,3 +1,4 @@
+import Code2CADCore
 import Foundation
 import OCCTSwift
 
@@ -11,12 +12,18 @@ public protocol Design: SendableMetatype {
     func preview(only: Set<String>?) -> String?
     // the edge rule a click on the model means, as JSON, from the Shapes library; nil when the body isn't written with it
     func pick(_ request: String, only: Set<String>?) -> String?
+    // each part's colour given in the code with Shapes, `.color("#…")` or `.part(_:color:)`, by part name
+    func colors(only: Set<String>?) -> [String: CodeColor]
 }
 
 extension Design {
     public func preview(only: Set<String>?) -> String? { nil }
     public func pick(_ request: String, only: Set<String>?) -> String? { nil }
+    public func colors(only: Set<String>?) -> [String: CodeColor] { [:] }
 }
+
+// named here too, so the generated runner, which imports Code2CAD only, can write it
+public typealias CodeColor = Code2CADCore.CodeColor
 
 // everything one build of the model gives
 public struct Assembly {

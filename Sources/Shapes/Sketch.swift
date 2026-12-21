@@ -14,13 +14,16 @@ extension Solid {
     public func previewJSON() -> String {
         let s = sketched(self)
         var parts = s.parts
-        if let body = Sketched.union(s.solids) { parts.insert(SketchPart(name: "body", ghost: false, color: nil, node: body), at: 0) }
+        if let body = Sketched.union(s.solids) { parts.insert(SketchPart(name: "body", ghost: false, paint: s.paint, node: body), at: 0) }
         var out: [String: Any] = [
             "version": 1,
             "parts": parts.map { part -> [String: Any] in
                 var p: [String: Any] = ["name": part.name, "ghost": part.ghost, "opaque": part.node.isOpaque, "node": part.node.json]
                 if let b = part.node.bounds(.identity) { p["bounds"] = b.json }
-                if let color = part.color { p["color"] = color }
+                if let paint = part.paint {
+                    p["color"] = paint.rgb
+                    if let at = paint.at { p["colorAt"] = ["file": at.file, "line": at.line, "column": at.column] as [String: Any] }
+                }
                 return p
             },
             "issues": s.issues,
@@ -29,6 +32,15 @@ extension Solid {
         let data = (try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])) ?? Data("{}".utf8)
         return String(decoding: data, as: UTF8.self)
     }
+
+    // the colour of each part from `.color` and `.part(_:color:)`, and the `.color` call that gives it; "body" for
+    // the solids that aren't a named part. Read from the instant preview, so nothing is built
+    public func partColors() -> [(name: String, rgb: Int, at: CodeLine?)] {
+        let s = sketched(self)
+        var out = s.parts.compactMap { part in part.paint.map { (name: part.name, rgb: $0.rgb, at: $0.at) } }
+        if !s.solids.isEmpty, let paint = s.paint { out.insert((name: "body", rgb: paint.rgb, at: paint.at), at: 0) }
+        return out
+    }
 }
 
 // MARK: - What flows between solids, like `Rendered`
@@ -36,7 +48,7 @@ extension Solid {
 struct SketchPart {
     var name: String
     var ghost: Bool
-    var color: Int?
+    var paint: Paint?
     var node: SketchNode
 }
 
@@ -45,12 +57,14 @@ struct Sketched {
     var parts: [SketchPart] = []
     var issues: [String] = []  // what the preview shows differently from the exact model
     var wall: Double? = nil
+    var paint: Paint? = nil  // like `Rendered.paint`
 
     mutating func merge(_ other: Sketched) {
         solids += other.solids
         parts += other.parts
         issues += other.issues
         wall = wall ?? other.wall
+        paint = paint ?? other.paint
     }
 
     static func union(_ nodes: [SketchNode]) -> SketchNode? {
@@ -94,7 +108,20 @@ func sketchNamed(_ input: Sketched, _ name: String, ghost: Bool, color: Int?) ->
     var r = input
     guard let node = r.fused() else { return r }
     r.solids = []
-    r.parts.insert(SketchPart(name: name, ghost: ghost, color: color, node: node), at: 0)
+    r.parts.insert(SketchPart(name: name, ghost: ghost, paint: color.map { Paint(rgb: $0) } ?? r.paint, node: node), at: 0)
+    r.paint = nil  // it's the part's now
+    return r
+}
+
+// like `painted`
+func sketchPainted(_ input: Sketched, _ paint: Paint) -> Sketched {
+    var r = input
+    if !r.solids.isEmpty { r.paint = r.paint ?? paint }
+    r.parts = r.parts.map { part in
+        var p = part
+        p.paint = p.paint ?? paint
+        return p
+    }
     return r
 }
 

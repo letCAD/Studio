@@ -17,6 +17,7 @@ struct Report: Decodable, Equatable {
         let name, file, layer: String
         let volume: Double
         let color: Int?
+        var code: CodeColor?  // the colour given in the code with Shapes, and where
         var id: String { name }
     }
     struct Value: Decodable, Equatable, Identifiable {

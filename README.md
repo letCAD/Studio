@@ -42,7 +42,7 @@ struct Cover: Solid {
 ## What you get
 
 - A slider for every size you mark, a draft in a few seconds, then the exact model
-- Colours marked in the code too, changed with a colour picker without a rebuild
+- Colours in the code too, `.color("#5b8ec4")` on a shape or a marked `var`, changed with a colour picker without a rebuild
 - Click an edge or a face to get its rule: with the caret in a `.rounded` or `.chamfered`, ⌥-click the model and the call gets the shortest rule that takes those edges, such as `.of("hole").at(.top)`, written by what the edges are so it still takes them when the sizes change
 - The code next to the model: click a part to see its code, click a number to change it. Moving a slider writes its value into your Swift file when you let go, so git shows the file as changed (⌘Z undoes)
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page
@@ -182,7 +182,20 @@ struct Lid {
 }
 ```
 
-That's `// code2cad: color <parts>`, followed by a `var` or `let` with a `"#rrggbb"` string. It colours the parts named (`*` matches anything). Without part names, it colours the layer whose `code` in `code2cad.json` points at its struct. The colour is read from the text, so changing it repaints the model without compiling or building, and clicking a layer's swatch in the viewer opens a colour picker that saves to this line (⌘Z undoes). A part gets its colour in the code first, then its colour in `code2cad.json`, then its layer's colour in the code, then in `code2cad.json`. It has to be a literal, so it can't depend on a size.
+That's `// code2cad: color <parts>`, followed by a `var` or `let` with a `"#rrggbb"` string. It colours the parts named (`*` matches anything). Without part names, it colours the layer whose `code` in `code2cad.json` points at its struct. The colour is read from the text, so changing it repaints the model without compiling or building, and clicking a layer's swatch in the viewer opens a colour picker that saves to this line (⌘Z undoes). It has to be a literal, so it can't depend on a size.
+
+A model written with Shapes can also give a colour right on a shape, with `.color`:
+
+```swift
+Cylinder(d: 30, h: 5)
+    .subtracting { Cylinder(d: 26, h: 4).offset(z: 1) }
+    .color("#5b8ec4")
+    .part("cup")
+```
+
+It paints the part it becomes, and the parts inside it that have no colour yet, so a colour written further in wins, as in SwiftUI. Like the marked `var`, the colour is read from the text: changing it repaints without a build, and the viewer's swatch for that part's layer, or a click on the colour in the code, opens a picker that writes back into this string. It must be a `"#rrggbb"` literal for that; any other string still colours the part when the model is built.
+
+A part gets a `// code2cad: color` that names it first, then its `.color` in the Shapes code, then its colour in `code2cad.json`, then its layer's colour in the code, then in `code2cad.json`.
 
 **Optionally a `code2cad.json`** next to `Package.swift`, for what isn't geometry:
 
@@ -286,7 +299,7 @@ Box(60, 40, 25)
 - **Edges by rule**: `.rounded(2)`, `.rounded(2, edges: .vertical)`, `.top`, `.front` (edges in that side of the bounding box), `.horizontal`, `.parallel(to: .x)`, `[.top, .bottom]` for either, `.top.excluding(.front)`, `.vertical.and(.front)`, `.straight`, `.circles`, `.curved`, `.longer(than:)`, `.shorter(than:)`, `.within(x:y:z:)`, or your own test. `.new` takes the edges the last boolean or `cut(on:)` made, such as a hole's rims, wherever the sizes move them. `.tagged("hole")` names a solid, and `.of("hole")` takes the edges along its surface however many steps later, wherever it is; `.at(.top)` after any rule keeps the edges furthest that way, so `.of("hole").at(.top)` is the hole's top rim even when the hole stops inside the solid. Edges that meet with different radii go in one step: `.rounded([(4, .vertical), (2, .top)])`, where an edge takes the first radius it matches; `.rounded(firstOf: [[…], […]])` tries other radii when OpenCascade fails on the first, and `.ifAny` after a rule drops the note when no edge matches. `.withoutSeams()` before it removes the lines between flush blocks.
 - **Chamfers and drafts**: `.chamfered(1, edges: .top)` bevels at 45°, `.rounded(from: 1, to: 4, edges: …)` grows along each edge, `.drafted(2)` tilts the upright sides inward going up for moulding.
 - **Sides**: `.hollow(wall:open:)` is OpenCascade's shelling. `.cut(on:from:depth:)` cuts `Rectangle`, `Circle` and `Slot` profiles through one side, drawn as you look at it, through the hollow's wall by default; `depth: 5` is 5 mm deep.
-- **Roles**: `.part("cup")` names a part that is made, `.ghost("battery")` one that is only shown. `let shell = body.once()` makes a solid that several parts use only once.
+- **Roles**: `.part("cup")` names a part that is made, `.ghost("battery")` one that is only shown. `.color("#5b8ec4")` is the colour the viewer paints it, see colours above. `let shell = body.once()` makes a solid that several parts use only once.
 - **Measuring**: `solid.volume`, `solid.size`, `a.gap(to: b)`, `a.overlap(with: b)`, `solid.walls(thinnerThan: 1.2)`, where the walls are thinner than that and how thin the thinnest is, and on a build `built.volume(of: "cup")`, `built.size(of:)`, `built.gap("cap", "battery")`, `built.clashes()`, every pair of parts that overlap, and `built.fits(within: 0.2)`, every pair that overlaps, touches or is nearer than 0.2 mm.
 - **Geometry doesn't throw.** A step OpenCascade refuses is left out and reported in `issues`; a rounding that is too big is tried smaller first. Pass them to `notes` and the viewer shows them.
 - **Both ways to OCCTSwift**: a raw `Shape` goes anywhere a solid does, `.applying { $0.something() }` runs any OCCTSwift operation, and `solid.shape` or `solid.build()` gives plain `Shape`s back.

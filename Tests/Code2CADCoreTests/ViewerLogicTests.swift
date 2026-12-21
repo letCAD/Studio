@@ -107,6 +107,46 @@ private let model = """
         #expect(colors.sizes == ["cap.height": "Cap", "body.length": "Body"])
     }
 
+    // Shapes' `.color("#…")`: the text gives the mark, a build says which parts each call painted
+    @Test func colorCallsAreMarksAndPaintThePartsABuildSays() {
+        let code = """
+            struct Cup: Solid {
+                var body: some Solid {
+                    Cylinder(d: 30, h: 5).color("#5b8ec4")
+                        .subtracting { Cylinder(d: 20, h: 4) }
+                        .color( "#E8994A" ).part("cup")
+                    // Box(10).color("#000000") is commented out
+                    Box(10).color(shade)  // not a literal, so it can't be picked
+                }
+            }
+            """
+        let scan = scanSizes(["Cup.swift": code])
+        #expect(scan.problems.isEmpty)
+        #expect(scan.colors.map(\.key) == ["Cup.swift:3:36", "Cup.swift:5:19"])  // where Swift's #line and #column put the call
+        #expect(scan.colors.map(\.value) == ["#5b8ec4", "#E8994A"])
+        #expect(scan.colors.allSatisfy { $0.call == true && $0.owner == "Cup" && $0.parts.isEmpty })
+        let line = code.split(separator: "\n", omittingEmptySubsequences: false)[2]
+        #expect(String(line.dropFirst(scan.colors[0].column).prefix(7)) == "#5b8ec4")  // where the picker writes
+
+        let marks = scan.colors + [ColorMark(key: "Lid.color", owner: "Lid", field: "color", file: "Lid.swift", value: "#123456", parts: ["lid"], line: 1, column: 16)]
+        let colors = ColorAssignment(marks: marks,
+                                     parts: [("cup", 0x5b8ec4, "Cup"), ("lid", 0xffffff, "Lid"), ("moved", 0xe8994a, "Cup"), ("plain", 0x111111, "Cup")],
+                                     layers: [("Cup", "Cup.swift", "struct Cup"), ("Lid", "Lid.swift", "struct Lid")], sizes: [],
+                                     code: ["cup": CodeColor(rgb: 0x5b8ec4, file: "Cup.swift", line: 3, column: 36),
+                                            "lid": CodeColor(rgb: 0xffffff, file: "Cup.swift", line: 3, column: 36),  // a mark naming the part wins
+                                            "moved": CodeColor(rgb: 0xe8994a, file: "Cup.swift", line: 5, column: 30),  // edited on its line since the build
+                                            "plain": CodeColor(rgb: 0x111111)])  // `.part(_:color:)`, nothing to pick
+        #expect(colors.parts == ["cup": "Cup.swift:3:36", "lid": "Lid.color", "moved": "Cup.swift:5:19"])
+        #expect(colors.layers == ["Lid": "Lid.color"])  // the Cup layer's parts don't share one
+        // its layer's swatch picks the call when the layer's parts all share it
+        let alone = ColorAssignment(marks: scan.colors, parts: [("cup", 0x5b8ec4, "Cup")], layers: [("Cup", "Cup.swift", "struct Cup")], sizes: [],
+                                    code: ["cup": CodeColor(rgb: 0x5b8ec4, file: "Cup.swift", line: 3, column: 36)])
+        #expect(alone.parts == ["cup": "Cup.swift:3:36"])
+        #expect(alone.layers == ["Cup": "Cup.swift:3:36"])
+        // a call names no parts, but it is never taken for its struct's layer colour, as a marked `var` is
+        #expect(ColorAssignment(marks: scan.colors, parts: [("cup", nil, "Cup")], layers: [("Cup", "Cup.swift", "struct Cup")], sizes: []).parts.isEmpty)
+    }
+
     @Test func partNamesMatchWithStars() {
         #expect(glob("screw*", "screw_m3"))
         #expect(glob("*_left", "arm_left"))

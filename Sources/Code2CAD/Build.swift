@@ -7,8 +7,9 @@ public struct Report: Codable {
     public struct Part: Codable {
         public let name, file, layer: String
         public let volume: Double
-        public let color: Int?
+        public let color: Int?  // code2cad.json's, else the one in the code
         public let explode: [Double]
+        public var code: CodeColor? = nil  // the colour given in the code with Shapes, and where
     }
     public struct Value: Codable {
         public let key, group, label, owner, field: String
@@ -85,6 +86,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         a.clashes = []
         report.focus = only.sorted()
     }
+    let painted = model.colors(only: only)
     finish("shapes")
     report.anchors = a.anchors
     var layers = (config.layers ?? []).map {
@@ -106,7 +108,8 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     func entry(_ name: String, _ shape: Shape, _ file: String, printed: Bool, volume: Double? = nil) -> Report.Part {
         let rules = (config.parts ?? []).filter { matches($0.match, name) }
         return .init(name: name, file: file, layer: layer(name, printed: printed), volume: volume ?? (shape.volume ?? 0) / 1000,
-                     color: rules.first(where: { $0.color != nil })?.color.flatMap(color), explode: rules.first(where: { $0.explode != nil })?.explode ?? [0, 0, 0])
+                     color: rules.first(where: { $0.color != nil })?.color.flatMap(color) ?? painted[name]?.rgb,
+                     explode: rules.first(where: { $0.explode != nil })?.explode ?? [0, 0, 0], code: painted[name])
     }
     for (n, (name, shape)) in a.parts.enumerated() {
         progress("mesh", n, a.parts.count, since: stepStart)

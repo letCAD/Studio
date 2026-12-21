@@ -639,6 +639,11 @@ final class Server<D: Design>: @unchecked Sendable {
         let requirements: Requirements
     }
 
+    // the parts the build found painted in the code
+    private func codeColors(_ report: Report?) -> [String: CodeColor] {
+        Dictionary(((report?.parts ?? []) + (report?.references ?? [])).compactMap { part in part.code.map { (part.name, $0) } }, uniquingKeysWith: { a, _ in a })
+    }
+
     private func shownReport() -> Report? {
         shown.flatMap { try? JSONDecoder().decode(Report.self, from: Data(contentsOf: $0.folder.appendingPathComponent("report.json"))) }
     }
@@ -658,7 +663,7 @@ final class Server<D: Design>: @unchecked Sendable {
             details[r.key] = RequirementText.detail(status: r.status, check: r.check, measured: r.measured, note: r.note, spots: spots)
         }
         return ViewState(reads: RelatedSizes.byLayer(texts: texts, layers: layers, sizes: sizes),
-                         colors: ColorAssignment(marks: latest.colors, parts: parts, layers: layers, sizes: sizes.map { ($0.key, $0.owner) }),
+                         colors: ColorAssignment(marks: latest.colors, parts: parts, layers: layers, sizes: sizes.map { ($0.key, $0.owner) }, code: codeColors(report)),
                          places: SizePlaces.find(texts: texts, sizes: sizes, hunks: hunks),
                          requirements: .init(summary: RequirementText.summary(requirements.map { ($0.status, $0.check) }), details: details))
     }

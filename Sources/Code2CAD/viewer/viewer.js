@@ -208,7 +208,7 @@ function paintColors() {
     g.swatch.classList.toggle('editable', !!g.mark);
     g.picker.hidden = !g.mark;
     if (g.mark && !choosing) g.picker.value = g.mark.value.toLowerCase();
-    g.swatch.title = g.mark ? `Colour, saved to ${g.mark.file}` : 'Mark a colour in the code to change it here: // code2cad: color part';
+    g.swatch.title = g.mark ? `Colour, saved to ${g.mark.file}` : 'Give it a colour in the code to change it here: .color("#5b8ec4"), or // code2cad: color part';
   }
   drawSelection();
   tintSizes();
@@ -1151,8 +1151,10 @@ function placeSketch() {
   const names = sketchView.show(sketchView.tree, part => {
     const piece = pieces.find(p => p.name === part.name);
     const group = piece?.group ?? groups.find(g => g.label === (part.ghost ? 'Not printed' : 'Parts'));
+    // a built part has its colour worked out already; a new one takes its `.color("#…")` as the code has it now
+    const at = part.colorAt, mark = at && codeColors.find(c => c.key === `${at.file}:${at.line}:${at.column}`);
     return {
-      color: part.color ?? piece?.tint ?? group?.color ?? (part.ghost ? 0xd9c65a : 0x5b8ec4),
+      color: piece?.tint ?? (mark ? hex(mark.value) : part.color) ?? group?.color ?? (part.ghost ? 0xd9c65a : 0x5b8ec4),
       clear: group?.clear ?? 0,
       visible: piece ? seen(piece) : !isolated,
       offset: piece ? piece.root.position.toArray() : [0, 0, 0],

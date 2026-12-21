@@ -112,7 +112,7 @@ extension Solid {
         if !r.solids.isEmpty {
             let (body, issues) = fuse(r.solids)
             built.issues += issues
-            if let body { built.parts.insert(Part(name: "body", shape: body), at: 0) }
+            if let body { built.parts.insert(Part(name: "body", shape: body, color: r.paint?.rgb, colorAt: r.paint?.at), at: 0) }
         }
         return built
     }
@@ -130,10 +130,27 @@ public struct Part {
     public var shape: Shape
     public var ghost = false  // shown, but not made: a battery, a board, a screw
     public var color: Int?  // 0xRRGGBB
+    public var colorAt: CodeLine?  // the `.color("#…")` that gives it, nil for `.part(_:color:)` or none
 
-    public init(name: String, shape: Shape, ghost: Bool = false, color: Int? = nil) {
-        (self.name, self.shape, self.ghost, self.color) = (name, shape, ghost, color)
+    public init(name: String, shape: Shape, ghost: Bool = false, color: Int? = nil, colorAt: CodeLine? = nil) {
+        (self.name, self.shape, self.ghost, self.color, self.colorAt) = (name, shape, ghost, color, colorAt)
     }
+}
+
+// where in the code a call is: `#fileID`, and the line and column of its opening parenthesis, from 1
+public struct CodeLine: Sendable, Hashable {
+    public var file: String  // the file's name, without its module
+    public var line, column: Int
+
+    public init(file: String, line: Int, column: Int) {
+        (self.file, self.line, self.column) = (file.split(separator: "/").last.map(String.init) ?? file, line, column)
+    }
+}
+
+// a colour given in the code, and where, for the solids it paints
+struct Paint: Equatable {
+    var rgb: Int  // 0xRRGGBB
+    var at: CodeLine? = nil
 }
 
 public struct Built {
@@ -158,6 +175,7 @@ struct Rendered {
     var before: Shape? = nil  // the solid before the last boolean, so `Edges.new` can tell which edges it made
     var tags: [Tag] = []  // solids marked with `tagged`, where they are now, for `Edges.of`
     var probes: [Probe] = []  // where the solid a click in the viewer asked about went, see Picking
+    var paint: Paint? = nil  // set by `color`, for the solids that aren't a named part yet; nil while there are none
 
     var isEmpty: Bool { solids.isEmpty && parts.isEmpty }
 
@@ -170,6 +188,7 @@ struct Rendered {
         wall = wall ?? other.wall
         tags += other.tags
         probes += other.probes
+        paint = paint ?? other.paint  // the first colour, when solids of several are joined
     }
 
     // the solids joined into one, for an operation that needs a single shape

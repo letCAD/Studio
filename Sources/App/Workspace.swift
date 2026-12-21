@@ -118,7 +118,8 @@ final class Workspace: ObservableObject {
         let layers = report.layers.map { (label: $0.label, file: $0.file, find: $0.find) }
         let parts = (report.parts + report.references).map { (name: $0.name, json: $0.color, layer: $0.layer) }
         let hunks = Dictionary(engine.files.map { ($0.name, $0.git?.hunks ?? []) }, uniquingKeysWith: { a, _ in a })
-        colors = ColorAssignment(marks: engine.state?.colors ?? [], parts: parts, layers: layers, sizes: sizes.map { ($0.key, $0.owner) })
+        let code = Dictionary((report.parts + report.references).compactMap { part in part.code.map { (part.name, $0) } }, uniquingKeysWith: { a, _ in a })
+        colors = ColorAssignment(marks: engine.state?.colors ?? [], parts: parts, layers: layers, sizes: sizes.map { ($0.key, $0.owner) }, code: code)
         places = SizePlaces.find(texts: texts, sizes: sizes, hunks: hunks)
         reads = RelatedSizes.byLayer(texts: texts, layers: layers, sizes: sizes)
     }
