@@ -16,7 +16,8 @@ let package = Package(
         .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", exact: "4.0.2")
     ],
     targets: [
-        // reads the project's comments and code2cad.json, and writes the package that runs it
+        // reads the project's comments and code2cad.json, and writes the package that runs it. Its Viewer folder is what
+        // both viewers show, worked out once: the browser page asks the server for it, the Mac app calls it directly
         .target(name: "Code2CADCore"),
         .executableTarget(name: "Command", dependencies: ["Code2CADCore"]),
         // a native SwiftUI viewer: it runs c2c's viewer server for each window and draws with SceneKit, without OpenCascade of its own
@@ -28,6 +29,7 @@ let package = Package(
         // standard parts with their real sizes: screws, nuts, inserts, holes, bearings, extrusion, connectors.
         // It uses Shapes only, so it can move to its own package with it
         .target(name: "Parts", dependencies: ["Shapes"]),
+        .testTarget(name: "Code2CADCoreTests", dependencies: ["Code2CADCore"]),
         .testTarget(name: "PartsTests", dependencies: ["Parts", "Shapes"]),
         .testTarget(name: "ShapesTests", dependencies: ["Shapes", .product(name: "OCCTSwift", package: "OCCTSwift")]),
     ]
