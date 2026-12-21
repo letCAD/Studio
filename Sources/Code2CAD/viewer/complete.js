@@ -1,7 +1,7 @@
-// typing in the code pane like in Xcode: completion of Swift and the Shapes DSL, ⌘/ to comment, ⌘[ ⌘] to indent,
+// typing in the code pane like in Xcode: completion of Swift and the Shapes DSL (what fits comes from the server,
+// Code2CADCore's Completion, as in the Mac app), ⌘/ to comment, ⌘[ ⌘] to indent,
 // ⌥⌘[ ⌥⌘] to move lines, brackets closed on Enter. Every change goes through insertText, so ⌘Z undoes it.
 const codeEditing = (() => {
-  const keywords = 'import struct class enum extension protocol func init let var return if else guard for in where while switch case default try throw throws do catch self Self nil true false private public static typealias continue break some any inout mutating'.split(' ');
   const indentUnit = '    ';
 
   // comments and strings blanked out, so the same positions hold only code
@@ -9,107 +9,8 @@ const codeEditing = (() => {
     .replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
     .replace(/"(?:\\.|[^"\\\n])*"|\/\/[^\n]*/g, m => m[0] === '"' ? '"' + ' '.repeat(m.length - 2) + '"' : ' '.repeat(m.length));
 
-  // splits at the commas that aren't inside brackets
-  function splitTop(text) {
-    const parts = [];
-    let depth = 0, from = 0;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (c === '-' && text[i + 1] === '>') { i++; continue; }
-      if ('([<{'.includes(c)) depth++;
-      else if (')]>}'.includes(c)) depth--;
-      else if (c === ',' && depth === 0) { parts.push(text.slice(from, i)); from = i + 1; }
-    }
-    parts.push(text.slice(from));
-    return parts.map(p => p.trim()).filter(Boolean);
-  }
-  function closing(text, open) {
-    let depth = 0;
-    for (let i = open; i < text.length; i++) {
-      if (text[i] === '(') depth++;
-      else if (text[i] === ')' && --depth === 0) return i;
-    }
-    return -1;
-  }
-  function params(list) {
-    return splitTop(list).map(p => {
-      p = p.replace(/@\w+(\([^)]*\))?\s*/g, '');
-      const colon = p.indexOf(':');
-      if (colon < 0) return null;
-      const names = p.slice(0, colon).trim().split(/\s+/);
-      const rest = p.slice(colon + 1);
-      const equal = rest.search(/=(?!=)/);
-      const type = (equal < 0 ? rest : rest.slice(0, equal)).trim();
-      return { label: names[0], name: names.at(-1), type, optional: equal >= 0, closure: /->/.test(type) && !/^\[/.test(type) };
-    }).filter(Boolean);
-  }
-  // `name(label: ${placeholder}, …)`, a closure last becomes a trailing block
-  function call(name, ps) {
-    const last = ps.at(-1);
-    const block = last?.closure ? ` {\n\t\${${last.name === '_' ? 'content' : last.name}}\n}` : '';
-    const args = (block ? ps.slice(0, -1) : ps).map(p => `${p.label === '_' ? '' : p.label + ': '}\${${p.name === '_' ? 'value' : p.name}}`);
-    const shown = ps.map(p => `${p.label === '_' ? '' : p.label + ': '}${p.type}`);
-    return { insert: block && !args.length ? name + block : `${name}(${args.join(', ')})${block}`, shown: `${name}(${shown.join(', ')})` };
-  }
-
-  // the public names of the Shapes library, from its sources
-  function parseShapes(files) {
-    const globals = [], members = [];
-    const add = (list, name, kind, insert = name, shown = name, detail = '') => list.push({ name, kind, insert, shown, detail });
-    const variants = (list, owner, name, kind, ps, detail) => {
-      const full = call(name, ps);
-      const required = ps.filter(p => !p.optional);
-      add(list, owner ?? name, kind, full.insert, full.shown, detail);
-      if (required.length < ps.length && required.length) { const short = call(name, required); add(list, owner ?? name, kind, short.insert, short.shown, detail); }
-    };
-    for (const { text } of files) {
-      const clean = strip(text);
-      const stack = [];
-      let pending = null;
-      const scan = /[{}]|\b(public\s+)?(?:(?:final|indirect)\s+)?(struct|enum|protocol|extension|class)\s+([A-Za-z_][\w.]*)|\bpublic\s+(static\s+)?func\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\(|\bpublic\s+init\s*\(|\bpublic\s+(static\s+)?(?:var|let)\s+([A-Za-z_][\w\s,]*?)\s*[:=]|^[ \t]*case\s+([^\n=:{}]+)/gm;
-      for (const m of clean.matchAll(scan)) {
-        const top = stack.at(-1);
-        const owner = top && top.type ? top : null;
-        if (m[0] === '{') { stack.push(pending ?? {}); pending = null; continue; }
-        if (m[0] === '}') { stack.pop(); continue; }
-        if (m[2]) {
-          pending = { type: m[2], name: m[3], public: !!m[1] || m[2] === 'extension' };
-          if (m[1] && !owner && m[2] !== 'extension') add(globals, m[3], m[2] === 'protocol' ? 'protocol' : m[2]);
-          continue;
-        }
-        const open = m.index + m[0].length - 1;
-        if (m[5]) {
-          pending = {};
-          if (!owner || m[5].startsWith('build')) continue;
-          const end = closing(clean, open);
-          variants(members, null, m[5], m[4] ? 'static' : 'method', params(clean.slice(open + 1, end)), owner.name);
-        } else if (m[0].startsWith('public') && /\binit\s*\($/.test(m[0])) {
-          pending = {};
-          if (!owner || owner.type === 'protocol' || owner.type === 'extension' && !/^[A-Z]/.test(owner.name)) continue;
-          const end = closing(clean, open);
-          const ps = params(clean.slice(open + 1, end));
-          if (!ps.length || ps.some(p => p.label.endsWith('Literal'))) continue;
-          variants(globals, owner.name, owner.name, 'init', ps, '');
-        } else if (m[7]) {
-          if (owner) for (const name of m[7].split(',').map(n => n.trim()).filter(n => n && n !== 'description')) add(members, name, m[6] ? 'static' : 'property', name, name, owner.name);
-        } else if (m[8] && owner?.type === 'enum' && owner.public) {
-          for (const item of splitTop(m[8])) {
-            const [, name, assoc] = item.match(/^([A-Za-z_]\w*)\s*(?:\((.*)\))?/) ?? [];
-            if (!name) continue;
-            if (assoc === undefined) add(members, name, 'case', name, name, owner.name);
-            else {
-              const ps = splitTop(assoc).map((a, i) => { const [l, t] = a.includes(':') ? a.split(':').map(s => s.trim()) : ['_', a.trim()]; return { label: l, name: l === '_' ? `value${i ? i + 1 : ''}` : l, type: t }; });
-              const c = call(name, ps);
-              add(members, name, 'case', c.insert, c.shown, owner.name);
-            }
-          }
-        }
-      }
-    }
-    return { globals, members };
-  }
-
-  function attach(t, { symbols, texts }) {
+  // complete(text, caret): what fits at the caret, from the server ({ from, entries } or null)
+  function attach(t, { complete }) {
     let marks = []; // placeholders left to fill: [start, end]
     let before = null; // the selection and length before an input
     let list = null, entries = [], chosen = 0, from = 0;
@@ -232,59 +133,16 @@ const codeEditing = (() => {
     document.body.append(listEl);
     const badge = { struct: 'S', class: 'C', enum: 'E', protocol: 'P', init: 'S', method: 'M', static: 'M', property: 'V', case: 'E', keyword: 'K', word: 'T' };
 
-    function candidates(member) {
-      const { globals, members } = symbols();
-      const words = new Map();
-      for (const text of texts()) for (const w of strip(text).match(/\b[A-Za-z_]\w+\b/g) ?? []) if (!keywords.includes(w)) words.set(w, (words.get(w) ?? 0) + 1);
-      const own = [...words.keys()].map(w => ({ name: w, kind: 'word', insert: w, shown: w, detail: '', count: words.get(w) }));
-      return member ? [...members, ...own] : [...globals, ...keywords.map(k => ({ name: k, kind: 'keyword', insert: k, shown: k, detail: '' })), ...own];
-    }
-    function score(name, typed) {
-      if (!typed) return 1;
-      if (name.startsWith(typed)) return 0;
-      if (name.toLowerCase().startsWith(typed.toLowerCase())) return 1;
-      if (name[0].toLowerCase() !== typed[0].toLowerCase()) return -1;
-      let i = 0;
-      for (const c of name.toLowerCase()) if (c === typed[i]?.toLowerCase()) i++;
-      return i === typed.length ? 3 : -1;
-    }
-    // after `around: .` or `mirrored(.`, the types that fit there, from the library's signatures
-    function expectedTypes(head) {
-      const types = new Set();
-      const { globals, members } = symbols();
-      const label = head.match(/(\w+):\s*\.\s*$/)?.[1];
-      const call = head.match(/(\w+)\(\s*\.\s*$/)?.[1];
-      const named = label && new RegExp(`[(,] ?${label}: \\[?(\\w+)`, 'g');
-      for (const c of [...globals, ...members]) {
-        if (named) for (const m of c.shown.matchAll(named)) types.add(m[1]);
-        if (call && c.shown.startsWith(call + '(')) { const t = c.shown.slice(call.length + 1).match(/^\[?(\w+)[\],)?]/)?.[1]; if (t) types.add(t); }
-      }
-      return types;
-    }
-    function open(refresh) {
+    let asked = 0;  // completions asked for: only the last answer is shown
+    async function open(refresh) {
       const s = t.selectionStart;
       if (s !== t.selectionEnd) return close();
-      const v = t.value;
-      const line = v.slice(lineStart(s), s);
-      const cleaned = strip(line);
-      if ((line && cleaned.at(-1) !== line.at(-1)) || (cleaned.match(/"/g) ?? []).length % 2) return close();  // in a comment or a string
-      const typed = line.match(/[A-Za-z_]\w*$/)?.[0] ?? '';
-      const head = line.slice(0, line.length - typed.length);
-      const member = /\.\s*$/.test(head) && !/(^|[^\w$])\d+\.$/.test(head);
-      if (!typed && !member) return close();
-      if (/^\d/.test(typed)) return close();
-      from = s - typed.length;
-      const expected = member ? expectedTypes(head) : new Set();
-      const seen = new Set();
-      const kinds = ['init', 'struct', 'enum', 'class', 'protocol', 'case', 'static', 'property', 'method', 'keyword', 'word'];
-      entries = candidates(member)
-        .filter(c => !(c.kind === 'word' && c.name === typed && c.count < 2))
-        .map(c => ({ ...c, rank: score(c.name, typed) }))
-        .filter(c => c.rank >= 0)
-        .sort((a, b) => expected.has(b.detail) - expected.has(a.detail) || a.rank - b.rank || kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || a.name.length - b.name.length || a.shown.localeCompare(b.shown))
-        .filter(c => !seen.has(c.insert) && seen.add(c.insert))
-        .slice(0, 60);
-      if (!entries.length || (entries.length === 1 && entries[0].insert === typed)) return close();
+      const turn = ++asked;
+      const answer = await complete(t.value, s).catch(() => null);
+      if (turn !== asked || t.selectionStart !== s || t.selectionEnd !== s) return;
+      if (!answer) return close();
+      from = answer.from;
+      entries = answer.entries;
       if (!refresh || !list) chosen = 0;
       chosen = Math.min(chosen, entries.length - 1);
       list = true;
@@ -326,6 +184,7 @@ const codeEditing = (() => {
       listEl.style.top = `${y + height + 8 > innerHeight ? y - lineHeight - height - 2 : y + 2}px`;
     }
     function close() {
+      asked++;  // an answer still on its way is not shown
       list = null;
       listEl.hidden = true;
     }
@@ -379,5 +238,5 @@ const codeEditing = (() => {
     return { reset() { marks = []; close(); } };
   }
 
-  return { attach, parseShapes };
+  return { attach };
 })();

@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 
 // ctx: { camera, renderer, redraw, post, editor, file(), text(file), saved(file), sizes() }
+// Which call the caret is in and where the rule goes are worked out by the server, as the Mac app does
 export function picking(ctx) {
   const note = Object.assign(document.createElement('div'), { id: 'pick-note', role: 'status', hidden: true });
   ctx.renderer.domElement.parentElement.append(note);
@@ -48,10 +49,12 @@ export function picking(ctx) {
     const file = ctx.file();
     const text = ctx.text(file);
     if (text === undefined) return say('Click in your code first: in a .rounded or .chamfered call, or where the rule should go', 'bad');
-    const caret = ctx.editor.selectionStart;
+    const caret = ctx.editor.selectionStart, end = ctx.editor.selectionEnd;
     const point = piece.solid.worldToLocal(hit.point.clone()).toArray();
-    const call = callAt(text, caret);
-    const line = call ? text.slice(0, call.name).split('\n').length : undefined;
+    // the call the caret is in, found by the server (Code2CADCore's EdgeRules)
+    const call = await ask('/rule/call', { text, caret });
+    if (call === undefined) return say("The builder isn't running", 'bad');
+    const line = call?.line;
     const same = adding && session && session.file === file && session.part === piece.name && session.line === line && (!call || session.call === call.start);
     // the program was made from the saved file: only the rule written here may differ from it
     const saved = ctx.saved(file);
@@ -59,7 +62,7 @@ export function picking(ctx) {
       return say(`Save ${file} first (⌘S), the model is built from the saved code`, 'bad');
     }
     session = same ? { ...session, points: [...session.points, point] }
-      : { file, line, part: piece.name, points: [point], call: call?.start, at: call ? undefined : [caret, ctx.editor.selectionEnd] };
+      : { file, line, part: piece.name, points: [point], call: call?.start, at: call ? undefined : [caret, end] };
     const turn = ++asking;
     say(`Finding the edge${session.points.length > 1 ? 's' : ''}…`);
     const where = call ? `${file}, line ${line}` : `the ${piece.name.replaceAll('_', ' ')} part`;
@@ -72,86 +75,29 @@ export function picking(ctx) {
     const answer = await reply.json();
     if (answer.error) return say(answer.error, 'bad');
     draw(piece, answer.edges);
-    write(answer.rule);
+    if (!(await write(answer.rule)) || turn !== asking) return;
     const what = answer.picked === 'face' ? 'the edges round that face' : answer.picked === 'edges' ? 'those edges' : 'that edge';
     say(`${answer.count} edge${answer.count === 1 ? '' : 's'}: ${answer.rule}${answer.stable ? '' : ' (no rule fits, this one is by position and may miss when sizes change: tag the solid with .tagged("name") for one that follows it)'}. `
       + `Taken for ${what} at ${where}. ⇧⌥-click adds edges, ⌘S saves.`, answer.stable ? 'good' : 'bad');
   }
 
-  // into the call's `edges:`, or at the caret
-  function write(rule) {
+  // a JSON answer from the server, null for none, undefined when it can't be reached
+  async function ask(path, body) {
+    const reply = await ctx.post(path, body).catch(() => undefined);
+    return reply?.ok ? reply.json() : undefined;
+  }
+
+  // into the call's `edges:`, or at the caret: where, the server works out (Code2CADCore's EdgeRules)
+  async function write(rule) {
     const editor = ctx.editor;
-    const text = editor.value;
-    let from, to, insert = rule;
-    const call = session.call !== undefined ? calls(text).find(c => c.start === session.call) : undefined;
-    if (call) {
-      const edges = call.args.find(a => /^\s*edges\s*:/.test(text.slice(a[0], a[1])));
-      if (edges) {
-        const value = text.slice(edges[0], edges[1]);
-        const colon = value.indexOf(':') + 1;
-        [from, to] = [edges[0] + colon, edges[1]];
-        insert = ' ' + rule + value.slice(value.trimEnd().length);  // keeps a line break before the parenthesis
-      } else if (call.args.length && !/^\s*\[/.test(text.slice(...call.args[0]))) {
-        const last = call.args[call.args.length - 1];
-        [from, to, insert] = [last[1], last[1], `, edges: ${rule}`];
-        const value = text.slice(...last), trimmed = value.trimEnd();
-        if (trimmed.length !== value.length) [from, to] = [last[0] + trimmed.length, last[0] + trimmed.length];
-      }
-    }
-    if (from === undefined) [from, to] = session.at ?? [editor.selectionStart, editor.selectionEnd];
-    editor.setRangeText(insert, from, to, 'end');
-    if (!call) session.at = [from, from + insert.length];
+    const edit = await ask('/rule/edit', { text: editor.value, rule, call: session.call ?? null, selection: session.at ?? [editor.selectionStart, editor.selectionEnd] });
+    if (!edit) { say("The builder isn't running", 'bad'); return false; }
+    editor.setRangeText(edit.insert, edit.from, edit.to, 'end');
+    if (!edit.inCall) session.at = [edit.from, edit.from + edit.insert.length];
     session.text = editor.value;
     editor.dispatchEvent(new Event('input'));
+    return true;
   }
 
   return { click, clear, say };
-}
-
-// the `.rounded(…)` or `.chamfered(…)` call the caret is in, or on the caret's line: where its name starts, its
-// arguments as [from, to] at the top level, and where it ends
-export function callAt(text, caret) {
-  const found = calls(text);
-  const inside = found.filter(c => caret > c.open && caret <= c.close).at(-1);
-  if (inside) return inside;
-  const lineStart = text.lastIndexOf('\n', caret - 1) + 1, lineEnd = (text.indexOf('\n', caret) + 1 || text.length + 1) - 1;
-  return found.find(c => c.start >= lineStart && c.start <= lineEnd) ?? found.find(c => c.start < lineStart && c.close >= lineStart);
-}
-
-function calls(text) {
-  const out = [];
-  for (const m of text.matchAll(/\.(rounded|chamfered)\s*\(/g)) {
-    const open = m.index + m[0].length - 1;
-    const close = closing(text, open);
-    if (close >= 0) out.push({ start: m.index, name: m.index + 1, open, close, args: split(text, open + 1, close) });
-  }
-  return out;
-}
-
-// the parenthesis that closes the one at `open`, past strings and comments
-function closing(text, open) {
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"') { i++; while (i < text.length && text[i] !== '"' && text[i] !== '\n') i += text[i] === '\\' ? 2 : 1; }
-    else if (c === '/' && text[i + 1] === '/') { while (i < text.length && text[i] !== '\n') i++; }
-    else if ('([{'.includes(c)) depth++;
-    else if (')]}'.includes(c) && --depth === 0) return i;
-  }
-  return -1;
-}
-
-// the arguments between from and to, split at the commas outside brackets
-function split(text, from, to) {
-  const args = [];
-  let depth = 0, start = from;
-  for (let i = from; i < to; i++) {
-    const c = text[i];
-    if (c === '"') { i++; while (i < to && text[i] !== '"') i += text[i] === '\\' ? 2 : 1; }
-    else if ('([{'.includes(c)) depth++;
-    else if (')]}'.includes(c)) depth--;
-    else if (c === ',' && depth === 0) { args.push([start, i]); start = i + 1; }
-  }
-  if (text.slice(start, to).trim()) args.push([start, to]);
-  return args;
 }

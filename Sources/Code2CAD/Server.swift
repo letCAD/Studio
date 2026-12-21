@@ -95,6 +95,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private var sketchers = 0
     private var picker: (turn: Int, process: Process, connection: NWConnection, output: Data)?  // a click on the model, see `pick`
     private var pickers = 0
+    private var shapeSymbolCache: Completion.Symbols?  // for completion, read on the first ask
 
     private let project: Project
     private let code2cad: URL  // the package, to compile the runner
@@ -590,12 +591,86 @@ final class Server<D: Design>: @unchecked Sendable {
         }
     }
 
+    // the surfaces the nudge moved, found in Code2CADCore and written as STL files beside the drafts for the page to load
     private func answerNudge() {
         guard let nudge, nudge.ready, let plain, plain.process == nil else { return }
         self.nudge = nil
-        let folders = ["before": "/preview/\(plain.folder.lastPathComponent)/", "after": "/preview/\(nudge.folder.lastPathComponent)/"]
-        send(nudge.connection, 200, "application/json", (try? JSONEncoder().encode(folders)) ?? Data())
-        removeLater(nudge.folder)
+        let (before, after, previews) = (plain.folder, nudge.folder, previews)
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let answer = Self.changes(before, after, into: previews)
+            queue.async { [self] in
+                send(nudge.connection, answer == nil ? 422 : 200, "application/json", answer.flatMap { try? JSONEncoder().encode($0) } ?? Data())
+                removeLater(nudge.folder)
+            }
+        }
+    }
+
+    private struct NudgeAnswer: Encodable {
+        struct Part: Encodable { let name: String; let moves: Bool; let file: String }
+        let parts: [Part]
+    }
+
+    private static func changes(_ before: URL, _ after: URL, into previews: URL) -> NudgeAnswer? {
+        let read = { (folder: URL) in (try? Data(contentsOf: folder.appendingPathComponent("report.json"))).flatMap { try? JSONDecoder().decode(Report.self, from: $0) } }
+        guard let a = read(before), let b = read(after) else { return nil }
+        let parts = (a.parts + a.references).map { part in
+            let other = (b.parts + b.references).first { $0.name == part.name }
+            let mesh = { (folder: URL, file: String?) in file.flatMap { try? Data(contentsOf: folder.appendingPathComponent($0)) }.map(STL.read) ?? [] }
+            return SurfaceChanges.Part(name: part.name, before: mesh(before, part.file), after: mesh(after, other?.file))
+        }
+        let found = SurfaceChanges.find(parts, anchorsBefore: a.anchors, anchorsAfter: b.anchors)
+        let folder = previews.appendingPathComponent("changes-\(UUID().uuidString.prefix(8))")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let written = found.enumerated().compactMap { n, change -> NudgeAnswer.Part? in
+            let name = "change-\(n).stl"
+            guard (try? STL.write(change.positions).write(to: folder.appendingPathComponent(name))) != nil else { return nil }
+            return .init(name: change.name, moves: change.moves, file: "/preview/\(folder.lastPathComponent)/\(name)")
+        }
+        return NudgeAnswer(parts: written)
+    }
+
+    // MARK: - what the page shows, from Code2CADCore
+
+    private struct ViewState: Encodable {
+        struct Requirements: Encodable { let summary: String; let details: [String: String] }
+        let reads: [String: [String]]  // layer: the sizes its code reads
+        let colors: ColorAssignment
+        let places: [String: SizePlace]  // where each size's number is in the code
+        let requirements: Requirements
+    }
+
+    private func shownReport() -> Report? {
+        shown.flatMap { try? JSONDecoder().decode(Report.self, from: Data(contentsOf: $0.folder.appendingPathComponent("report.json"))) }
+    }
+
+    private func viewState() -> ViewState {
+        let report = shownReport()
+        var texts: [String: String] = [:]
+        for name in code.keys where name.hasSuffix(".swift") { texts[name] = try? String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8) }
+        let sizes = (report?.values ?? []).map { (key: $0.key, owner: $0.owner, field: $0.field) }
+        let layers = (report?.layers ?? []).map { (label: $0.label, file: $0.file, find: $0.find) }
+        let parts = ((report?.parts ?? []) + (report?.references ?? [])).map { (name: $0.name, json: $0.color, layer: $0.layer) }
+        let hunks = (gitLines() ?? [:]).mapValues { $0.hunks.map { GitHunk(at: $0.at, count: $0.count, old: $0.old) } }
+        let requirements = report?.requirements ?? []
+        var details: [String: String] = [:]
+        for r in requirements {
+            let spots = r.spots.map { RequirementText.Spot(part: $0.part, other: $0.other, value: $0.value) }
+            details[r.key] = RequirementText.detail(status: r.status, check: r.check, measured: r.measured, note: r.note, spots: spots)
+        }
+        return ViewState(reads: RelatedSizes.byLayer(texts: texts, layers: layers, sizes: sizes),
+                         colors: ColorAssignment(marks: latest.colors, parts: parts, layers: layers, sizes: sizes.map { ($0.key, $0.owner) }),
+                         places: SizePlaces.find(texts: texts, sizes: sizes, hunks: hunks),
+                         requirements: .init(summary: RequirementText.summary(requirements.map { ($0.status, $0.check) }), details: details))
+    }
+
+    // the Shapes library's names, read once from its sources
+    private func shapeSymbols() -> Completion.Symbols {
+        if let known = shapeSymbolCache { return known }
+        let folder = viewer.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Shapes")
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".swift") }.sorted()
+        let symbols = Completion.symbols(names.compactMap { try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) })
+        shapeSymbolCache = symbols
+        return symbols
     }
 
     private func failNudge() {
@@ -844,6 +919,31 @@ final class Server<D: Design>: @unchecked Sendable {
                 (try? String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)).map { Source(name: name, text: $0, git: git?[name] ?? git.map { _ in GitLines() }) }
             }
             send(connection, 200, "application/json", (try? JSONEncoder().encode(files)) ?? Data())
+        case ("GET", "/view"):
+            // what the page shows beside the model, worked out in Code2CADCore as the Mac app does
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(viewState())) ?? Data())
+        case ("GET", "/fits"):
+            let gap = URLComponents(string: request[1])?.queryItems?.first { $0.name == "gap" }?.value.flatMap(Double.init)
+            guard let clearance = shownReport()?.clearance else { return send(connection, 200, "application/json", Data("null".utf8)) }
+            let fits = clearance.fits.map { FitList.Fit(a: $0.a, b: $0.b, kind: $0.kind, distance: $0.distance, volume: $0.volume, points: $0.points, file: $0.file, expected: $0.expected) }
+            let summary = FitList.summary(fits, gap: gap, buildGap: clearance.gap, reach: clearance.reach)
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(summary)) ?? Data())
+        case ("POST", "/complete"):
+            guard let asked = try? JSONDecoder().decode(CompleteRequest.self, from: body) else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
+            let others = code.keys.sorted().filter { $0 != asked.file && $0.hasSuffix(".swift") }
+                .compactMap { try? String(contentsOf: sources.appendingPathComponent($0), encoding: .utf8) }
+            let answer = Completion.suggest(asked.text, caret: asked.caret, texts: [asked.text] + others, symbols: shapeSymbols())
+            send(connection, 200, "application/json", answer.flatMap { try? JSONEncoder().encode($0) } ?? Data("null".utf8))
+        case ("POST", "/rule/call"):
+            // the rounding or chamfer the caret is in, for ⌥-click
+            guard let asked = try? JSONDecoder().decode(RuleCallRequest.self, from: body) else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
+            let call = EdgeRules.call(in: asked.text, at: asked.caret)
+            send(connection, 200, "application/json", call.flatMap { try? JSONEncoder().encode($0) } ?? Data("null".utf8))
+        case ("POST", "/rule/edit"):
+            // where the rule the program found goes in the code
+            guard let asked = try? JSONDecoder().decode(RuleEditRequest.self, from: body) else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
+            let edit = EdgeRules.edit(asked.text, rule: asked.rule, call: asked.call, selection: asked.selection)
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(edit)) ?? Data())
         case ("GET", "/shapes"):
             // the Shapes library's sources, for completion in the viewer's code
             let folder = viewer.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Shapes")
@@ -931,6 +1031,22 @@ final class Server<D: Design>: @unchecked Sendable {
         let head = "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Error")\r\nContent-Type: \(type)\r\nContent-Length: \(data.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(head.utf8) + data, contentContext: .finalMessage, completion: .contentProcessed { _ in connection.cancel() })
     }
+}
+
+private struct CompleteRequest: Decodable {
+    let file, text: String
+    let caret: Int  // UTF-16, from 0
+}
+
+private struct RuleCallRequest: Decodable {
+    let text: String
+    let caret: Int
+}
+
+private struct RuleEditRequest: Decodable {
+    let text, rule: String
+    let call: Int?  // where the call clicked for starts
+    let selection: [Int]  // the caret, or the rule written there by the click before
 }
 
 // a click on the model: the sizes shown, and where

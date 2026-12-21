@@ -24,6 +24,10 @@ public struct ColorMark: Sendable, Equatable, Codable {
     public var value: String  // "#e8994a"
     public var parts: [String]
     public var line, column: Int  // of the "#", from 0, in UTF-16 like the page counts
+
+    public init(key: String, owner: String, field: String, file: String, value: String, parts: [String], line: Int, column: Int) {
+        (self.key, self.owner, self.field, self.file, self.value, self.parts, self.line, self.column) = (key, owner, field, file, value, parts, line, column)
+    }
 }
 
 // a requirement marked in the code: what the design must meet, not a size to try. Read from the text only, never a slider:

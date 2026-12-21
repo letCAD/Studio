@@ -351,6 +351,8 @@ Screws and holes start at z = 0, the surface they go into, and go down. A size a
 
 `c2c` writes a small package in your project's `.build/code2cad-harness`. It compiles your files (except `main.swift`) together with a generated runner that reads the marked sizes, so your types don't need to be `public` and your package never imports code2CAD.
 
+The viewer's own logic, what the browser page and the Mac app show beside the model, is plain Swift in `Code2CADCore`'s `Viewer` folder, with tests: which sizes a layer's code reads, which colour mark paints each part, where each size's number is in the code and what the last commit had, the fit list, where an ⌥-clicked edge rule goes, completion, the wording of requirements, and which surfaces a size changes. The page asks the server for it (`/view`, `/fits`, `/complete`, `/rule/call`, `/rule/edit`, `/nudge`), and the Mac app calls it directly, so both are thin skins over the same engine.
+
 ## Licence
 
 MIT. The viewer includes a copy of three.js (MIT, see `Sources/Code2CAD/viewer/vendor/LICENSE`). OCCTSwift and OpenCascade are LGPL 2.1 with an exception, see their repositories.
