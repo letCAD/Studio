@@ -20,8 +20,7 @@ struct CamCover: Solid {
     // code2cad: 2, 4, 6 Clip: Slots
     var slots: Double = 4
 
-    // code2cad: color
-    var color = "#f2efe8"
+    var color: Color = "#f2efe8"
 
     var skirt: Double { hole / 2 - 0.1 }  // slides in, the barb does the holding
     var length: Double { depth - 0.3 }  // stops short of the cam

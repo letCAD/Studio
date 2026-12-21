@@ -5,7 +5,7 @@ Back to the [README](../README.md).
 ## What you get
 
 - A slider for every size you mark, a draft in a few seconds, then the exact model
-- Colours marked in the code too, changed with a colour picker without a rebuild
+- Colours in the code too, `var color: Color = "#e8994a"`, changed with a colour picker without a rebuild
 - Click an edge or a face to get its rule: with the caret in a `.rounded` or `.chamfered`, ⌥-click the model and the call gets the shortest rule that takes those edges, such as `.of("hole").at(.top)`, written by what the edges are so it still takes them when the sizes change
 - The code next to the model: click a part to see its code, click a number to change it. Moving a slider writes its value into your Swift file when you let go, so git shows the file as changed (⌘Z undoes)
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page
@@ -44,7 +44,7 @@ c2c
 opens your browser at http://localhost:8787. Inside a project it shows the project. Anywhere else it shows a page to choose one: a folder picker, your recent projects, or a path to paste. Any folder or file inside a project works. If another model is already shown on that port, it uses the next free one; the same model just opens again. The first time a project is opened takes a minute or two, to compile OpenCascade.
 
 - `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
-- `c2c build [project] [folder] [--params file] [--draft]`: writes the STL files to `project/out/stl` and the STEP files to `project/out/step` and runs the checks, without the viewer. Bought parts go in a `reference/` folder in each, and a draft writes no STEP. The lines the viewers draw along the edges are in `project/out/edges`. It also writes `project/out/assembly.step`, the whole model for a CAD app: one assembly named after the model's `title`, every part an instance named after it and in the colour the viewer paints it (a colour marked in the code, then `code2cad.json`'s for the part, then its layer's), and the bought parts in a `reference` sub-assembly. It is in millimetres, as AP214 like the part STEPs, since OCCTSwift doesn't write AP242 yet. A focused build, of only some parts, writes none
+- `c2c build [project] [folder] [--params file] [--draft]`: writes the STL files to `project/out/stl` and the STEP files to `project/out/step` and runs the checks, without the viewer. Bought parts go in a `reference/` folder in each, and a draft writes no STEP. The lines the viewers draw along the edges are in `project/out/edges`. It also writes `project/out/assembly.step`, the whole model for a CAD app: one assembly named after the model's `title`, every part an instance named after it and in the colour the viewer paints it (a colour in the code, then `code2cad.json`'s for the part, then its layer's), and the bought parts in a `reference` sub-assembly. It is in millimetres, as AP214 like the part STEPs, since OCCTSwift doesn't write AP242 yet. A focused build, of only some parts, writes none
 
 Try it on the examples: `c2c Examples/box` (written with OCCTSwift directly), or `c2c Examples/cube`, `Examples/lsh20`, `Examples/plug`, `Examples/cam-cover`, `Examples/pen-cup`, `Examples/wrench`, `Examples/phone-stand` and `Examples/bottle` for ones written with letCAD, and `Examples/controller` for one built on LetCADParts (`plug` and `cam-cover` use its `Hole.drilled` for their panels). Without installing, run `swift run c2c Examples/box` in this folder.
 
@@ -137,7 +137,18 @@ That's `// code2cad: requirement <Group>: <Label>`, followed by a `let` or `var`
 
 The wall is measured with rays sent straight into each part from points all over its surface, about half the wall apart: how far each goes before it comes out on the other side. A place counts only when it is thin over a few mm², so the tip of a sharp corner, such as where two strokes of an engraved letter meet, is left out. Long sharp edges still count, such as a knife edge, a thread's crest or a narrow ridge between engraved letters, so list the parts to check rather than every one when a part has those. In a model's own tests, `built.walls(of: "cup", thinnerThan: 1.2)` from letCAD gives the same answer.
 
-**Optionally, colours in the code**, marked the same way:
+**Optionally, colours in the code.** A model written with letCAD gives a part's struct a `color`:
+
+```swift
+struct Lid: Solid {
+    var color: Color = "#e8994a"
+    var body: some Solid { Box(60, 40, 3) }
+}
+```
+
+The part it becomes is painted with it, and is that colour in `assembly.step`. While it is a `"#rrggbb"` literal, clicking the swatch of the part's layer opens a colour picker that saves to this line (⌘Z undoes), and a new colour there repaints the model without compiling or building. It is a value like any other, so it can also follow a size or be given to one part only, `Lid(color: "#c8553d")`; those are changed in the code. A shape without a struct takes `.color("#5b8ec4")`, which the picker writes to as well when every part of the layer has it. What covers what is in [letCAD's reference](https://github.com/letCAD/letCAD/blob/main/docs/Reference.md).
+
+A comment does it by part name, over the struct's own, and for models written without letCAD:
 
 ```swift
 struct Lid {
@@ -146,7 +157,9 @@ struct Lid {
 }
 ```
 
-That's `// code2cad: color <parts>`, followed by a `var` or `let` with a `"#rrggbb"` string. It colours the parts named (`*` matches anything). Without part names, it colours the layer whose `code` in `code2cad.json` points at its struct. The colour is read from the text, so changing it repaints the model without compiling or building, and clicking a layer's swatch in the viewer opens a colour picker that saves to this line (⌘Z undoes). A part gets its colour in the code first, then its colour in `code2cad.json`, then its layer's colour in the code, then in `code2cad.json`. It has to be a literal, so it can't depend on a size.
+That's `// code2cad: color <parts>`, followed by a `var` or `let` with a `"#rrggbb"` literal, read from the text. It colours the parts named (`*` matches anything). Without part names, or without the comment on a `color`, it colours the parts that have no other colour in the layer whose `code` in `code2cad.json` points at its struct.
+
+A part gets the colour of a `// code2cad: color` that names it first, then letCAD's, then its colour in `code2cad.json`, then its layer's in the code, then in `code2cad.json`.
 
 **Optionally a `code2cad.json`** next to `Package.swift`, for what isn't geometry:
 

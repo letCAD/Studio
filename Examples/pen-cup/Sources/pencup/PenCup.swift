@@ -15,8 +15,7 @@ struct PenCup: Solid {
     var wall: Double = 2
     // code2cad: 0...6 Foot: How far it stands out
     var foot: Double = 3
-    // code2cad: color
-    var color = "#5b8ec4"
+    var color: Color = "#5b8ec4"
 
     let floor = 3.0
 

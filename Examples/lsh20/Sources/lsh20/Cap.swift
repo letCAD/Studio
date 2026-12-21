@@ -10,8 +10,7 @@ struct Cap: Solid {
     var lipWall: Double = 1.2
     // code2cad: toggle Cap: Engraved label
     var label: Double = 1
-    // code2cad: color
-    var color = "#e8994a"
+    var color: Color = "#e8994a"
 
     var enclosure = Enclosure()  // the sizes it shares with the cup, set by the Model
 

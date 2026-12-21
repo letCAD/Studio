@@ -4,8 +4,7 @@ import LetCAD
 struct Cup: Solid {
     // code2cad: 1...5 Cup: Floor
     var floor: Double = 2
-    // code2cad: color
-    var color = "#5b8ec4"
+    var color: Color = "#5b8ec4"
 
     var enclosure = Enclosure()  // the sizes it shares with the cap, set by the Model
 

@@ -17,6 +17,7 @@ struct Report: Decodable, Equatable {
         let name, file, layer: String
         let volume: Double
         let color: Int?
+        var paint: PartPaint?  // its colour in the letCAD code, and where
         var explode: [Double]?  // where it goes when the model is exploded, in mm at full spread
         var edges: String?  // the file with the lines along its edges, nil from an older c2c
         var id: String { name }

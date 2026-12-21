@@ -12,8 +12,7 @@ struct Housing: Solid {
     var height: Double = 28
     // code2cad: 1.2...4 Housing: Wall
     var wall: Double = 2
-    // code2cad: color
-    var color = "#5b8ec4"
+    var color: Color = "#5b8ec4"
 
     var screws = Screws()  // set by the Model
 

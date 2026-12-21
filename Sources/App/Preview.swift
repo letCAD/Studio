@@ -55,7 +55,7 @@ final class Preview {
             let lo = SIMD3<Float>(Float(b[0]), Float(b[1]), Float(b[2])) - 0.05, hi = SIMD3<Float>(Float(b[3]), Float(b[4]), Float(b[5])) + 0.05
             piece.node.simdPosition = (lo + hi) / 2
             piece.node.simdScale = hi - lo
-            let rgb = part.color ?? colors[part.name] ?? (part.ghost == true ? 0xd9c65a : 0x5b8ec4)
+            let rgb = colors[part.name] ?? part.color ?? (part.ghost == true ? 0xd9c65a : 0x5b8ec4)  // a built part's is worked out already
             piece.uniforms.color = SIMD4(linear(rgb >> 16), linear(rgb >> 8), linear(rgb), 1)
             piece.uniforms.lo = SIMD4(lo, 0)
             piece.uniforms.hi = SIMD4(hi, 0)

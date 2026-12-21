@@ -297,7 +297,7 @@ private struct LayersPanel: View {
     }
 }
 
-// a layer's colour; when the code marks it with `code2cad: color`, a picker that writes the new colour there
+// a layer's colour; when the code gives it, a picker that writes the new colour there
 private struct Swatch: View {
     @ObservedObject var workspace: Workspace
     let layer: Report.Layer

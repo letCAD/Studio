@@ -16,8 +16,7 @@ struct PhoneStand: Solid {
     var plug: Double = 14
     // code2cad: 80...120 Foot: Depth
     var depth: Double = 80
-    // code2cad: color
-    var color = "#4f9d84"
+    var color: Color = "#4f9d84"
 
     let wall = 4.0, foot = 6.0, lip = 4.0
     let shelf = 22.0  // how far up the back it is, for the plug to bend under it
