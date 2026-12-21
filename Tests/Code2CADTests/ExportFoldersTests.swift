@@ -58,7 +58,7 @@ private struct TwoBoxes: Design {
         #expect(exists(out, "step/lid.step"), "the part STEPs are still written")
 
         let doc = try Document.loadSTEP(from: file)
-        #expect(doc.lengthUnit?.scale == 1, "not in millimetres: \(String(describing: doc.lengthUnit))")
+        #expect(doc.lengthUnit?.name == "mm", "not in millimetres: \(String(describing: doc.lengthUnit))")
         let roots = doc.rootNodes
         #expect(roots.count == 1, "one assembly, not loose parts")
         let root = try #require(roots.first)
@@ -82,6 +82,25 @@ private struct TwoBoxes: Design {
         // shapes where the model has them: the base 30 mm along
         let bounds = try #require(byName["base"]?.shape?.bounds)
         #expect(abs(bounds.min.x - 30) < 1e-3 && abs(bounds.max.x - 40) < 1e-3)
+    }
+
+    // the names CAD lists, as written in each file: twice, since OpenCascade counted up over the files of one run
+    @Test func stepProductsHaveTheNameOfTheirPart() throws {
+        for _ in 0..<2 {
+            let (out, _) = try built(draft: false, config: #"{"title": "Two boxes"}"#)
+            defer { try? FileManager.default.removeItem(at: out) }
+            func names(_ file: String, _ entity: Regex<(Substring, Substring)>) throws -> [String] {
+                try String(contentsOf: out.appendingPathComponent(file), encoding: .utf8).matches(of: entity).map { String($0.1) }
+            }
+            let product = /= PRODUCT\('([^']*)'/, instance = /NEXT_ASSEMBLY_USAGE_OCCURRENCE\('[^']*','([^']*)'/
+            #expect(try names("step/lid.step", product) == ["lid"])
+            #expect(try names("step/base.step", product) == ["base"])
+            #expect(try names("step/reference/board.step", product) == ["board"])
+            #expect(try names("assembly.step", product) == ["Two boxes", "lid", "base", "reference", "board"])
+            #expect(try names("assembly.step", instance).sorted() == ["base", "board", "lid", "reference"])
+            let lid = try Shape.loadSTEP(fromPath: out.appendingPathComponent("step/lid.step").path)
+            #expect(lid.solidCount == 1 && abs((lid.volume ?? 0) - 240) < 1e-6)
+        }
     }
 
     @Test func aFocusedBuildWritesNoAssembly() throws {

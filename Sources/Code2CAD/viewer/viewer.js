@@ -501,11 +501,14 @@ function drawMenu() {
     : report.problems.length ? 'Some checks failed, see the list on the left' : '';
 }
 
+// a part's file in a URL: its name can have a space, # or %
+const inURL = file => file.split('/').map(encodeURIComponent).join('/');
+
 function download(kind) {
   const { report, base } = shown;
   const part = [...report.parts, ...report.references].find(p => p.name === exportName);
   const file = kind === 'stl' ? part.file : part.file.replace(/^stl\//, 'step/').replace(/\.stl$/, '.step')  // stl/x.stl is step/x.step;
-  Object.assign(document.createElement('a'), { href: base + file, download: `${part.name}.${kind}` }).click();
+  Object.assign(document.createElement('a'), { href: base + inURL(file), download: `${part.name}.${kind}` }).click();
   $('menu').hidden = true;
 }
 $('isolate').onclick = () => { $('menu').hidden = true; isolate({ part: exportName }); };
@@ -562,8 +565,8 @@ async function show(state) {
   let overlapShapes;
   try {
     [loaded, overlapShapes] = await Promise.all([
-      Promise.all(files.map(f => loader.loadAsync(base + f.file).then(g => { count++; loadStep(); return g; }))),
-      Promise.all(overlaps.map(f => loader.loadAsync(base + f))),
+      Promise.all(files.map(f => loader.loadAsync(base + inURL(f.file)).then(g => { count++; loadStep(); return g; }))),
+      Promise.all(overlaps.map(f => loader.loadAsync(base + inURL(f)))),
     ]);
   } catch {
     shownId = undefined; // replaced while loading, the next poll retries

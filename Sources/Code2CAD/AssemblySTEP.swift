@@ -34,8 +34,20 @@ func writeAssemblySTEP(title: String, parts: [AssemblyItem], references: [Assemb
     if !references.isEmpty {
         let bought = try assembly("reference")
         for item in references { try add(item, to: bought) }
-        guard doc.addComponent(assemblyLabelId: root, shapeLabelId: bought) >= 0 else { throw BuildError("could not place the references in the assembly STEP") }
+        let instance = doc.addComponent(assemblyLabelId: root, shapeLabelId: bought)
+        guard instance >= 0 else { throw BuildError("could not place the references in the assembly STEP") }
+        doc.node(at: instance)?.setName("reference")  // else CAD lists it as "=>[0:1:1:4]"
     }
     doc.updateAssemblies()
+    try doc.write(to: url)
+}
+
+// One part as a STEP. `Exporter.writeSTEP(shape:to:name:)` adds a number to the name, counting up while the program runs:
+// `lid` became the product `lid 2`. A document writes the name as it is
+func writePartSTEP(_ shape: Shape, name: String, to url: URL) throws {
+    guard let doc = Document.create() else { throw BuildError("could not start the STEP of \(name)") }
+    let label = doc.addShape(shape, makeAssembly: false)
+    guard label >= 0 else { throw BuildError("could not add \(name) to its STEP") }
+    doc.node(at: label)?.setName(name)
     try doc.write(to: url)
 }

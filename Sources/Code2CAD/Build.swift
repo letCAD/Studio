@@ -120,7 +120,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         report.parts.append(entry(name, shape, "stl/\(name).stl", printed: true))
         if !shape.isValid || shape.solidCount != 1 { report.problems.append("\(name) is not one valid solid") }
         if draft { continue }
-        try Exporter.writeSTEP(shape: shape, to: out.appendingPathComponent("step/\(name).step"), name: name)
+        try writePartSTEP(shape, name: name, to: out.appendingPathComponent("step/\(name).step"))
         if let open = openEdges(shape) {
             if open > 0 { report.problems.append("\(name) mesh has \(open) open edges") }
         } else {
@@ -134,7 +134,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         let cache = ReferenceCache(name, shape)
         try cache.file("stl", into: out.appendingPathComponent(file)) { try Exporter.writeSTL(shape: shape, to: $0, deflection: 0.05) }
         report.references.append(entry(name, shape, file, printed: false, volume: try cache.volume { (shape.volume ?? 0) / 1000 }))
-        if !draft { try cache.file("step", into: out.appendingPathComponent("step/reference/\(name).step")) { try Exporter.writeSTEP(shape: shape, to: $0, name: name) } }
+        if !draft { try cache.file("step", into: out.appendingPathComponent("step/reference/\(name).step")) { try writePartSTEP(shape, name: name, to: $0) } }
     }
     finish("references")
     // the whole model in one STEP, for CAD; a focused build has only some parts, so it writes none
@@ -186,6 +186,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
 // it's known by its name, bounds and how many solids, faces and edges it has, so a change to its shape makes new ones
 struct ReferenceCache {
     static let least = 1000  // faces: smaller references are quicker to make again than to trust a key
+    static let version = 2  // of how the files are written: 2 since the STEPs have the part's own name
     let base: URL?
 
     init(_ name: String, _ shape: Shape) {
@@ -196,7 +197,7 @@ struct ReferenceCache {
         let key = (numbers + counts).joined(separator: "_")
         let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/code2cad-cache", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        base = folder.appendingPathComponent("\(name)-\(key)")
+        base = folder.appendingPathComponent("\(name)-\(key)-\(Self.version)")
     }
 
     // the cached file, linked into place, or a new one written and kept
