@@ -165,12 +165,14 @@ final class Engine: ObservableObject {
         }
         guard let report = state.report, let base = state.base, report.id != shownId else { return }
         shownId = report.id
-        let files = (report.parts + report.references).map { ($0.name, $0.file) } + (report.clearance?.fits ?? []).compactMap { $0.file.map { ("fit:" + $0, $0) } }
+        let files = (report.parts + report.references).map { ($0.name, $0.file, $0.edges, true) }
+            + (report.clearance?.fits ?? []).compactMap { $0.file.map { ("fit:" + $0, $0, nil, false) } }
         var meshes: [String: Mesh] = [:]
         await withTaskGroup(of: (String, Mesh?).self) { group in
-            for (name, file) in files {
+            for (name, file, edges, lined) in files {
                 let url = self.url!.appendingPathComponent(base + file)
-                group.addTask { (name, await Mesh.load(url)) }
+                let lines = edges.map { self.url!.appendingPathComponent(base + $0) }
+                group.addTask { (name, await Mesh.load(url, edges: lines, lined: lined)) }
             }
             for await (name, mesh) in group { meshes[name] = mesh }
         }

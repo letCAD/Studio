@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { SketchView } from './sketch.js';
+import { creases, edgeLines, lineColor, strengths } from './edges.js';
 import { picking } from './pick.js';
 
 const $ = id => document.getElementById(id);
@@ -230,14 +231,14 @@ async function pickColor(g, value, save) {
   else { mark.value = old; paintColors(); }
 }
 
-// part: name, layer, color and explode offset from the report
-function makePiece(part, geometry, order) {
+// part: name, layer, color and explode offset from the report; lines: its edges, from the file the report names
+function makePiece(part, geometry, lines, order) {
   const name = part.name;
   const group = groups.find(g => g.label === part.layer) ?? { label: part.layer, color: 0x999999, on: true, clear: 0 };
   const tint = tintOf(name, part.color, group);
   const root = new THREE.Group();
   const solid = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: tint, roughness: 0.65, side: THREE.DoubleSide }));
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 32), new THREE.LineBasicMaterial({ color: 0x10151d, transparent: true, opacity: 0.35 }));
+  const edges = edgeLines(lines ?? creases(geometry));
   const counters = [stencil(geometry, THREE.BackSide, THREE.IncrementWrapStencilOp), stencil(geometry, THREE.FrontSide, THREE.DecrementWrapStencilOp)];
   const face = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({
     color: new THREE.Color(tint).multiplyScalar(0.75), roughness: 0.9, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0,
@@ -335,7 +336,10 @@ function drawSelection() {
     p.solid.material.color.copy(color);
     p.solid.material.emissive.copy(color).multiplyScalar(p === piece ? 0.25 : 0);
     p.face.material.color.copy(color).multiplyScalar(0.75);
-    p.edges.material.opacity = p === piece ? 1 : piece || pointing ? 0.2 : 0.35;
+    p.edges.material.uniforms.uSharp.value.copy(lineColor(color, strengths.sharp));
+    p.edges.material.uniforms.uSmooth.value.copy(lineColor(color, strengths.smooth));
+    p.edges.material.uniforms.uOpacity.value = piece && p !== piece || pointing ? 0.45 : 1;
+    p.edges.userData.bold = p === piece ? 1.6 : 1;
     fade(p);
   }
   for (const g of groups) {
@@ -351,7 +355,7 @@ function fade(p) {
     if (m.transparent !== clear > 0) { m.transparent = clear > 0; m.needsUpdate = true; }
   }
   for (const m of [p.solid.material, p.face.material]) { m.opacity = 1 - clear; m.depthWrite = !clear; }
-  p.edges.material.opacity *= 1 - 0.6 * clear; // an outline stays at full transparency
+  p.edges.material.uniforms.uOpacity.value *= 1 - 0.6 * clear; // an outline stays at full transparency
 }
 
 function select(name) {
@@ -557,15 +561,16 @@ async function show(state) {
   const { base, report } = state;
   shownId = report.id;
   const files = [...report.parts, ...report.references];
-  let loaded, count = 0;
+  let loaded, lines, count = 0;
   const loadStep = () => drawSteps(buildSteps.length && document.querySelector('main').classList.contains('loading')
     ? [...buildSteps.map(s => ({ ...s, state: 'done' })), { key: 'load', label: 'Loading into the viewer', state: 'active', done: count, total: files.length }] : null);
   loadStep();
   const overlaps = (report.clearance?.fits ?? []).filter(f => f.file).map(f => f.file);
   let overlapShapes;
   try {
-    [loaded, overlapShapes] = await Promise.all([
+    [loaded, lines, overlapShapes] = await Promise.all([
       Promise.all(files.map(f => loader.loadAsync(base + inURL(f.file)).then(g => { count++; loadStep(); return g; }))),
+      Promise.all(files.map(f => f.edges && fetch(base + inURL(f.edges)).then(r => r.ok ? r.json() : undefined))),
       Promise.all(overlaps.map(f => loader.loadAsync(base + inURL(f)))),
     ]);
   } catch {
@@ -576,7 +581,7 @@ async function show(state) {
   const first = pieces.length === 0;
   makeLayers(report);
   pieces.forEach(removePiece);
-  pieces = files.map((f, i) => makePiece(f, loaded[i], i + 1));
+  pieces = files.map((f, i) => makePiece(f, loaded[i], lines[i], i + 1));
   if (sketchView.tree && builtAsShown(report)) hideSketch();  // the model for these sizes is here
   fitShapes.forEach(g => g.dispose());
   fitShapes = new Map(overlaps.map((f, i) => [f, overlapShapes[i]]));
@@ -1145,7 +1150,7 @@ function showSketch(tree) {
   const notes = [...new Set(tree.issues ?? [])];
   const kept = (tree.parts ?? []).filter(p => p.opaque).map(p => p.name.replaceAll('_', ' '));
   if (kept.length) notes.push(`Shown from the last build: ${kept.join(', ')}`);
-  badge.title = ['Drawn on the GPU from the LetCAD code, before OpenCascade builds it. Rounding a box or a cylinder, hollowing and cuts are close; edges are not drawn.', ...notes].join('\n');
+  badge.title = ['Drawn on the GPU from the LetCAD code, before OpenCascade builds it. Rounding a box or a cylinder, hollowing and cuts are close.', ...notes].join('\n');
   badge.querySelector('small').textContent = notes.length ? `${notes.length} not exact` : '';
 }
 

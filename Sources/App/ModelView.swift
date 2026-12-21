@@ -8,9 +8,9 @@ import SwiftUI
 struct Mesh: Sendable {
     var positions: [SIMD3<Float>] = []  // three per triangle
     var normals: [SIMD3<Float>] = []
-    var edges: [SIMD3<Float>] = []  // pairs: the creases sharper than 32° and the open borders, drawn as thin dark lines like the browser's
+    var edges = EdgeLines()  // drawn over the faces, see EdgeLines
 
-    // as three.js's EdgesGeometry: an edge shown where its two faces turn by more than the angle, or where it has one face
+    // for a build without its edges, from an older c2c: the creases of its triangles. As three.js's EdgesGeometry, an edge shown where its two faces turn by more than the angle, or where it has one face
     mutating func findEdges(degrees: Float = 32) {
         struct Key: Hashable { let a, b: SIMD3<Int32> }
         func snap(_ p: SIMD3<Float>) -> SIMD3<Int32> { SIMD3(Int32((p.x * 1e4).rounded()), Int32((p.y * 1e4).rounded()), Int32((p.z * 1e4).rounded())) }
@@ -32,13 +32,14 @@ struct Mesh: Sendable {
                 }
             }
         }
-        edges = faces.values.filter { $0.sharp || $0.count == 1 }.flatMap { [$0.from, $0.to] }
+        edges.sharp = faces.values.filter { $0.sharp || $0.count == 1 }.map { [$0.from.x, $0.from.y, $0.from.z, $0.to.x, $0.to.y, $0.to.z] }
     }
 
-    static func load(_ url: URL) async -> Mesh? {
+    // edges: the file with the part's edges; without `lined` there are none, for what isn't a part
+    static func load(_ url: URL, edges: URL? = nil, lined: Bool = false) async -> Mesh? {
         guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
-        guard var mesh = parse(data) else { return nil }
-        mesh.findEdges()
+        guard var mesh = parse(data), lined else { return parse(data) }
+        if let edges, let lines = await EdgeLines.load(edges) { mesh.edges = lines } else { mesh.findEdges() }
         return mesh
     }
 
@@ -97,13 +98,6 @@ struct Mesh: Sendable {
         }
         let element = SCNGeometryElement(indices: Array(0..<Int32(positions.count)), primitiveType: .triangles)
         return SCNGeometry(sources: [source(positions, .vertex), source(normals, .normal)], elements: [element])
-    }
-
-    func edgeGeometry() -> SCNGeometry? {
-        guard !edges.isEmpty else { return nil }
-        let source = SCNGeometrySource(vertices: edges.map { SCNVector3($0) })
-        let element = SCNGeometryElement(indices: Array(0..<Int32(edges.count)), primitiveType: .line)
-        return SCNGeometry(sources: [source], elements: [element])
     }
 }
 
@@ -183,7 +177,8 @@ struct ModelView: NSViewRepresentable {
             coordinator.frame(view)
         }
         coordinator.setCut(cut)
-        let sketched = coordinator.showSketch(sketch, view.device, colors: colors, hidden: hidden)
+        let pixels = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let sketched = coordinator.showSketch(sketch, view.device, pixels: pixels, colors: colors, hidden: hidden)
         for node in coordinator.parts.childNodes {
             let name = node.name ?? ""
             node.isHidden = hidden.contains(name) || sketched.contains(name)
@@ -198,6 +193,12 @@ struct ModelView: NSViewRepresentable {
             }
             material?.diffuse.contents = color
             material?.emission.contents = NSColor.black
+            for kind in EdgeLines.Kind.allCases {
+                let lines = node.childNode(withName: kind.rawValue, recursively: false)
+                lines?.geometry?.firstMaterial?.diffuse.contents = EdgeLines.color(color, kind.strength)
+                lines?.geometry?.firstMaterial?.setValue(NSNumber(value: Float(kind.width * pixels * (selected == name ? 1.6 : 1))), forKey: "lineWidth")
+                lines?.opacity = selected == nil || selected == name ? 1 : 0.45
+            }
         }
         if coordinator.overlays != overlays || coordinator.overlayMeshes != Set(fitMeshes.keys).union(changeMeshes.keys) {
             coordinator.draw(overlays, fitMeshes, changeMeshes)
@@ -221,7 +222,7 @@ struct ModelView: NSViewRepresentable {
         var overlayMeshes = Set<String>()
         var cut: Cut?
         var cutPlane: SIMD4<Float>?  // in the model's millimetres, what is beyond it is dropped
-        private var sketchShown: (id: Int?, colors: [String: Int], hidden: Set<String>, cut: SIMD4<Float>?)?
+        private var sketchShown: (id: Int?, pixels: CGFloat, colors: [String: Int], hidden: Set<String>, cut: SIMD4<Float>?)?
         var onClick: (String?, SIMD3<Double>, Double, Bool, Bool) -> Void = { _, _, _, _, _ in }
 
         override init() {
@@ -290,15 +291,7 @@ struct ModelView: NSViewRepresentable {
                 geometry.materials = [Self.material(.gray, transparency: report.references.contains { $0.name == part.name } ? 0.6 : 1)]
                 let node = SCNNode(geometry: geometry)
                 node.name = part.name
-                // the creases, thin and dark over the faces, as the browser draws them
-                if let lines = mesh.edgeGeometry() {
-                    let edges = Self.material(NSColor(srgbRed: 0.063, green: 0.082, blue: 0.114, alpha: 1), transparency: 0.35)
-                    edges.lightingModel = .constant
-                    lines.materials = [edges]
-                    let child = SCNNode(geometry: lines)
-                    child.renderingOrder = 1
-                    node.addChildNode(child)
-                }
+                mesh.edges.nodes().forEach(node.addChildNode)
                 parts.addChildNode(node)
             }
             cut = nil  // set again for the new materials
@@ -322,10 +315,10 @@ struct ModelView: NSViewRepresentable {
         }
 
         // the parts the preview draws, again only when it or what it looks like changed
-        func showSketch(_ sketch: Sketch?, _ device: MTLDevice?, colors: [String: Int], hidden: Set<String>) -> Set<String> {
-            if let last = sketchShown, last.id == sketch?.id, last.colors == colors, last.hidden == hidden, last.cut == cutPlane { return preview.shown }
-            sketchShown = (sketch?.id, colors, hidden, cutPlane)
-            return preview.show(sketch?.tree, device: device, model: model, colors: colors, hidden: hidden, cut: cutPlane)
+        func showSketch(_ sketch: Sketch?, _ device: MTLDevice?, pixels: CGFloat, colors: [String: Int], hidden: Set<String>) -> Set<String> {
+            if let last = sketchShown, last.id == sketch?.id, last.pixels == pixels, last.colors == colors, last.hidden == hidden, last.cut == cutPlane { return preview.shown }
+            sketchShown = (sketch?.id, pixels, colors, hidden, cutPlane)
+            return preview.show(sketch?.tree, device: device, model: model, pixels: pixels, colors: colors, hidden: hidden, cut: cutPlane)
         }
 
         func draw(_ overlays: Overlays, _ fitMeshes: [String: Mesh], _ changeMeshes: [String: Mesh]) {

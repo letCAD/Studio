@@ -9,6 +9,7 @@ public struct Report: Codable {
         public let volume: Double
         public let color: Int?
         public let explode: [Double]
+        public var edges: String? = nil  // the file with the lines the viewers draw along its edges, see EdgeLines
     }
     public struct Value: Codable {
         public let key, group, label, owner, field: String
@@ -109,15 +110,18 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     // STL for the slicer and STEP for CAD, each in its own folder: stl/, step/, with the references in a reference/ folder in each
     try files.createDirectory(at: out.appendingPathComponent("stl/reference"), withIntermediateDirectories: true)
     if !draft { try files.createDirectory(at: out.appendingPathComponent("step/reference"), withIntermediateDirectories: true) }
-    func entry(_ name: String, _ shape: Shape, _ file: String, printed: Bool, volume: Double? = nil) -> Report.Part {
+    try files.createDirectory(at: out.appendingPathComponent("edges/reference"), withIntermediateDirectories: true)  // for the viewers
+    func entry(_ name: String, _ shape: Shape, _ file: String, edges: String, printed: Bool, volume: Double? = nil) -> Report.Part {
         let rules = (config.parts ?? []).filter { matches($0.match, name) }
         return .init(name: name, file: file, layer: layer(name, printed: printed), volume: volume ?? (shape.volume ?? 0) / 1000,
-                     color: rules.first(where: { $0.color != nil })?.color.flatMap(color), explode: rules.first(where: { $0.explode != nil })?.explode ?? [0, 0, 0])
+                     color: rules.first(where: { $0.color != nil })?.color.flatMap(color), explode: rules.first(where: { $0.explode != nil })?.explode ?? [0, 0, 0], edges: edges)
     }
     for (n, (name, shape)) in a.parts.enumerated() {
         progress("mesh", n, a.parts.count, since: stepStart)
-        try Exporter.writeSTL(shape: shape, to: out.appendingPathComponent("stl/\(name).stl"), deflection: draft ? 0.05 : 0.02)
-        report.parts.append(entry(name, shape, "stl/\(name).stl", printed: true))
+        let deflection = draft ? 0.05 : 0.02, edges = "edges/\(name).json"
+        try Exporter.writeSTL(shape: shape, to: out.appendingPathComponent("stl/\(name).stl"), deflection: deflection)
+        try EdgeLines(shape, deflection: deflection).write(to: out.appendingPathComponent(edges))
+        report.parts.append(entry(name, shape, "stl/\(name).stl", edges: edges, printed: true))
         if !shape.isValid || shape.solidCount != 1 { report.problems.append("\(name) is not one valid solid") }
         if draft { continue }
         try writePartSTEP(shape, name: name, to: out.appendingPathComponent("step/\(name).step"))
@@ -130,10 +134,11 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     finish("mesh")
     for (n, (name, shape)) in a.references.enumerated() {
         progress("references", n, a.references.count, since: stepStart)
-        let file = "stl/reference/\(name).stl"
+        let file = "stl/reference/\(name).stl", edges = "edges/reference/\(name).json"
         let cache = ReferenceCache(name, shape)
         try cache.file("stl", into: out.appendingPathComponent(file)) { try Exporter.writeSTL(shape: shape, to: $0, deflection: 0.05) }
-        report.references.append(entry(name, shape, file, printed: false, volume: try cache.volume { (shape.volume ?? 0) / 1000 }))
+        try cache.file("edges", into: out.appendingPathComponent(edges)) { try EdgeLines(shape, deflection: 0.05).write(to: $0) }
+        report.references.append(entry(name, shape, file, edges: edges, printed: false, volume: try cache.volume { (shape.volume ?? 0) / 1000 }))
         if !draft { try cache.file("step", into: out.appendingPathComponent("step/reference/\(name).step")) { try writePartSTEP(shape, name: name, to: $0) } }
     }
     finish("references")
