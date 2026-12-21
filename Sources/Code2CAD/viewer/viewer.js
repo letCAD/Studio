@@ -35,6 +35,8 @@ const plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
 let pieces = [];
 const fitRoot = new THREE.Group(); // how near parts come, drawn by drawFit
 scene.add(fitRoot);
+const needRoot = new THREE.Group(); // where requirements fail, drawn by drawRequirements
+scene.add(needRoot);
 let fit; // the shown report's clearance: gap and reach in mm, fits, and the model's title
 let fitShapes = new Map(); // overlap STL file: geometry
 let bounds = new THREE.Box3(new THREE.Vector3(-25, -50, -30), new THREE.Vector3(25, 40, 30));
@@ -318,8 +320,8 @@ function arrange() {
     }
   }
   for (const m of marks) m.clippingPlanes = axis ? [plane] : null;
-  fitRoot.visible = spread === 0;  // measured where the parts are put together
-  fitRoot.traverse(o => { if (o.material) o.material.clippingPlanes = axis ? [plane] : null; });
+  fitRoot.visible = needRoot.visible = spread === 0;  // measured where the parts are put together
+  for (const root of [fitRoot, needRoot]) root.traverse(o => { if (o.material) o.material.clippingPlanes = axis ? [plane] : null; });
   drawSelection();
 }
 
@@ -583,8 +585,10 @@ async function show(state) {
   fitShapes.forEach(g => g.dispose());
   fitShapes = new Map(overlaps.map((f, i) => [f, overlapShapes[i]]));
   fit = report.clearance && { ...report.clearance, title: report.title };
+  needs = report.requirements ?? [];
   arrange();
   drawFit();
+  drawRequirements();
   paintColors();
   drawMarks();
   if (first) look(new THREE.Vector3(...(report.views[0]?.direction ?? [1, -1.3, 0.8])));
@@ -672,6 +676,74 @@ $('gap').oninput = () => {
   drawFit();
 };
 
+// ---- requirements: what the design must meet, from `code2cad: requirement` in the code. Walls and gaps are checked
+// in exact builds; where one fails is drawn on the model, larger for the one clicked. Changing one is done in the code
+
+let needs = [];  // the shown report's requirements
+let pickedNeed;  // the key of the one clicked
+const mmText = n => `${+n.toFixed(2)} mm`;
+
+function needDetail(r) {
+  if (r.status === 'drives') return 'Drives the design';
+  if (r.status === 'unchecked') return 'Checked when the exact model is built';
+  const s = r.spots?.[0];
+  if (r.status === 'failed') {
+    const more = r.spots.length > 1 ? `, and ${r.spots.length - 1} more place${r.spots.length > 2 ? 's' : ''}` : '';
+    if (!s) return r.note ?? 'Not met';
+    return (s.other ? `${s.part} / ${s.other} ${mmText(s.value)} apart` : `${s.part} ${mmText(s.value)} thick`).replaceAll('_', ' ') + more;
+  }
+  return r.measured == null ? '' : `${r.check === 'wall' ? 'Thinnest' : 'Nearest'} ${mmText(r.measured)}`;
+}
+
+function drawRequirements() {
+  for (const o of [...needRoot.children]) { needRoot.remove(o); o.geometry?.dispose(); o.material?.dispose(); }
+  $('requirements').hidden = !needs.length;
+  if (!needs.length) return redraw();
+  const failed = needs.filter(r => r.status === 'failed').length;
+  const checked = needs.filter(r => r.check).length;
+  $('requirements').querySelector('span').textContent = failed ? `${failed} not met`
+    : needs.some(r => r.status === 'unchecked') ? 'checked in the exact build' : checked ? `${checked === 1 ? 'met' : `all ${checked} met`}` : '';
+  const r0 = Math.max(bounds.getSize(new THREE.Vector3()).length() * 0.004, 0.12);
+  const axis = $('axis').value;
+  const add = o => { o.material.clippingPlanes = axis ? [plane] : null; o.renderOrder = 103; needRoot.add(o); };
+  for (const r of needs) {
+    if (r.status !== 'failed') continue;
+    const big = r.key === pickedNeed ? 1.8 : 1, color = r.key === pickedNeed ? 0xdb2777 : 0xe11d1d;
+    for (const s of r.spots ?? []) {
+      const [p, q] = s.points.map(a => new THREE.Vector3(...a));
+      for (const at of [p, q]) {
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(r0 * big, 16, 12), new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.9 }));
+        dot.position.copy(at);
+        add(dot);
+      }
+      add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p, q]), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true })));
+    }
+  }
+  needRoot.visible = Number($('explode').value) === 0;
+  $('requirements').querySelector('ul').replaceChildren(...needs.map(r => {
+    const li = Object.assign(document.createElement('li'), { className: r.status + (r.key === pickedNeed ? ' picked' : '') });
+    li.title = r.status === 'failed' && r.spots?.length ? 'Click to look at where it fails and to see its code' : 'Click to see it in the code, where it is changed';
+    const name = r.group && r.group !== 'Requirements' ? `${r.group}: ${r.label}` : r.label;
+    const value = Object.assign(document.createElement('span'), { className: 'value', textContent: (r.check ? '≥ ' : '') + mmText(r.value) });
+    li.append(Object.assign(document.createElement('b'), { textContent: name }), value);
+    const detail = needDetail(r);
+    if (detail) li.append(Object.assign(document.createElement('small'), { textContent: detail }));
+    li.onclick = () => {
+      pickedNeed = pickedNeed === r.key ? undefined : r.key;
+      const s = r.spots?.[0];
+      if (pickedNeed && s) {
+        controls.target.copy(new THREE.Vector3(...s.points[0]).add(new THREE.Vector3(...s.points[1])).multiplyScalar(0.5));
+        controls.update();
+      }
+      const line = code.get(r.file)?.split('\n')[r.line]?.trim();
+      if (line) showCode(r.file, line);
+      drawRequirements();
+    };
+    return li;
+  }));
+  redraw();
+}
+
 // ---- sizes
 
 const inputs = new Map();
@@ -679,11 +751,13 @@ const places = new Map(); // the struct and property of each size in the code
 let edited = false; // changed here, and not built yet
 
 let definitions; // everything about the sizes except their values
+const openAdvanced = new Set(); // the groups whose advanced sizes are unfolded
 
 // called again when the code adds a size or changes a default
 function makeSizes(values) {
   const sections = new Map();
-  const open = [...document.querySelectorAll('#sizes details[open] summary')].map(s => s.textContent);
+  const advanced = new Map(); // group: the fold its `code2cad: advanced` sizes go in, closed until opened
+  const open = [...document.querySelectorAll('#sizes > details[open] > summary')].map(s => s.textContent);
   inputs.clear();
   $('sizes').replaceChildren();
   places.clear();
@@ -743,9 +817,16 @@ function makeSizes(values) {
       restore.onclick = () => { number.value = slider.value = committed(v.key); pick.element.focus(); changed(); };
     }
     for (const event of ['focusin', 'pointerdown']) row.addEventListener(event, e => { if (!e.target.closest('.eye')) showSizeCode(v.key); });
-    sections.get(v.group).append(row);
+    if (v.advanced && !advanced.has(v.group)) {
+      const fold = Object.assign(document.createElement('details'), { className: 'advanced', open: openAdvanced.has(v.group) });
+      fold.append(Object.assign(document.createElement('summary'), { textContent: 'Advanced', title: 'Tuning sizes, marked `code2cad: advanced` in the code' }));
+      fold.addEventListener('toggle', () => { if (fold.open) openAdvanced.add(v.group); else openAdvanced.delete(v.group); });
+      advanced.set(v.group, fold);
+    }
+    (v.advanced ? advanced.get(v.group) : sections.get(v.group)).append(row);
     inputs.set(v.key, { row, number, slider, box, pick, restore, tick, label: v.label, min: v.min, max: v.max, choices: v.choices, standard: v.standard });
   }
+  for (const [group, fold] of advanced) sections.get(group).append(fold);  // after the group's other sizes
   mark();
   filterSizes();
 }
@@ -808,7 +889,7 @@ function filterSizes() {
     i.row.classList.toggle('unrelated', hide);
     if (!hide) count++;
   }
-  for (const section of $('sizes').children) section.classList.toggle('unrelated', !section.querySelector('.size:not(.unrelated)'));
+  for (const section of $('sizes').querySelectorAll('details')) section.classList.toggle('unrelated', !section.querySelector('.size:not(.unrelated)'));
   tintSizes();
   const filtering = !!(layer?.file && relatedSizes(code, layer.file, layer.find, 1));
   $('size-filter').hidden = !filtering;
@@ -861,7 +942,7 @@ function mark() {
     if (i.box) i.box.checked = Number(i.number.value) > 0.5;
     i.pick?.draw(Number(i.number.value));
   }
-  for (const section of $('sizes').children) section.firstChild.dataset.changed = section.querySelectorAll('.changed').length || '';
+  for (const section of $('sizes').querySelectorAll('details')) section.firstChild.dataset.changed = section.querySelectorAll('.changed').length || '';
   $('save').hidden = $('save').disabled = unsaved().length === 0;  // sizes write themselves, this is left for a write that failed
   $('reset').disabled = !$('sizes').querySelector('.size.changed');
   if (JSON.stringify(now) !== drawnTrials) drawCode();
@@ -877,7 +958,7 @@ const post = (path, values) => fetch(path, { method: 'POST', headers: { 'content
 // ---- build timing, for debugging: from a change until the draft, then the exact model, is on screen
 
 let cycle;  // the build under way or the last one; times are ms since 1970, the builder's own where it gave them
-const timingColors = { compile: '#8b5cf6', shapes: '#3b82f6', mesh: '#14b8a6', references: '#a8a29e', checks: '#f97316', other: '#71717a', load: '#22c55e', live: '#eab308' };
+const timingColors = { compile: '#8b5cf6', shapes: '#3b82f6', mesh: '#14b8a6', references: '#a8a29e', checks: '#f97316', requirements: '#ec4899', other: '#71717a', load: '#22c55e', live: '#eab308' };
 function startCycle() {
   cycle = { start: Date.now(), marks: {} };
   $('timing').hidden = false;
@@ -996,7 +1077,7 @@ function loading(text) {
 }
 
 // the loader's steps and a bar for all of them, timed by how long each took last time
-const stepWeight = { compile: 30, shapes: 10, mesh: 3, references: 1, checks: 5, load: 1 };  // seconds, before a build has been timed
+const stepWeight = { compile: 30, shapes: 10, mesh: 3, references: 1, checks: 5, requirements: 3, load: 1 };  // seconds, before a build has been timed
 let buildSteps = [];
 function stepDone(s) {
   if (s.total > 1) return s.done / s.total;
@@ -1208,7 +1289,7 @@ async function poll() {
       : report.focus ? `Built only ${report.focus.length === 1 ? report.focus[0].replaceAll('_', ' ') : `${report.focus.length} parts`}, no checks (${report.seconds.toFixed(1)} s)`
       : report.draft ? 'Draft, not checked'
       : report.problems.length ? 'Built, but checks failed' : `All checks passed (${report.seconds.toFixed(0)} s)`;
-    message([...(notice ? [['bad', notice]] : []), ...(error ? [['bad', error]] : []), ...(report?.problems ?? []).filter(p => !report.clearance || !/^(overlap|gap) .*: |touch, keep /.test(p)).map(p => ['bad', p]), ...(report?.notes ?? []).map(n => ['note', n])]);
+    message([...(notice ? [['bad', notice]] : []), ...(error ? [['bad', error]] : []), ...(report?.problems ?? []).filter(p => !/^requirement /.test(p) && (!report.clearance || !/^(overlap|gap) .*: |touch, keep /.test(p))).map(p => ['bad', p]), ...(report?.notes ?? []).map(n => ['note', n])]);
   } catch {
     offline(true);
   }

@@ -22,6 +22,23 @@ struct Report: Decodable, Equatable {
         let min, max, value, standard: Double
         let toggle: Bool
         var choices: [Double]?
+        var advanced: Bool?  // a tuning size, folded away
+        var id: String { key }
+    }
+    // a `code2cad: requirement` of the code and whether the exact build meets it
+    struct Requirement: Decodable, Equatable, Identifiable {
+        struct Spot: Decodable, Equatable {
+            let part: String
+            let other: String?
+            let value: Double
+        }
+        let key, group, label: String
+        let value: Double
+        let check: String?  // wall or gap, nil when it drives the geometry
+        let status: String  // drives, met, failed or unchecked
+        var measured: Double?
+        var spots: [Spot] = []
+        var note: String?
         var id: String { key }
     }
     struct Layer: Decodable, Equatable {
@@ -40,6 +57,7 @@ struct Report: Decodable, Equatable {
     var problems: [String] = []
     var values: [Value] = []
     var layers: [Layer] = []
+    var requirements: [Requirement]?
 }
 
 // a Swift file of the model, from /code
