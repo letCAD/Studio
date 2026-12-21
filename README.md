@@ -82,7 +82,7 @@ c2c
 opens your browser at http://localhost:8787. Inside a project it shows the project. Anywhere else it shows a page to choose one: a folder picker, your recent projects, or a path to paste. Any folder or file inside a project works. If another model is already shown on that port, it uses the next free one; the same model just opens again. The first time a project is opened takes a minute or two, to compile OpenCascade.
 
 - `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
-- `c2c build [project] [folder] [--params file] [--draft]`: writes the STL and STEP files to `project/out` and runs the checks, without the viewer
+- `c2c build [project] [folder] [--params file] [--draft]`: writes the STL files to `project/out/stl` and the STEP files to `project/out/step` and runs the checks, without the viewer. Bought parts go in a `reference/` folder in each, and a draft writes no STEP
 
 Try it on the examples: `c2c Examples/box` (written with OCCTSwift directly), or `c2c Examples/cube`, `Examples/lsh20`, `Examples/plug`, `Examples/cam-cover` and `Examples/bottle` for ones written with Shapes, and `Examples/controller` for one built on the Parts library (`plug` and `cam-cover` use its `Hole.drilled` for their panels). Without installing, run `swift run c2c Examples/box` in this folder.
 

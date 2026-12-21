@@ -662,7 +662,8 @@ final class Workspace: ObservableObject {
     // one part, from the exact model the viewer shows
     func export(_ part: Report.Part, step: Bool) {
         guard let engine, let base = engine.state?.base, let url = engine.url, engine.report?.draft == false else { return }
-        let file = step ? part.file.replacingOccurrences(of: ".stl", with: ".step") : part.file
+        // stl/x.stl is step/x.step
+        let file = step ? "step/" + String(part.file.dropFirst("stl/".count).dropLast(".stl".count)) + ".step" : part.file
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(part.name).\(step ? "step" : "stl")"
         guard panel.runModal() == .OK, let target = panel.url else { return }
