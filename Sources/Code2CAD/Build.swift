@@ -102,7 +102,9 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
 
     let files = FileManager.default
     try? files.removeItem(at: out.appendingPathComponent("report.json"))
-    try files.createDirectory(at: out.appendingPathComponent("reference"), withIntermediateDirectories: true)
+    // STL for the slicer and STEP for CAD, each in its own folder: stl/, step/, with the references in a reference/ folder in each
+    try files.createDirectory(at: out.appendingPathComponent("stl/reference"), withIntermediateDirectories: true)
+    if !draft { try files.createDirectory(at: out.appendingPathComponent("step/reference"), withIntermediateDirectories: true) }
     func entry(_ name: String, _ shape: Shape, _ file: String, printed: Bool, volume: Double? = nil) -> Report.Part {
         let rules = (config.parts ?? []).filter { matches($0.match, name) }
         return .init(name: name, file: file, layer: layer(name, printed: printed), volume: volume ?? (shape.volume ?? 0) / 1000,
@@ -110,11 +112,11 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     }
     for (n, (name, shape)) in a.parts.enumerated() {
         progress("mesh", n, a.parts.count, since: stepStart)
-        try Exporter.writeSTL(shape: shape, to: out.appendingPathComponent("\(name).stl"), deflection: draft ? 0.05 : 0.02)
-        report.parts.append(entry(name, shape, "\(name).stl", printed: true))
+        try Exporter.writeSTL(shape: shape, to: out.appendingPathComponent("stl/\(name).stl"), deflection: draft ? 0.05 : 0.02)
+        report.parts.append(entry(name, shape, "stl/\(name).stl", printed: true))
         if !shape.isValid || shape.solidCount != 1 { report.problems.append("\(name) is not one valid solid") }
         if draft { continue }
-        try Exporter.writeSTEP(shape: shape, to: out.appendingPathComponent("\(name).step"), name: name)
+        try Exporter.writeSTEP(shape: shape, to: out.appendingPathComponent("step/\(name).step"), name: name)
         if let open = openEdges(shape) {
             if open > 0 { report.problems.append("\(name) mesh has \(open) open edges") }
         } else {
@@ -124,11 +126,11 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     finish("mesh")
     for (n, (name, shape)) in a.references.enumerated() {
         progress("references", n, a.references.count, since: stepStart)
-        let file = "reference/\(name).stl"
+        let file = "stl/reference/\(name).stl"
         let cache = ReferenceCache(name, shape)
         try cache.file("stl", into: out.appendingPathComponent(file)) { try Exporter.writeSTL(shape: shape, to: $0, deflection: 0.05) }
         report.references.append(entry(name, shape, file, printed: false, volume: try cache.volume { (shape.volume ?? 0) / 1000 }))
-        if !draft { try cache.file("step", into: out.appendingPathComponent("reference/\(name).step")) { try Exporter.writeSTEP(shape: shape, to: $0, name: name) } }
+        if !draft { try cache.file("step", into: out.appendingPathComponent("step/reference/\(name).step")) { try Exporter.writeSTEP(shape: shape, to: $0, name: name) } }
     }
     finish("references")
     if !draft && only == nil {

@@ -504,7 +504,7 @@ function drawMenu() {
 function download(kind) {
   const { report, base } = shown;
   const part = [...report.parts, ...report.references].find(p => p.name === exportName);
-  const file = kind === 'stl' ? part.file : part.file.replace(/\.stl$/, '.step');
+  const file = kind === 'stl' ? part.file : part.file.replace(/^stl\//, 'step/').replace(/\.stl$/, '.step')  // stl/x.stl is step/x.step;
   Object.assign(document.createElement('a'), { href: base + file, download: `${part.name}.${kind}` }).click();
   $('menu').hidden = true;
 }
