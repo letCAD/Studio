@@ -54,7 +54,7 @@ do {
     if command == "view", project == nil, first == nil, !choose, modelTree(target) != nil { first = target.path }
     if command == "view", project == nil, given == nil || first != nil {
         let port = arguments.first.flatMap(UInt16.init) ?? 8787
-        try StartPage(code2cad: code2cad, port: port, open: !arguments.contains("--no-open"), from: from, first: first).run()
+        try StartPage(code2cad: code2cad, port: port, open: !arguments.contains("--no-open"), from: from, first: first, keeps: arguments.contains(keepPort)).run()
     }
     guard let project else { throw ConfigError("No Swift package in or above \(given.map(absolute)?.path ?? here.path)") }
     print("Compiling \(project.module)… (a minute or two the first time)")

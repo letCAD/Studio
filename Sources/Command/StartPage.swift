@@ -18,18 +18,25 @@ final class StartPage: @unchecked Sendable {
     private let open: Bool
     private let viewer: URL
     private var listener: NWListener?
+    private let patience: Date  // the port was this process's own before: it is waited for until then, not given up
     private var opening: Project?  // being compiled
     private var error: String?
     private var top: URL?  // the folder opened, whose models are offered
     private let first: String?
 
-    init(code2cad: URL, port: UInt16, open: Bool, from: URL? = nil, first: String? = nil) {
+    init(code2cad: URL, port: UInt16, open: Bool, from: URL? = nil, first: String? = nil, keeps: Bool = false) {
+        patience = keeps ? Date() + 10 : .distantPast
         (self.code2cad, self.port, self.open, self.first) = (code2cad, port, open, first)
         top = from?.standardizedFileURL
         viewer = code2cad.appendingPathComponent("Sources/Code2CAD/viewer").standardizedFileURL
     }
 
     func run() throws -> Never {
+        try listen()
+        dispatchMain()
+    }
+
+    private func listen() throws {
         let options = NWParameters.tcp
         options.allowLocalEndpointReuse = true
         options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
@@ -45,19 +52,24 @@ final class StartPage: @unchecked Sendable {
                 fflush(stdout)
                 if open { run("/usr/bin/open", ["http://localhost:\(port)"]) }
                 if let first { start(first, nil) }
+            case .failed(.posix(.EADDRINUSE)) where Date() < patience, .waiting(.posix(.EADDRINUSE)) where Date() < patience:
+                self.listener?.stateUpdateHandler = nil
+                self.listener?.cancel()
+                queue.asyncAfter(deadline: .now() + 0.2) { [self] in
+                    do { try listen() } catch { print("FAILED: port \(port), \(error)"); exit(1) }
+                }
             case .failed(.posix(.EADDRINUSE)), .waiting(.posix(.EADDRINUSE)):
                 print("Port \(port) is in use, try c2c \(port + 1)")
                 exit(1)
             case .failed(let error): print("FAILED: port \(port), \(error)"); exit(1)
             case .cancelled:  // the port is free now
                 if let top, opening!.folder.standardizedFileURL.path.hasPrefix(top.path + "/") { setenv("CODE2CAD_TOP", top.path, 1) } else { unsetenv("CODE2CAD_TOP") }
-                startRunner(opening!, ["view", "\(port)", "--no-open"])
+                startRunner(opening!, ["view", "\(port)", "--no-open", keepPort])
             default: break
             }
         }
         self.listener = listener
         listener.start(queue: queue)
-        dispatchMain()
     }
 
     @discardableResult

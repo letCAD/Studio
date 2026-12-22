@@ -23,14 +23,15 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
         let defaults = value("--defaults")  // sizes in newer code than this program
         let only = try value("--only").map { Set(try JSONDecoder().decode([String].self, from: Data(contentsOf: $0))) }
         let open = !take("--no-open")
+        let keeps = take(keepPort)
         let root = URL(fileURLWithPath: project)
         let place = Project(root: root, folder: URL(fileURLWithPath: folder), sources: URL(fileURLWithPath: sources), module: module)
         switch arguments.first {
         case "view":
             let asked = arguments.dropFirst().first.flatMap(UInt16.init) ?? 8787
-            let port = viewerPort(for: place, from: asked)
+            let port = keeps ? asked : viewerPort(for: place, from: asked)
             if port != asked { print("Port \(asked) shows another model, this one is on \(port)") }
-            try Server<D>(project: place, code2cad: URL(fileURLWithPath: code2cad), open: open, port: port).run()
+            try Server<D>(project: place, code2cad: URL(fileURLWithPath: code2cad), open: open, port: port, keeps: keeps).run()
         case "build":
             Messenger.setDefaultTraceLevel(.warning)
             let out = URL(fileURLWithPath: arguments.dropFirst().first ?? "out")
