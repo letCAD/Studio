@@ -1,6 +1,6 @@
 import LetCADParts
 
-// The chipboard with its cam lock. Its face is z = 0.
+// The chipboard with its cam lock.
 struct Panel: Solid {
 
     let color = "#c8a878"
@@ -10,10 +10,11 @@ struct Panel: Solid {
     let depth: Double
 
     var body: some Solid {
-        Box(40, 40, thickness).down(thickness)
-            .subtracting { Hole.drilled(d: hole, depth: 12) }
+        Box(40, 40, thickness)
+            .subtracting { Hole.drilled(d: hole, depth: 12).up(thickness) }
         // the cam, with its slot
-        Cylinder(d: hole - 0.5, h: 12 - depth).down(12)
-            .subtracting { Box(hole * 0.6, 1.2, 2).down(depth + 1.5) }
+        Cylinder(d: hole - 0.5, h: 12 - depth)
+            .subtracting { Box(hole * 0.6, 1.2, 2).up(10.5 - depth) }
+            .up(thickness - 12)
     }
 }

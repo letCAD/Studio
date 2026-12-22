@@ -1,6 +1,6 @@
 import LetCAD
 
-// Covers a screw hole in flat-pack furniture. The panel's face is z = 0.
+// Covers a screw hole in flat-pack furniture. The head stands on z = 0, the stem goes down.
 struct Plug: Solid {
 
     let color = "#e8e4dc"

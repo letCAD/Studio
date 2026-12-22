@@ -1,6 +1,6 @@
 import LetCADParts
 
-// The chipboard the plug goes in. Its face is z = 0.
+// The chipboard the plug goes in.
 struct Panel: Solid {
 
     let color = "#c9a77c"
@@ -10,7 +10,7 @@ struct Panel: Solid {
     let depth: Double
 
     var body: some Solid {
-        Box(30, 30, thickness).down(thickness)
-            .subtracting { Hole.drilled(d: hole, depth: depth) }
+        Box(30, 30, thickness)
+            .subtracting { Hole.drilled(d: hole, depth: depth).up(thickness) }
     }
 }

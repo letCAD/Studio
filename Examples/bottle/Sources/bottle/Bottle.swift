@@ -16,8 +16,9 @@ struct Bottle: Solid {
 
     var neckRadius: Double { neckDiameter / 2 }
     var neckStart: Double { height - neckHeight }
-    var threadFrom: Double { neckStart + 2 }
-    var threadTo: Double { height - 2 }
+    // up the neck, from its start
+    var threadFrom: Double { 2 }
+    var threadTo: Double { neckHeight - 2 }
 
     // x from the axis, y up
     var halfSection: Outline {
@@ -43,6 +44,8 @@ struct Bottle: Solid {
     var body: some Solid {
         // turned so the revolved seam is away from where the thread starts
         shell.rotated(75)
+            .down(neckStart)  // the thread turns the same way at any height, so the cap fits
             .threaded(core: neckRadius, depth: threadDepth, pitch: pitch, from: threadFrom, to: threadTo)
+            .up(neckStart)
     }
 }

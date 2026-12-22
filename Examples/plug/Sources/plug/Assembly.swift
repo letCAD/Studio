@@ -6,8 +6,10 @@ struct PlugInPanel: Assembly {
     var plug = Plug()
 
     var body: some Assembly {
+        let panel = Panel(hole: plug.hole, depth: plug.depth)
+
         plug
-        Panel(hole: plug.hole, depth: plug.depth).ghost()
+        panel.down(panel.thickness).ghost()  // the head sits on its face
     }
 
     var notes: [String] {
