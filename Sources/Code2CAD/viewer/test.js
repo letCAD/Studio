@@ -9,7 +9,9 @@ const element = (tag, props = {}, ...children) => {
 };
 const words = name => name.replaceAll('_', ' ');
 const digits = (n, d = 2) => String(+n.toFixed(d));
-const mm = n => `${Math.abs(n) < 0.1 ? digits(n, 3) : digits(n)} mm`;
+// a very small one is written as such, as 0 would say that nothing happened
+const mm = n => n && Math.abs(n) < 0.001 ? 'under 0.001 mm' : `${Math.abs(n) < 0.1 ? digits(n, 3) : digits(n)} mm`;
+const mpa = n => digits(n, n < 1 ? 2 : n < 10 ? 1 : 0);
 // what a value says, whatever order the server wrote its keys in
 const says = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)) : x);
 const same = (a, b) => says(a) === says(b);
@@ -133,16 +135,20 @@ export function testing(ctx) {
     const pieces = ctx.pieces();
     part ??= (pieces.find(p => report?.parts.some(r => r.name === p.name)) ?? pieces[0])?.name;
     if (!page || !part) return;
-    const id = `test-${Date.now().toString(36)}`;
-    const count = file().tests.length + 1;
-    file().tests.push({ id, name: `Test ${count}`, part, held: [], presses: [] });
+    const blank = file().tests.find(t => !t.presses.length && !t.held.length);  // one begun and left is gone on with
+    if (blank) { if (blank.part !== part) { blank.part = part; delete blank.clear; } } else {
+      file().tests.push({ id: `test-${Date.now().toString(36)}`, name: `Test ${file().tests.length + 1}`, part, held: [], presses: [] });
+    }
     file().materials[part] ??= page.presets[0];
-    open = id;
+    open = (blank ?? file().tests.at(-1)).id;
     panel.open = true;
     hideResult();
     save();
     body.querySelector('.editor')?.scrollIntoView({ block: 'start' });
   }
+
+  // what a test needs before it can run
+  const lacks = t => !t.presses.length ? 'Nothing presses on it yet' : !t.held.length && !t.presses.every(p => p.opposite) ? 'Needs a face that is held' : '';
 
   function hold() {
     const t = test();
@@ -443,12 +449,12 @@ export function testing(ctx) {
       element('ul', {}, ...[
         r.squeeze !== undefined && row('Jaws come closer by', mm(r.squeeze) + was(r.squeeze, entry.before?.squeeze)),
         row('Moves furthest', mm(r.most.value) + was(r.most.value, entry.before?.most?.value), 'At the white dot'),
-        r.worst && row('Highest stress', `${digits(r.worst.value, 0)} of ${digits(material.strength, 0)} MPa`, `Away from what is held or pressed. ${material.name} takes about ${material.strength} MPa`),
+        r.worst && row('Highest stress', `${mpa(r.worst.value)} of ${digits(material.strength, 0)} MPa`, `Away from what is held or pressed. ${material.name} takes about ${material.strength} MPa`),
       ].filter(Boolean)),
       ...r.notes.map(n => element('p', { className: 'warn', textContent: n })),
       element('div', { className: 'segments' }, choose('moves', 'Movement'), choose('stress', 'Stress')),
       element('div', { className: 'scale' }, element('span', { textContent: '0' }), element('i', { style: `background: linear-gradient(to right, ${ramp.map(c => `#${c.getHexString()}`).join(', ')})` }),
-        element('span', { textContent: by === 'moves' ? mm(top) : `${digits(top, 0)} MPa` })),
+        element('span', { textContent: by === 'moves' ? mm(top) : `${mpa(top)} MPa` })),
       element('label', {}, 'Bend drawn', slider, times),
       enlarged,
       element('small', { textContent: `Good for comparing sizes, rough for when it breaks${share > 1 ? '' : ': a printed part is weaker across its layers'}. ${r.elements.toLocaleString('en')} pieces, ${digits(r.seconds, 0)} s.` }));
@@ -539,10 +545,11 @@ export function testing(ctx) {
       page.error && element('p', { className: 'bad', textContent: page.error }),
       problem && element('p', { className: 'bad', textContent: problem }),
       (wanted || installing) && !ready() && installBox(),
-      element('ul'),
+      element('ul'),  // the tests down to the open one, its settings, and the others
       t && editor(t),
+      t && element('ul'),
       !tests.length && element('p', { textContent: 'See how far a part bends when something presses or bites on it. Saved in simulation.json, so you can run it again after changing a size.' }),
-      element('div', { className: 'buttons' }, button('New test', () => add(), { disabled: !!page.error }), tests.length > 1 && button('Run all', () => run(tests.map(t => t.id)), { className: 'all' })),
+      element('div', { className: 'buttons' }, button('New test', () => add(), { disabled: !!page.error }), tests.length > 1 && button('Run all', () => run(tests.filter(t => !lacks(t)).map(t => t.id)), { className: 'all' })),
     ].filter(Boolean));
     drawList();
     drawMarks();
@@ -573,23 +580,26 @@ export function testing(ctx) {
 
   // the tests and how they came out; apart from the fields, so that it can change while one is typed in
   function drawList() {
-    const list = body.querySelector('ul');
+    const [list, after] = body.querySelectorAll('ul');
     if (!list) return;
-    list.replaceChildren(...file().tests.map(t => {
+    const tests = file().tests, split = after ? tests.findIndex(t => t.id === open) + 1 : tests.length;
+    const items = tests.map(t => {
       const entry = results.get(t.id), busy = running?.id === t.id, waiting = queue.includes(t.id);
-      const [kind, text] = entry ? verdict(t, entry.result) : ['plain', 'Not run yet'];
+      const [kind, text] = entry ? verdict(t, entry.result) : ['plain', lacks(t) || 'Not run yet'];
       const stale = entry && old(t, entry);
       const li = rowFor(t.id), [name, go, small] = li.children;
       li.className = `${busy ? 'busy' : stale ? 'stale' : kind}${t.id === open ? ' picked' : ''}`;
       name.textContent = t.name;
       go.textContent = busy ? 'Stop' : 'Run';
-      go.disabled = !busy && (!exact || !!running || !!installing);
-      go.title = !exact ? 'Ready when the exact model is built' : '';
+      go.disabled = !busy && (!!lacks(t) || !exact || !!running || !!installing);
+      go.title = lacks(t) || (!exact ? 'Ready when the exact model is built' : '');
       small.textContent = busy ? `${running.step}…` : waiting ? 'Waiting' : stale ? `${text}. Changed since, run it again` : text;
       return li;
-    }));
+    });
+    list.replaceChildren(...items.slice(0, split));
+    after?.replaceChildren(...items.slice(split));
     const all = body.querySelector('.all');
-    if (all) all.disabled = !exact || !!running || !!installing;
+    if (all) all.disabled = tests.every(lacks) || !exact || !!running || !!installing;
   }
 
   panel.addEventListener('toggle', () => { if (!panel.open) { cancel(); hideResult(); } drawMarks(); });
