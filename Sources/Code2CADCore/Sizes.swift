@@ -3,7 +3,8 @@ import Foundation
 // Every mark is a comment above a `var` or `let`, long as `// code2cad: requirement Cube: Side` or short as
 // `// requirement: Side`. The short one is read only on the line directly above, and only when that line and the rest of
 // the comment are what the mark needs; anything else is an ordinary comment. Without a label, `// requirement` or
-// `// 5...100`, the name of the `var` or `let` is the label. See shortTag
+// `// 5...100`, the name of the `var` or `let` is the label. See shortTag.
+// A short one can also end the line of its own `var` or `let`, `var side = 40.0  // 5...100`, unless a mark is above it
 
 // a size marked in the code:
 //     // 0.8...6 Wall
@@ -151,6 +152,21 @@ private func shortTag(_ line: String, above next: String?, wholeIsDouble: Bool) 
     }
 }
 
+// the comment that ends a line of code, from its `//`, not one inside a string
+private func trailingComment(_ line: String) -> String? {
+    var rest = Substring(line), quoted = false
+    while let c = rest.first {
+        if !quoted, rest.hasPrefix("//") { return String(rest) }
+        if quoted, c == "\\" {
+            rest = rest.dropFirst(2)
+            continue
+        }
+        if c == "\"" { quoted.toggle() }
+        rest = rest.dropFirst()
+    }
+    return nil
+}
+
 // a name in code as a label: "Wall thickness" for wallThickness, "Inner ID" for innerID
 private func words(_ name: String) -> String {
     let parts = name.replacing(/([a-z0-9])([A-Z])/) { "\($0.1) \($0.2)" }.replacing(/([A-Z])([A-Z][a-z])/) { "\($0.1) \($0.2)" }
@@ -245,6 +261,10 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
             if pending == nil, let spec = shortTag(line, above: i + 1 < lines.count ? lines[i + 1] : nil, wholeIsDouble: wholeIsDouble) {
                 pending = (spec, i, true)
                 continue
+            }
+            // only a member's: a variable in a function can't be a slider, so its comment must not stop the build
+            if pending == nil, nesting.isAtMembers, let comment = trailingComment(line), let spec = shortTag(comment, above: line, wholeIsDouble: wholeIsDouble) {
+                pending = (spec, i, true)
             }
             if !(pending?.spec.contains(colorSpec) ?? false), !scan.colors.contains(where: { $0.isProperty(of: owner) }),
                let found = line.firstMatch(of: colorProperty) {
