@@ -850,6 +850,8 @@ private struct SizeRow: View {
     let hover: (Bool) -> Void  // over the eye: what it changes is shown in pink
     var reveal: () -> Void = {}  // its line in the code
 
+    private var was: String { value.toggle ? (committed != 0 ? "on" : "off") : committed.formatted() }
+
     var body: some View {
         let edited = current != committed
         VStack(alignment: .leading, spacing: 6) {
@@ -873,7 +875,7 @@ private struct SizeRow: View {
                     .buttonStyle(.plain)
                     .opacity(edited ? 1 : 0)
                     .disabled(!edited)
-                    .help("Back to \(committed.formatted()), as in the last commit")
+                    .help("Back to \(was), as in the last commit")
                 if !value.toggle {
                     TextField("", value: Binding(get: { current }, set: { changed(min(max($0, value.min), value.max), true) }),
                               format: .number.precision(.fractionLength(0...2)))
@@ -913,7 +915,7 @@ private struct SizeRow: View {
             }
         }
         .padding(.top, 12)
-        .help(edited ? "In the last commit: \(committed.formatted())" : "As in the last commit")
+        .help(edited ? "In the last commit: \(was)" : "As in the last commit")
     }
 }
 

@@ -45,11 +45,13 @@ public struct Parameter<D> {
     public let key, group, label: String
     public let range: ClosedRange<Double>
     public let path: WritableKeyPath<D, Double>
-    public let toggle: Bool  // 0 or 1, shown as a checkbox
+    let written: PartialKeyPath<D>  // the property in the code, which `path` reads as a number when it is a Bool
+    public let toggle: Bool  // 0 or 1, or false or true, shown as a switch
     public let choices: [Double]?  // the only values allowed, shown as buttons or a menu
     public var isAdvanced = false  // a tuning size, folded away in the viewer until asked for
 
     public init(_ key: String, _ group: String, _ label: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<D, Double>, toggle: Bool = false, choices: [Double]? = nil) {
+        self.written = path
         (self.key, self.group, self.label, self.range, self.path, self.toggle, self.choices) = (key, group, label, range, path, toggle, choices)
     }
 
@@ -60,7 +62,9 @@ public struct Parameter<D> {
         return p
     }
 
-    public func allows(_ value: Double) -> Bool { choices?.contains(value) ?? range.contains(value) }
+    private var isBool: Bool { written is WritableKeyPath<D, Bool> }
+
+    public func allows(_ value: Double) -> Bool { isBool ? value == 0 || value == 1 : choices?.contains(value) ?? range.contains(value) }
 
     public static func size(_ key: String, _ group: String, _ label: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<D, Double>) -> Self {
         Self(key, group, label, range, path)
@@ -70,9 +74,35 @@ public struct Parameter<D> {
         Self(key, group, label, 0...1, path, toggle: true)
     }
 
+    // a Bool is told and reported as 1 or 0, so every size stays a number to the viewers
+    public static func toggle(_ key: String, _ group: String, _ label: String, _ path: WritableKeyPath<D, Bool>) -> Self {
+        Self(key, group, label, isOn: path)
+    }
+
+    private init(_ key: String, _ group: String, _ label: String, isOn: WritableKeyPath<D, Bool>) {
+        written = isOn
+        (self.key, self.group, self.label, range, path, toggle, choices) = (key, group, label, 0...1, isOn.appending(path: \.asNumber), true, nil)
+    }
+
     // choices from small to large, at least two
     public static func choice(_ key: String, _ group: String, _ label: String, _ choices: [Double], _ path: WritableKeyPath<D, Double>) -> Self {
         Self(key, group, label, choices.first!...choices.last!, path, choices: choices)
+    }
+}
+
+extension Bool {
+    fileprivate var asNumber: Double {
+        get { self ? 1 : 0 }
+        set { self = newValue != 0 }
+    }
+}
+
+// a value in a sizes file: a number, or true or false for a switch
+private struct SizeValue: Decodable {
+    let number: Double
+    init(from decoder: any Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        number = try (try? value.decode(Bool.self)).map { $0 ? 1 : 0 } ?? value.decode(Double.self)
     }
 }
 
@@ -93,7 +123,7 @@ public struct View: Codable, Sendable {
 extension Design {
     // checks the limits, except for defaults written in the code
     public init(overrides file: URL, on base: Self = Self(), checked: Bool = true) throws {
-        let values = try JSONDecoder().decode([String: Double].self, from: Data(contentsOf: file))
+        let values = try JSONDecoder().decode([String: SizeValue].self, from: Data(contentsOf: file)).mapValues(\.number)
         try self.init(values: values, on: base, checked: checked, from: file.lastPathComponent)
     }
 
@@ -107,6 +137,7 @@ extension Design {
                 if let choices = p.choices {
                     throw BuildError("\(p.group), \(p.label): \(value) is not one of \(choices.map { "\($0)" }.joined(separator: ", "))")
                 }
+                if p.toggle { throw BuildError("\(p.group), \(p.label): \(value) is not true or false, 1 or 0") }
                 throw BuildError("\(p.group), \(p.label): \(value) is outside \(p.range.lowerBound) to \(p.range.upperBound) mm")
             }
             self[keyPath: p.path] = value
@@ -114,7 +145,7 @@ extension Design {
     }
 
     // the struct and property a size is written in, for example ("Lid", "height") for \.lid.height
-    static func place(of path: WritableKeyPath<Self, Double>) -> (owner: String, field: String) {
+    static func place(of path: PartialKeyPath<Self>) -> (owner: String, field: String) {
         let text = String(describing: path)
         let prefix = "\\\(String(describing: Self.self))."
         let names = (text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : text).split(separator: ".").map(String.init)

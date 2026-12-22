@@ -43,6 +43,16 @@ private let assembly = "import LetCAD\n\nstruct CubeInBox: Assembly {\n    var b
         #expect(both.components(separatedBy: "\n").count == cube.components(separatedBy: "\n").count)
     }
 
+    @Test func switchesAreAskedForToo() throws {
+        let code = cube.replacing("    var side = 80 ", with: "    var round = true\n    var side = 80 ")
+        let marks = scanSizes(["Cube.swift": code]).marks
+        let asking = SizeAsking(marks, in: ["Cube.swift": code])
+        #expect(asking.texts["Cube.swift"]?.contains("var round = code2cadSwitch(0, true)") == true)
+        #expect(asking.answers.contains("case 0: return true ? 1 : 0"))
+        let both = try #require(SizeAsking(marks, in: LiveCode(["Cube.swift": code]).asking()).texts["Cube.swift"])
+        #expect(both.contains(/var round = code2cadSwitch\(0, code2cadFlag\(\d+, true\)\)/))
+    }
+
     @Test func theFileOfEachStruct() {
         #expect(ModelRoot.files(of: ["Cube.swift": cube, "Assembly.swift": assembly]) == ["Cube": "Cube.swift", "CubeInBox": "Assembly.swift"])
     }

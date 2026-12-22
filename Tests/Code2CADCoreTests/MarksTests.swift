@@ -131,7 +131,8 @@ import Testing
             }
             // requirement: at the end
             """])
-        #expect(scan.problems.isEmpty && scan.requirements.isEmpty && scan.marks.isEmpty && scan.colors.isEmpty)
+        #expect(scan.problems.isEmpty && scan.requirements.isEmpty && scan.colors.isEmpty)
+        #expect(scan.marks.map(\.field) == ["flag"])  // a switch needs no comment
     }
 
     @Test func aShortRequirementCanBeCalledWall() {
@@ -252,8 +253,8 @@ import Testing
         #expect(scan.problems.isEmpty)
         #expect(scan.requirements.map { "\($0.group): \($0.label)" } == ["Cube: Wall thickness", "Cube: Side", "Cube: Thinnest wall", "Cube: Mine"])
         #expect(scan.requirements[2].check == .wall && scan.requirements[2].parts == ["cube"])
-        #expect(scan.marks.map(\.label) == ["Inner ID", "M3 hole", "Rounded corners", "Slip fit", "Vent"])
-        #expect(scan.marks.map(\.advanced) == [false, false, false, true, true])
+        #expect(scan.marks.map(\.label) == ["Inner ID", "M3 hole", "Rounded corners", "Slip fit", "Vent", "Flag"])
+        #expect(scan.marks.map(\.advanced) == [false, false, false, true, true, false])
         #expect(scan.marks[3].min == -0.5 && scan.marks[1].choices == [3, 4, 6])
         #expect(scan.colors.count == 1 && scan.colors[0].parts.isEmpty)
     }
@@ -353,6 +354,44 @@ import Testing
         #expect(scan.requirements.map { "\($0.group): \($0.label)" } == ["Print: Thinnest wall", "Cube: Depth"])
         #expect(scan.colors.map(\.parts) == [["lid", "lid_*"], []])
         #expect(scan.constants.isEmpty)
+    }
+
+    @Test func aTrueOrFalseIsASwitch() {
+        let scan = scanSizes(["Cube.swift": """
+            import LetCAD
+            struct Cube: Solid {
+                var round = true
+                public var open: Bool = false  // both ends
+                // toggle: Rounded corners
+                var corners = true
+                // advanced: Vent hole
+                var vent = false
+                var slot = true // advanced
+                // advanced users only
+                var ribs = true
+                var old = 0 // toggle
+                private var debug = true
+                let fixed = true
+                static var shared = true
+                var both = true && false
+                var computed: Bool { true }
+                // 0...1
+                var ranged = true
+                var body: some Solid {
+                    var inside = true
+                    Box(1)
+                }
+            }
+            var loose = true
+            """])
+        #expect(scan.problems.isEmpty && scan.constants.isEmpty)
+        #expect(scan.marks.map { "\($0.field): \($0.label)" } == ["round: Round", "open: Open", "corners: Rounded corners", "vent: Vent hole", "slot: Slot", "ribs: Ribs", "old: Old", "ranged: Ranged"])
+        #expect(scan.marks.allSatisfy { $0.toggle && $0.min == 0 && $0.max == 1 && $0.group == "Cube" })
+        #expect(scan.marks.map(\.value) == [1, 0, 1, 0, 1, 1, 0, 1])
+        #expect(scan.marks.map(\.advanced) == [false, false, false, true, true, false, false, false])
+        #expect(scan.marks.filter { !$0.isBool }.map(\.field) == ["old"])
+        #expect(scanSizes(["A.swift": "struct A {\n    // code2cad: toggle Lid: Open\n    var open = true\n}"]).marks.map { "\($0.group): \($0.label)" } == ["Lid: Open"])
+        #expect(scanSizes(["A.swift": "struct A {\n    // code2cad: 0...5 Open\n    var open = true\n}"]).problems.count == 1)
     }
 
     @Test func theTagAboveWinsOverTheOneAtTheEnd() {

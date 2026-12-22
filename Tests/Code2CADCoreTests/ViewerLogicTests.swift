@@ -98,6 +98,17 @@ private let model = """
         #expect(numberText(2.1) == "2.1")
     }
 
+    @Test func aSwitchIsWrittenAsTrueOrFalse() {
+        let sizes = [(key: "round", owner: "Cube", field: "round"), (key: "open", owner: "Cube", field: "open")]
+        let code = "struct Cube {\n    var round = true  // toggle\n    var open: Bool = false\n}"
+        let hunk = GitHunk(at: 1, count: 1, old: ["    var round = 0  // toggle"])  // the last commit had it as a number
+        let places = SizePlaces.find(texts: ["Cube.swift": code], sizes: sizes, hunks: ["Cube.swift": [hunk]])
+        #expect(places["round"]?.old == "true" && places["round"]?.committed == 0 && places["open"]?.committed == 0)
+        #expect(SizePlaces.unsaved(values: ["round": 1, "open": 0], standard: ["round": 0, "open": 1], places: places).isEmpty)
+        let edits = SizePlaces.unsaved(values: ["round": 0, "open": 1], standard: ["round": 1, "open": 0], places: places)
+        #expect(edits == [NumberEdit(file: "Cube.swift", line: 2, column: 21, old: "false", new: "true"), NumberEdit(file: "Cube.swift", line: 1, column: 16, old: "true", new: "false")])
+    }
+
     @Test func negativeSizesAreReadWithTheirSign() throws {
         let code = """
         struct Recess {
@@ -113,13 +124,14 @@ private let model = """
         let places = SizePlaces.find(texts: ["Recess.swift": code], sizes: sizes)
         let edits = SizePlaces.unsaved(values: ["recess.across": -15], standard: ["recess.across": -20], places: places)
         #expect(edits == [NumberEdit(file: "Recess.swift", line: 1, column: "    var across: Double = ".utf16.count, old: "-20", new: "-15")])
-        #expect(edits.map(\.swapsNumbers) == [true])
+        #expect(edits.map(\.swapsValues) == [true])
     }
 
     @Test func onlyNumbersAreSwappedForNumbers() {
-        func swaps(_ old: String, _ new: String) -> Bool { NumberEdit(file: "A.swift", line: 0, column: 0, old: old, new: new).swapsNumbers }
+        func swaps(_ old: String, _ new: String) -> Bool { NumberEdit(file: "A.swift", line: 0, column: 0, old: old, new: new).swapsValues }
         #expect(swaps("15", "-20") && swaps("-20", "15") && swaps("-0.5", "-1.25") && swaps("2", "3.5"))
         #expect(!swaps("15", "--20") && !swaps("15", "-") && !swaps("15", "- 20") && !swaps("side", "3") && !swaps("3", "f()") && !swaps("3", "1234567"))
+        #expect(swaps("true", "false") && swaps("false", "true") && !swaps("true", "0") && !swaps("1", "true") && !swaps("true", "f()"))
     }
 }
 

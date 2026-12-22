@@ -59,11 +59,12 @@ struct SizeAsking {
         self.texts = texts
         for (i, mark) in marks.enumerated() {
             defaults.append("\(mark.value)")
+            let value = mark.isBool ? /=\s*(code2cadFlag\([^)]*\)|true|false)/ : /=\s*(code2cad(?:Whole|Decimal)\([^)]*\)|-?[0-9]+(?:\.[0-9]+)?)/
             guard var lines = self.texts[mark.file]?.components(separatedBy: "\n"), lines.indices.contains(mark.line),
-                  let found = lines[mark.line].firstMatch(of: /=\s*(code2cad(?:Whole|Decimal)\([^)]*\)|-?[0-9]+(?:\.[0-9]+)?)/) else { continue }
+                  let found = lines[mark.line].firstMatch(of: value) else { continue }
             let written = String(found.1)
-            defaults[i] = written
-            lines[mark.line].replaceSubrange(found.1.startIndex..<found.1.endIndex, with: "code2cadSize(\(i), \(written))")
+            defaults[i] = mark.isBool ? "\(written) ? 1 : 0" : written
+            lines[mark.line].replaceSubrange(found.1.startIndex..<found.1.endIndex, with: "\(mark.isBool ? "code2cadSwitch" : "code2cadSize")(\(i), \(written))")
             self.texts[mark.file] = lines.joined(separator: "\n")
         }
     }
@@ -78,7 +79,11 @@ struct SizeAsking {
             code2cadSizes.indices.contains(place) ? code2cadSizes[place] : written()
         }
 
-        // each size as the code writes it
+        func code2cadSwitch(_ place: Int, _ written: @autoclosure () -> Bool) -> Bool {
+            code2cadSizes.indices.contains(place) ? code2cadSizes[place] != 0 : written()
+        }
+
+        // each size as the code writes it, a switch as 1 or 0
         func code2cadWritten(_ place: Int) -> Double {
             switch place {
         \(defaults.enumerated().map { "    case \($0.offset): return \($0.element)" }.joined(separator: "\n"))

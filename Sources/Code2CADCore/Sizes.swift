@@ -9,7 +9,8 @@ import Foundation
 // a size marked in the code:
 //     // 0.8...6 Wall
 //     var wall = 2.0
-// or `// toggle: Label recess` for 0 or 1,
+// or a `true` or `false`, a switch that needs no comment: `var round = true`. `// toggle: Rounded corners` names it, and
+// still makes a switch of a number that is 0 or 1,
 // or `// 3, 4, 5, 6, 8 Diameter` for one of a few values. The struct name is the group, unless `Group: ` is in
 // front of the label. `// advanced: 0.1...0.5 Slip` folds it away with the tuning sizes.
 // `// size: 0.8...6 Wall` says the same. The long forms are `// code2cad: 0.8...6 Box: Wall`, `// code2cad: toggle …` and `// code2cad: advanced 0.1...0.5 …`
@@ -17,9 +18,11 @@ public struct SizeMark: Sendable, Equatable {
     public var key, owner, field, file, group, label: String
     public var min, max, value: Double
     public var toggle: Bool
+    public var isBool = false  // a toggle written `true` or `false`, 1 or 0 in `value`; the others are the numbers 0 and 1
     public var choices: [Double]? = nil  // the only values allowed, from small to large, nil for a range or a toggle
     public var line: Int  // of the var, from 0
     public var advanced = false  // tuning, folded away in the viewer until asked for
+    public var isPlain = false  // a switch without a comment: when it can't be changed, nothing is said about it
 }
 
 // a colour marked in the code, read from the text only, so changing it needs no build:
@@ -93,7 +96,7 @@ public struct SizeScan: Sendable {
 nonisolated(unsafe) private let typeLine = /^\s*(?:(?:public|private|fileprivate|internal|final|indirect|nonisolated|@\w+)\s+)*(?:struct|extension|enum|actor|class(?!\s+(?:func|var|let|subscript)\b))\s+(\w+)/
 nonisolated(unsafe) private let childLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+)\s*=\s*(\w+)\(\)/
 nonisolated(unsafe) private let markLine = /^\s*\/\/\s*code2cad:\s*(.*?)\s*$/
-nonisolated(unsafe) private let shortLine = /^\s*\/\/\s*(?:(size:?|toggle:|advanced:?|requirement:|colou?r:)\s+(.*?)|(colou?r|requirement|toggle):?)\s*$/
+nonisolated(unsafe) private let shortLine = /^\s*\/\/\s*(?:(size:?|toggle:|advanced:?|requirement:|colou?r:)\s+(.*?)|(colou?r|requirement|toggle|advanced):?)\s*$/
 // a slider without a keyword: a range, or a list that isn't prose like "3, 4 or 5 mm"
 nonisolated(unsafe) private let bareLine = /^\s*\/\/\s*(-?[0-9.]+\s*\.\.\.\s*-?[0-9].*?|-?[0-9.]+(?:\s*,\s*-?[0-9.]+)+(?!\s*(?:,|or\b|and\b|to\b)).*?)\s*$/
 // what comes before the label, alone
@@ -101,14 +104,22 @@ nonisolated(unsafe) private let unlabelled = /^(?:|toggle|(?:wall|gap)\s*\([^)]*
 nonisolated(unsafe) private let partList = /^[^\s,]+(?:\s*,\s*[^\s,]+)*$/
 nonisolated(unsafe) private let typedSizeLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+):\s*Double\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)/
 nonisolated(unsafe) private let untypedSizeLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+)\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)\s*(?:\/\/.*)?$/
+nonisolated(unsafe) private let boolLine = /^\s*(?:(public|private|fileprivate|internal)\s+)?var\s+(\w+)(?:\s*:\s*Bool)?\s*=\s*(true|false)\s*(?:\/\/.*)?$/
 nonisolated(unsafe) private let letCADImport = /(?m)^\s*(?:@\w+\s+)*import\s+LetCAD(?:Parts)?\b/
 
-// a `var` that holds a Double, with its name and number. Without `: Double`, a whole number is one only where LetCAD is
+// a `var` that holds a Double or a Bool, with its name and value. Without `: Double`, a whole number is one only where LetCAD is
 // imported: elsewhere Swift makes `var side = 34` an Int, which a slider can't change
-private func sizeLine(_ line: String, wholeIsDouble: Bool) -> (name: String, number: String)? {
-    if let found = line.firstMatch(of: typedSizeLine) { return (String(found.1), String(found.2)) }
+private func sizeLine(_ line: String, wholeIsDouble: Bool) -> (name: String, value: Double, isBool: Bool)? {
+    if let found = line.firstMatch(of: boolLine) { return (String(found.2), sizeNumber(String(found.3)), true) }
+    if let found = line.firstMatch(of: typedSizeLine) { return (String(found.1), Double(found.2)!, false) }
     guard let found = line.firstMatch(of: untypedSizeLine), wholeIsDouble || found.2.contains(".") else { return nil }
-    return (String(found.1), String(found.2))
+    return (String(found.1), Double(found.2)!, false)
+}
+
+// a member that is a switch without a comment, since only on and off make sense for it. A private one is the code's own business
+private func plainSwitch(_ line: String) -> (name: String, value: Double)? {
+    guard let found = line.firstMatch(of: boolLine), found.1?.hasSuffix("private") != true else { return nil }
+    return (String(found.2), sizeNumber(String(found.3)))
 }
 nonisolated(unsafe) private let colorSpec = /^colou?r(?:\s+(.+))?$/
 nonisolated(unsafe) private let colorLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?(?:var|let)\s+(\w+)(?:\s*:\s*(?:String|Color))?\s*=\s*"(#[0-9A-Fa-f]{6})"/
@@ -127,10 +138,12 @@ nonisolated(unsafe) private let specText = /^(?:toggle|(-?[0-9.]+)\s*\.\.\.\s*(-
 // an ordinary comment: a problem in the marks stops the build, so prose that happens to start like one must not be one
 private func shortTag(_ line: String, above next: String?, wholeIsDouble: Bool) -> String? {
     guard let next else { return nil }
-    var kind = "size", rest = ""
+    let size = sizeLine(next, wholeIsDouble: wholeIsDouble)
+    var kind = "size", rest = "", colon = false
     if let found = line.firstMatch(of: shortLine), let word = found.1 ?? found.3 {
         kind = word.filter { $0 != ":" }
         rest = found.2.map(String.init) ?? ""
+        colon = word.hasSuffix(":")
     } else if let found = line.firstMatch(of: bareLine) {
         rest = String(found.1)
     } else {
@@ -139,15 +152,17 @@ private func shortTag(_ line: String, above next: String?, wholeIsDouble: Bool) 
     if kind.hasPrefix("colo") {
         return next.contains(colorLine) && (rest.isEmpty || rest.contains(partList)) ? "color \(rest)".trimmingCharacters(in: .whitespaces) : nil
     }
-    if rest.contains(unlabelled), let name = next.firstMatch(of: requirementLine).map({ String($0.1) }) ?? sizeLine(next, wholeIsDouble: wholeIsDouble)?.name {
+    if rest.contains(unlabelled), let name = next.firstMatch(of: requirementLine).map({ String($0.1) }) ?? size?.name {
         rest += (rest.isEmpty ? "" : " ") + words(name)
     }
     switch kind {
     case "requirement":
         return next.contains(requirementLine) ? "requirement \(rest)" : nil
     default:
-        let spec = kind == "toggle" ? "toggle \(rest)" : rest
-        guard sizeLine(next, wholeIsDouble: wholeIsDouble) != nil, spec.contains(specText) else { return nil }
+        var spec = kind == "toggle" ? "toggle \(rest)" : rest
+        // a `true` can only be a switch, so `// advanced` and `// advanced: Label` say enough
+        if size?.isBool == true, kind == "advanced", !rest.hasPrefix("toggle "), colon || rest == size.map({ words($0.name) }) { spec = "toggle \(rest)" }
+        guard let size, spec.contains(specText), !size.isBool || spec.hasPrefix("toggle ") else { return nil }
         return kind == "advanced" ? "advanced \(spec)" : spec
     }
 }
@@ -276,6 +291,11 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
                     ConstantMark(key: "\(file):\(i + 1):\($0.name)", field: $0.name, file: file, group: owner, label: words($0.name), value: $0.value, line: i)
                 }
             }
+            if pending == nil, nesting.isAtMembers, !owner.isEmpty, let found = plainSwitch(line) {
+                scan.marks.append(SizeMark(key: found.name, owner: owner, field: found.name, file: file, group: owner, label: words(found.name),
+                                           min: 0, max: 1, value: found.value, toggle: true, isBool: true, line: i, isPlain: true))
+                continue
+            }
             guard let mark = pending, !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
             pending = nil
             let at = "\(file), line \(mark.line + 1)"
@@ -314,7 +334,7 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
             let advanced = spec.hasPrefix("advanced ")
             if advanced { spec = String(spec.dropFirst("advanced ".count)).trimmingCharacters(in: .whitespaces) }
             guard let size = sizeLine(line, wholeIsDouble: wholeIsDouble) else {
-                scan.problems.append("\(at): put `var name: Double = value` right after the code2cad: comment")
+                scan.problems.append("\(at): put `var name: Double = value` or `var name = true` right after the code2cad: comment")
                 continue
             }
             guard let spec = spec.firstMatch(of: specText) else {
@@ -332,13 +352,17 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
             }
             let toggle = spec.1 == nil && choices == nil
             let (low, high): (Double, Double) = choices.map { ($0.first!, $0.last!) } ?? (toggle ? (0.0, 1.0) : (Double(spec.1!) ?? .nan, Double(spec.2!) ?? .nan))
+            guard toggle || !size.isBool else {
+                scan.problems.append("\(at): \(size.name) is true or false, write `// toggle: Label`")
+                continue
+            }
             guard low < high else {
                 scan.problems.append(choices == nil ? "\(at): the range must go from small to large" : "\(at): give at least two different choices")
                 continue
             }
             let field = size.name
             scan.marks.append(SizeMark(key: field, owner: owner, field: field, file: file, group: spec.4.map(String.init) ?? owner,
-                                       label: String(spec.5), min: low, max: high, value: Double(size.number)!, toggle: toggle, choices: choices, line: i, advanced: advanced))
+                                       label: String(spec.5), min: low, max: high, value: size.value, toggle: toggle, isBool: size.isBool, choices: choices, line: i, advanced: advanced))
         }
         if let mark = pending { scan.problems.append("\(file), line \(mark.line + 1): nothing after the code2cad: comment") }
     }

@@ -10,12 +10,12 @@ public struct GitHunk: Codable, Sendable, Equatable {
     public init(at: Int, count: Int, old: [String] = []) { (self.at, self.count, self.old) = (at, count, old) }
 }
 
-// a size is a `var field: Double = value` line, or `var field = value`, after `struct Owner`
+// a size is a `var field: Double = value` line, or `var field = value`, after `struct Owner`; a switch's value is `true` or `false`
 public struct SizePlace: Codable, Sendable, Equatable {
     public let file: String
     public let line, column: Int  // of the number, from 0, in UTF-16
     public let text: String  // "var height: Double =", to find the line
-    public let old: String  // the number as the file has it
+    public let old: String  // the number as the file has it, or `true`
     public let committed: Double  // as the last commit had it, or the file when the line is new
 }
 
@@ -28,9 +28,10 @@ public struct NumberEdit: Codable, Sendable, Equatable {
         (self.file, self.line, self.column, self.old, self.new) = (file, line, column, old, new)
     }
 
-    // a number for a number, either may be negative, so nothing else can be written into the code this way
-    public var swapsNumbers: Bool {
-        old.wholeMatch(of: /-?\d+(\.\d+)?/) != nil && new.wholeMatch(of: /-?\d{1,6}(\.\d{1,6})?/) != nil
+    // a number for a number, either may be negative, or `true` for `false`, so nothing else can be written into the code this way
+    public var swapsValues: Bool {
+        if boolText.contains(old) { return boolText.contains(new) }
+        return old.wholeMatch(of: /-?\d+(\.\d+)?/) != nil && new.wholeMatch(of: /-?\d{1,6}(\.\d{1,6})?/) != nil
     }
 }
 
@@ -52,7 +53,7 @@ public enum SizePlaces {
     // the first file with `struct Owner` decides: the property after it, or none
     private static func place(_ files: [(String, [String])], _ owner: String, _ field: String) -> (String, Int, String, String)? {
         guard let ownerPattern = (try? Regex("\\bstruct \(owner)\\b"))?.wordBoundaryKind(.simple),
-              let numberPattern = try? Regex<(Substring, Substring, Substring)>("^(\\s*(?:public )?var \(field)(?:: Double)? = )(-?[\\d.]*)") else { return nil }
+              let numberPattern = try? Regex<(Substring, Substring, Substring)>("^(\\s*(?:public )?var \(field)(?:: (?:Double|Bool))? = )((?:true|false)\\b|-?[\\d.]*)") else { return nil }
         for (file, lines) in files {
             guard let from = lines.firstIndex(where: { $0.contains(ownerPattern) }) else { continue }
             guard let line = lines.indices.first(where: { $0 > from && lines[$0].contains(numberPattern) }),
@@ -64,25 +65,28 @@ public enum SizePlaces {
 
     // the code is what counts: a size is changed when its value isn't the one in the last commit
     static func committed(field: String, file: String, line: Int, old: String, hunks: [GitHunk]) -> Double {
-        guard let hunk = hunks.first(where: { line >= $0.at && line < $0.at + $0.count }) else { return number(old) }
-        guard let pattern = try? Regex<(Substring, Substring)>("^\\s*(?:public )?var \(field)(?:: Double)? = (-?[\\d.]+)") else { return number(old) }
+        guard let hunk = hunks.first(where: { line >= $0.at && line < $0.at + $0.count }) else { return sizeNumber(old) }
+        guard let pattern = try? Regex<(Substring, Substring)>("^\\s*(?:public )?var \(field)(?:: (?:Double|Bool))? = ((?:true|false)\\b|-?[\\d.]+)") else { return sizeNumber(old) }
         let lines = hunk.old.count == hunk.count ? [line - hunk.at < hunk.old.count ? hunk.old[line - hunk.at] : nil] : hunk.old.map { Optional($0) }
         let found = lines.compactMap { $0?.firstMatch(of: pattern) }.first
-        return found.map { number(String($0.1)) } ?? number(old)  // a line the last commit didn't have: what the file says now
+        return found.map { sizeNumber(String($0.1)) } ?? sizeNumber(old)  // a line the last commit didn't have: what the file says now
     }
 
     // values the Swift files don't have yet, as edits; values: the sizes shown, standard: the code's own
     public static func unsaved(values: [String: Double], standard: [String: Double], places: [String: SizePlace]) -> [NumberEdit] {
         values.keys.sorted().compactMap { key in
             let value = values[key]!
-            guard value != standard[key], let place = places[key], number(place.old) != value else { return nil }
-            return NumberEdit(file: place.file, line: place.line, column: place.column, old: place.old, new: numberText(value))
+            guard value != standard[key], let place = places[key], sizeNumber(place.old) != value else { return nil }
+            return NumberEdit(file: place.file, line: place.line, column: place.column, old: place.old,
+                              new: boolText.contains(place.old) ? (value != 0 ? "true" : "false") : numberText(value))
         }
     }
-
-    // as JavaScript's Number reads it: "" is 0
-    static func number(_ text: String) -> Double { text.isEmpty ? 0 : Double(text) ?? .nan }
 }
+
+private let boolText: Set<String> = ["true", "false"]
+
+// a size as the code writes it: `true` is 1, `false` is 0, and "" is 0 too, as JavaScript's Number reads it
+func sizeNumber(_ text: String) -> Double { text == "true" ? 1 : text == "false" || text.isEmpty ? 0 : Double(text) ?? .nan }
 
 // a size as it is written into the code: at most 6 decimals, without a trailing .0, as JavaScript writes numbers
 public func numberText(_ value: Double) -> String {

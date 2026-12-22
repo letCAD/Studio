@@ -934,8 +934,9 @@ function mark() {
   for (const [key, i] of inputs) {
     const base = committed(key);
     i.row.classList.toggle('changed', Number(i.number.value) !== base);
-    i.restore.title = `Back to ${base}, as in the last commit`;
-    i.restore.ariaLabel = `${i.label}, back to ${base}`;
+    const was = i.box ? (base ? 'on' : 'off') : base;
+    i.restore.title = `Back to ${was}, as in the last commit`;
+    i.restore.ariaLabel = `${i.label}, back to ${was}`;
     i.tick.style.setProperty('--at', Math.min(1, Math.max(0, (base - i.min) / (i.max - i.min))));
     if (i.box) i.box.checked = Number(i.number.value) > 0.5;
     i.pick?.draw(Number(i.number.value));
@@ -1414,7 +1415,8 @@ function paint(line, row) {
       html += `<var data-column="${span.at}">${text}</var>`;
     } else {
       const tag = { comment: 'i', string: 'q', keyword: 'b' }[span.kind];
-      html += tag ? `<${tag}>${escape(text)}</${tag}>` : `<span class="${span.kind}">${escape(text)}</span>`;
+      // a switch that isn't written into the file yet is shown in its place, see showTrials
+      html += text === 'true' || text === 'false' ? `<b data-column="${span.at}">${text}</b>` : tag ? `<${tag}>${escape(text)}</${tag}>` : `<span class="${span.kind}">${escape(text)}</span>`;
     }
   }
   return html + escape(line.slice(at)) || ' ';
@@ -1499,11 +1501,15 @@ function placeOf(key) {
   return place && { file: place.file, line: place.line, column: place.column, text: place.text, old: place.old, committed: place.committed };
 }
 
+// a value in the code as a number, true is 1; and a number as the code has it, true or false where one of those was
+const sizeNumber = text => ({ true: 1, false: 0 })[text] ?? Number(text);
+const sizeText = (value, old) => old === 'true' || old === 'false' ? String(value !== 0) : String(Number(value.toFixed(6)));
+
 // slider values that the Swift files don't have yet
 function unsaved() {
   return Object.entries(current()).flatMap(([key, value]) => {
     const place = placeOf(key);
-    return place && Number(place.old) !== value ? [{ ...place, new: String(Number(value.toFixed(6))) }] : [];
+    return place && sizeNumber(place.old) !== value ? [{ ...place, new: sizeText(value, place.old) }] : [];
   });
 }
 
@@ -1679,7 +1685,7 @@ function showTrials() {
   for (const place of unsaved()) {
     if (place.file !== shownFile) continue;
     const row = $('source').children[place.line];
-    const number = row.querySelector(`var[data-column="${place.column}"]`);
+    const number = row.querySelector(`:is(var, b)[data-column="${place.column}"]`);
     if (!number) continue;
     row.classList.add('trial');
     row.dataset.file = number.dataset.file = number.textContent;
@@ -1703,7 +1709,7 @@ async function saveNumbers(edits) {
     code.set(edit.file, lines.join('\n'));
     for (const [key, i] of inputs) {
       const place = placeOf(key);
-      if (place?.file === edit.file && place.line === edit.line) i.number.value = i.slider.value = edit.new;
+      if (place?.file === edit.file && place.line === edit.line) i.number.value = i.slider.value = sizeNumber(edit.new);
     }
   }
   return true;

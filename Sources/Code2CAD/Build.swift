@@ -76,7 +76,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         ?? [View(label: "Angle", direction: [1, -1.3, 0.8]), View(label: "Front", direction: [0, -1, 0.001]),
             View(label: "Side", direction: [1, 0, 0.001]), View(label: "Top", direction: [0, -0.001, 1])]
     report.values = D.parameters.map {
-        let place = D.place(of: $0.path)
+        let place = D.place(of: $0.written)
         return .init(key: $0.key, group: $0.group, label: $0.label, owner: place.owner, field: place.field, min: $0.range.lowerBound,
                      max: $0.range.upperBound, value: model[keyPath: $0.path], standard: standard[keyPath: $0.path], toggle: $0.toggle, choices: $0.choices,
                      advanced: $0.isAdvanced ? true : nil)
