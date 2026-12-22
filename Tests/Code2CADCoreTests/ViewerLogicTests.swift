@@ -75,6 +75,14 @@ private let model = """
         #expect(places["body.length"]?.old == "40")
     }
 
+    @Test func aSizeWithoutATypeIsWrittenToo() throws {
+        let hunk = GitHunk(at: 1, count: 1, old: ["    var side: Double = 30"])
+        let places = SizePlaces.find(texts: ["Cube.swift": "struct Cube {\n    var side = 34\n}"], sizes: [(key: "side", owner: "Cube", field: "side")], hunks: ["Cube.swift": [hunk]])
+        #expect(places["side"]?.committed == 30 && places["side"]?.text == "var side =")
+        let edits = SizePlaces.unsaved(values: ["side": 34.5], standard: ["side": 34], places: places)
+        #expect(edits == [NumberEdit(file: "Cube.swift", line: 1, column: 15, old: "34", new: "34.5")])
+    }
+
     @Test func theLastCommitsValueComesFromGit() {
         let hunk = GitHunk(at: 9, count: 1, old: ["    var height: Double = 3"])
         let places = SizePlaces.find(texts: ["Model.swift": model], sizes: sizes, hunks: ["Model.swift": [hunk]])

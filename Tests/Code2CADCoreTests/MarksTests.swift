@@ -283,6 +283,29 @@ import Testing
         #expect(scan.marks.map(\.advanced) == [false, false, false, false, false, true])
     }
 
+    @Test func aSizeNeedsNoType() {
+        let code = """
+            struct Cube {
+                // 5...100
+                var side = 34
+                // 0...15
+                public var rounding = 7.35  // mm
+                // code2cad: toggle Cube: Open
+                var open = 0
+                // 0...15
+                var formula = 3 * 2
+                // 0...15
+                var count: Int = 3
+            }
+            """
+        let scan = scanSizes(["Cube.swift": "import Foundation\nimport LetCADParts\n" + code])
+        #expect(scan.problems.isEmpty)
+        #expect(scan.marks.map(\.label) == ["Side", "Rounding", "Open"] && scan.marks.map(\.value) == [34, 7.35, 0])
+        // without LetCAD Swift makes the whole ones Int
+        let plain = scanSizes(["Cube.swift": "import OCCTSwift\n" + code])
+        #expect(plain.marks.map(\.label) == ["Rounding"] && plain.problems.count == 1)
+    }
+
     @Test func commentsWithNumbersAreNotSliders() {
         let scan = scanSizes(["Prose.swift": """
             struct Plate {
