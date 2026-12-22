@@ -15,7 +15,8 @@ let package = Package(
         .library(name: "Code2CAD", targets: ["Code2CAD"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", exact: "4.0.2"),
+        // our frozen copy of OCCTSwift 4.0.2, the same one letCAD uses
+        .package(url: "https://github.com/letCAD/OCCTSwift.git", exact: "4.0.2-letcad.1"),
         letcad,
     ],
     targets: [
