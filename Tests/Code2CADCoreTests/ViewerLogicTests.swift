@@ -113,6 +113,13 @@ private let model = """
         let places = SizePlaces.find(texts: ["Recess.swift": code], sizes: sizes)
         let edits = SizePlaces.unsaved(values: ["recess.across": -15], standard: ["recess.across": -20], places: places)
         #expect(edits == [NumberEdit(file: "Recess.swift", line: 1, column: "    var across: Double = ".utf16.count, old: "-20", new: "-15")])
+        #expect(edits.map(\.swapsNumbers) == [true])
+    }
+
+    @Test func onlyNumbersAreSwappedForNumbers() {
+        func swaps(_ old: String, _ new: String) -> Bool { NumberEdit(file: "A.swift", line: 0, column: 0, old: old, new: new).swapsNumbers }
+        #expect(swaps("15", "-20") && swaps("-20", "15") && swaps("-0.5", "-1.25") && swaps("2", "3.5"))
+        #expect(!swaps("15", "--20") && !swaps("15", "-") && !swaps("15", "- 20") && !swaps("side", "3") && !swaps("3", "f()") && !swaps("3", "1234567"))
     }
 }
 
