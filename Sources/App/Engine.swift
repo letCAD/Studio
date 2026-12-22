@@ -41,6 +41,7 @@ final class Engine: ObservableObject {
     @Published private(set) var report: Report?
     @Published private(set) var meshes: [String: Mesh] = [:]  // by part name, for the report shown
     @Published private(set) var files: [SourceFile] = []
+    @Published private(set) var libraryNames = SwiftColors.Names()  // letCAD's names, for the code's colours
     @Published private(set) var symbols = Completion.Symbols()  // the LetCAD library's names, for completion
     @Published private(set) var fitMeshes: [String: Mesh] = [:]  // the overlaps between parts, by file
     @Published private(set) var port: UInt16?
@@ -186,6 +187,7 @@ final class Engine: ObservableObject {
     // read with Code2CADCore's Completion, as the server does for the browser
     private func loadShapes() async {
         struct File: Decodable { let text: String }
+        if let names: SwiftColors.Names = await get("/colors/names") { libraryNames = names }
         guard let files: [File] = await get("/shapes") else { return }
         let texts = files.map(\.text)
         symbols = await Task.detached { Completion.symbols(texts) }.value

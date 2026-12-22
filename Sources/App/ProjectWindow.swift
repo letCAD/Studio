@@ -964,11 +964,12 @@ private struct CodePane: View {
                 }
                 .font(.system(size: 12)).foregroundStyle(Color(nsColor: Theme.Code.dim))
                 .padding(.horizontal, 14).padding(.bottom, 6)
-                Editor(text: .constant(other.text), caret: .constant(0), complete: { _, _ in [] }, editable: false)
+                Editor(text: .constant(other.text), caret: .constant(0), complete: { _, _ in [] }, names: workspace.colorNames(besides: ""), editable: false)
                     .id(other.path)
             } else if let file = workspace.file {
                 Editor(text: Binding(get: { workspace.text(file) }, set: { workspace.edit(file, $0) }), caret: $workspace.caret,
                        complete: { text, caret in await workspace.suggestions(file, text, caret) },
+                       names: workspace.colorNames(besides: file),
                        hunks: engine.files.first { $0.name == file }?.git?.hunks ?? [],
                        reveal: workspace.reveal.flatMap { $0.file == file ? (token: $0.token, line: $0.line, find: $0.find) : nil })
                     .id(file)
