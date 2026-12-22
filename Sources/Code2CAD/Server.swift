@@ -104,6 +104,7 @@ final class Server<D: Design>: @unchecked Sendable {
 
     private let open: Bool  // the browser, once listening
     private var listener: NWListener?
+    private let patience: Date  // the port was this process's own before: it is waited for until then, not given up
     private var opening: URL?  // the model to switch to, once the port is free
     // the folder tree starts here: where c2c was opened, if this model is under it, else the package
     private var top: URL {
@@ -111,8 +112,9 @@ final class Server<D: Design>: @unchecked Sendable {
         return given.flatMap { project.folder.standardizedFileURL.path.hasPrefix($0.path + "/") ? $0 : nil } ?? root
     }
 
-    init(project: Project, code2cad: URL, open: Bool, port: UInt16) {
+    init(project: Project, code2cad: URL, open: Bool, port: UInt16, keeps: Bool) {
         self.open = open
+        patience = keeps ? Date() + 10 : .distantPast
         self.project = project
         self.code2cad = code2cad
         root = project.root
@@ -198,6 +200,11 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     func run() throws -> Never {
+        try listen()
+        dispatchMain()
+    }
+
+    private func listen() throws {
         let options = NWParameters.tcp
         options.allowLocalEndpointReuse = true
         options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
@@ -224,6 +231,12 @@ final class Server<D: Design>: @unchecked Sendable {
                 }
                 compileLive()
                 watchCode()
+            case .failed(.posix(.EADDRINUSE)) where Date() < patience, .waiting(.posix(.EADDRINUSE)) where Date() < patience:
+                self.listener?.stateUpdateHandler = nil
+                self.listener?.cancel()
+                queue.asyncAfter(deadline: .now() + 0.2) { [self] in
+                    do { try listen() } catch { print("FAILED: port \(port), \(error)"); exit(1) }
+                }
             case .failed(.posix(.EADDRINUSE)), .waiting(.posix(.EADDRINUSE)):
                 print("Already running: http://localhost:\(port)")
                 openBrowser()
@@ -235,7 +248,6 @@ final class Server<D: Design>: @unchecked Sendable {
         }
         self.listener = listener
         listener.start(queue: queue)
-        dispatchMain()
     }
 
     private func openBrowser() {
@@ -1226,8 +1238,7 @@ extension Server {
     // c2c's start page takes the port, compiles the model and becomes its viewer
     fileprivate func switchTo(_ model: URL) -> Never {
         let command = ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"]!
-        let arguments = [command, "view", "--choose", "--from", top.path, "--open", model.path, "\(port)", "--no-open"]
-        execv(command, arguments.map { strdup($0) } + [nil])
+        become(command, ["view", "--choose", "--from", top.path, "--open", model.path, "\(port)", "--no-open", keepPort])
         print("FAILED: could not start \(command)")
         exit(1)
     }

@@ -27,8 +27,7 @@ func startRunner(_ project: Project, _ arguments: [String]) -> Never {
     FileManager.default.changeCurrentDirectoryPath(project.folder.path)
     // the viewer's Open comes back to this command
     if let me = Bundle.main.executablePath { setenv("CODE2CAD_COMMAND", me, 1) }
-    let argv = ([project.runner.path] + arguments).map { strdup($0) } + [nil]
-    execv(project.runner.path, argv)
+    become(project.runner.path, arguments)
     print("FAILED: could not start \(project.runner.path)")
     exit(1)
 }
