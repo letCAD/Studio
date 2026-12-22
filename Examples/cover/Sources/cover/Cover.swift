@@ -20,7 +20,7 @@ struct Cover: Solid {
             .subtracting {
                 Cylinder(r: inside, h: height)
                     .rounded(innerRounding, edges: .bottom)
-                    .up(wall)
+                    .offset(z: wall)
             }
             .adding {
                 // sloped both ways, to snap on and to print without supports
