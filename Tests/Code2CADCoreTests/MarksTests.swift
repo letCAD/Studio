@@ -52,4 +52,114 @@ import Testing
         #expect(scan.requirements.isEmpty)
         #expect(scan.problems.count == 2)
     }
+
+    @Test func shortTagsTakeTheirGroupFromTheTypeAround() {
+        let scan = scanSizes(["Cube.swift": """
+            // requirement: Loose
+            let loose = 3.0
+            struct Cube {
+                struct Hole {
+                    // requirement: Depth
+                    let depth: Double = 8
+                }
+                // requirement: Side
+                let side: Double = 40
+                // requirement: wall(cube, lid_*) Print: Thinnest wall
+                let wall = 1.2
+                // requirement: gap(cube / lid) Room
+                let room = 0.4
+                // size: 0...15 Edge rounding
+                var rounding: Double = 7
+                // size: 3, 4, 6 Screw: Diameter
+                public var screw: Double = 4
+                // toggle: Label
+                var label: Double = 1
+                // advanced: 0...0.5 Slip fit
+                var fit: Double = 0.2
+                // advanced: toggle Vent
+                var vent: Double = 0
+                // color: lid, lid_*
+                var accent = "#e8994a"
+                // color
+                let other = "#5b8ec4"
+            }
+            // requirement: After
+            let after = 2
+            """])
+        #expect(scan.problems.isEmpty)
+        #expect(scan.requirements.map { "\($0.group): \($0.label)" } == ["Requirements: Loose", "Hole: Depth", "Cube: Side", "Print: Thinnest wall", "Cube: Room", "Requirements: After"])
+        #expect(scan.requirements.map(\.check) == [nil, nil, nil, .wall, .gap, nil])
+        #expect(scan.requirements[3].parts == ["cube", "lid_*"] && scan.requirements[4].parts == ["cube / lid"])
+        #expect(scan.marks.map { "\($0.owner) \($0.group): \($0.label)" } == ["Cube Cube: Edge rounding", "Cube Screw: Diameter", "Cube Cube: Label", "Cube Cube: Slip fit", "Cube Cube: Vent"])
+        #expect(scan.marks.map(\.advanced) == [false, false, false, true, true])
+        #expect(scan.marks.map(\.toggle) == [false, false, true, false, true])
+        #expect(scan.marks[1].choices == [3, 4, 6])
+        #expect(scan.colors.map(\.parts) == [["lid", "lid_*"], []])
+    }
+
+    // a problem stops the build, so comments that only look like a tag must be left alone
+    @Test func ordinaryCommentsAreNotShortTags() {
+        let scan = scanSizes(["Prose.swift": """
+            struct Plate {
+                // requirement: a blank line comes between
+
+                let blank = 1.0
+                // requirement: another comment comes between
+                // like this one
+                let comment = 1.0
+                // requirement: this explains a function
+                func f() {}
+                // requirement: stays below the lid
+                let formula = blank * 2
+                // size: as in the datasheet
+                var datasheet: Double = 3
+                // size: 3 mm
+                var three: Double = 3
+                // size: 1...4 of these
+                var names = ["a"]
+                // toggle: for later
+                var flag = true
+                // color: the brand orange
+                let brand = "#e8994a"
+                // color: orange
+                var named = theme.orange
+                /// requirement: documentation
+                let documented = 1.0
+                let trailing = 1.0 // requirement: Trailing
+                let last = 1.0
+                // Requirement: capitalised
+                let capital = 1.0
+            }
+            // requirement: at the end
+            """])
+        #expect(scan.problems.isEmpty && scan.requirements.isEmpty && scan.marks.isEmpty && scan.colors.isEmpty)
+    }
+
+    @Test func aShortRequirementCanBeCalledWall() {
+        let scan = scanSizes(["Tube.swift": """
+            struct Tube {
+                // requirement: wall thickness
+                let wall = 2.0
+            }
+            """])
+        #expect(scan.requirements.first?.check == nil && scan.requirements.first?.label == "wall thickness")
+    }
+
+    @Test func bracesInTextAndCommentsDontEndAType() {
+        let scan = scanSizes(["Text.swift": """
+            struct Text
+            {
+                let a = "}", b = "\\"}"  // }
+                /* } /* } */
+                } */
+                let c = \"\"\"
+                    } struct Not {
+                    \"\"\"
+                func f() { if true { print("{") } }
+                // requirement: Side
+                let side = 1.0
+            }
+            """])
+        #expect(scan.requirements.first?.owner == "Text")
+    }
 }

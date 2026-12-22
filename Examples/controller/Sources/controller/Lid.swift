@@ -3,9 +3,9 @@ import LetCAD
 
 // The flat lid, standing on z = 0, with a counterbore in each corner so the button heads sit flush
 struct Lid: Solid {
-    // code2cad: 2...8 Lid: Thickness
+    // size: 2...8 Thickness
     var thickness: Double = 4
-    // code2cad: color
+    // color
     var color = "#e8994a"
 
     var housing = Housing()  // set by the Model

@@ -30,17 +30,17 @@ extension Model {
 }
 
 struct Size {
-    // code2cad: 10...200 Box: Inside width
+    // size: 10...200 Box: Inside width
     var width: Double = 60
-    // code2cad: 10...200 Box: Inside depth
+    // size: 10...200 Box: Inside depth
     var depth: Double = 40
-    // code2cad: 5...150 Box: Inside height
+    // size: 5...150 Box: Inside height
     var height: Double = 30
-    // code2cad: 0.8...6 Box: Wall
+    // size: 0.8...6 Box: Wall
     var wall: Double = 2
-    // code2cad: 0...10 Box: Corner rounding
+    // size: 0...10 Box: Corner rounding
     var corner: Double = 3
-    // code2cad: color
+    // color
     var color = "#5b8ec4"
 
     // open at the top, the floor at height 0 is the inside
@@ -53,15 +53,15 @@ struct Size {
 }
 
 struct Lid {
-    // code2cad: 1...20 Lid: Height
+    // size: 1...20 Height
     var height: Double = 3
-    // code2cad: 0...1 Lid: Gap around the lid
+    // size: 0...1 Gap around the lid
     var gap: Double = 0.2
-    // code2cad: toggle Lid: Recess for a label
+    // toggle: Recess for a label
     var label: Double = 1
-    // code2cad: 1...10 Lid: Plug depth
+    // size: 1...10 Plug depth
     var plug: Double = 3
-    // code2cad: color lid
+    // color: lid
     var color = "#e8994a"
 
     func build(_ s: Size) throws -> Shape {

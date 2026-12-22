@@ -2,9 +2,9 @@ import LetCAD
 
 // A cube with rounded edges, standing on z = 0. The smallest LetCAD model: start from this one.
 struct Cube: Solid {
-    // code2cad: 5...100 Cube: Side
+    // size: 5...100 Side
     var side: Double = 34.3
-    // code2cad: 0...15 Cube: Edge rounding
+    // size: 0...15 Edge rounding
     var rounding: Double = 7.35
     var color: Color = "#5b8ec4"
 
