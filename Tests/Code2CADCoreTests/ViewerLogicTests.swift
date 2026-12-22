@@ -124,6 +124,60 @@ private let model = """
         #expect(colors.sizes == ["cap.height": "Cap", "body.length": "Body"])
     }
 
+    // letCAD's own colours need no comment: the text gives the marks, a build says which parts they painted
+    @Test func aSolidsColorAndColorCallsAreMarks() throws {
+        let code = """
+            struct Lid: Solid {
+                var color: Color = "#e8994a"  // orange
+                var body: some Solid { Box(10).color("#111111") }
+            }
+            struct Cup: Solid {
+                var color: Color { "#5b8ec4" }
+                // Box(10).color("#000000")
+                var thick = true
+            }
+            struct Knob: Solid {
+                var color: Color { thick ? "#ff0000" : "#00ff00" }
+                var body: some Solid { Box(10).color(shade) }
+            }
+            struct Old: Solid {
+                // code2cad: color old
+                var color = "#222222"
+            }
+            struct Bare: Solid { 
+                var color = "#333333"
+                let accent = "#444444"
+            }
+            """
+        let scan = scanSizes(["A.swift": code])
+        #expect(scan.problems.isEmpty)
+        #expect(scan.colors.map(\.key) == ["Lid.color", "A.swift:3:41", "Cup.color", "Old.color", "Bare.color"])
+        #expect(scan.colors.map(\.value) == ["#e8994a", "#111111", "#5b8ec4", "#222222", "#333333"])
+        #expect(scan.colors.map(\.parts) == [[], [], [], ["old"], []])
+        let lines = code.components(separatedBy: "\n")
+        for mark in scan.colors { #expect(String(lines[mark.line].dropFirst(mark.column).prefix(7)) == mark.value) }  // where the picker writes
+
+        let paints = PartPaint.byPart([
+            ("lid", PartPaint(rgb: 0xe8994a, owner: "Lid")), ("red_lid", PartPaint(rgb: 0xff0000, owner: "Lid")), ("old", PartPaint(rgb: 0, owner: "Lid")),
+            ("pin", PartPaint(rgb: 0x111111, file: "A.swift", line: 3, column: 41)), ("moved", PartPaint(rgb: 0x111111, file: "A.swift", line: 3, column: 7)),
+            ("knob", PartPaint(rgb: 0xff0000, owner: "Knob")),
+        ], written: ["Lid": 0xe8994a, "Cup": 0x5b8ec4, "Old": 0x222222])
+        #expect(paints["red_lid"]?.owner == nil)  // `Lid(color: "#ff0000")` doesn't follow the struct's line
+        let parts = [("lid", 0xe8994a, "Lid"), ("red_lid", 0xff0000, "Red"), ("old", 0, "Old"), ("pin", 0x111111, "Pins"), ("moved", 0x111111, "Pins"), ("knob", 0xff0000, "Knob"), ("bare", nil, "Bare")] as [(String, Int?, String)]
+        let layers = [("Lid", nil, nil), ("Red", "A.swift", "struct Lid"), ("Old", nil, nil), ("Pins", "A.swift", "struct Lid"), ("Knob", nil, nil), ("Bare", "A.swift", "struct Bare")] as [(String, String?, String?)]
+        let colors = ColorAssignment(marks: scan.colors, parts: parts.map { (name: $0.0, json: $0.1, layer: $0.2) },
+                                     layers: layers.map { (label: $0.0, file: $0.1, find: $0.2) }, sizes: [], paints: paints)
+        // `old` is named by a `code2cad: color`, which wins; no Color in the build for `bare`, so its layer's struct colours it
+        #expect(colors.parts == ["lid": "Lid.color", "old": "Old.color", "pin": "A.swift:3:41", "moved": "A.swift:3:41", "bare": "Bare.color"])
+        #expect(colors.layers == ["Lid": "Lid.color", "Old": "Old.color", "Pins": "A.swift:3:41", "Bare": "Bare.color"])
+        func color(_ name: String, _ marks: [ColorMark]) -> Int { colors.color(ofPart: name, json: paints[name]?.rgb, layer: "", marks: marks, layers: []) }
+        #expect(color("red_lid", scan.colors) == 0xff0000)
+        // a new colour in the text shows at once, and only where that line paints
+        let edited = scanSizes(["A.swift": code.replacingOccurrences(of: "#e8994a", with: "#abcdef")]).colors
+        #expect(color("lid", edited) == 0xabcdef)
+        #expect(color("red_lid", edited) == 0xff0000)
+    }
+
     // what the Mac app paints and the assembly STEP is coloured with
     @Test func aPartsColourIsItsMarkThenItsJsonThenItsLayers() {
         let colors = ColorAssignment(marks: marks,

@@ -15,8 +15,7 @@ struct Cap: Solid {
     var ribs: Double = 24
     // code2cad: toggle Cap: Loop
     var loop: Double = 1
-    // code2cad: color
-    var color = "#000000"
+    var color: Color = "#000000"
 
     var bottle = Bottle()  // the neck it screws on, set by the Model
     var smooth = false  // without the groove, for a quick draft

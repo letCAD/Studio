@@ -175,7 +175,7 @@ function stencil(geometry, side, op) {
   return new THREE.Mesh(geometry, material);
 }
 
-// ---- colours marked in the Swift files: { key, owner, file, line, column, value, parts }, read by the server without a build
+// ---- colours in the Swift files: { key, owner, file, line, column, value, parts }, read by the server without a build
 let codeColors = [];
 let choosing; // a colour picker is open, its colour is shown before it is saved
 const hex = value => parseInt(value.slice(1), 16);
@@ -184,7 +184,7 @@ let view = { reads: {}, colors: { parts: {}, layers: {}, sizes: {} }, places: {}
 // which mark paints each part and layer comes from the server (Code2CADCore's ColorAssignment); the page keeps the values
 const markOf = key => key === undefined ? undefined : codeColors.find(c => c.key === key);
 const partColor = name => markOf(view.colors.parts[name]);
-// a colour named for the part, then code2cad.json's for the part, then the layer's in the code, then in code2cad.json
+// a colour in the code for the part, then code2cad.json's for the part, then the layer's in the code, then in code2cad.json
 function tintOf(name, json, group) {
   const mark = partColor(name);
   return mark ? hex(mark.value) : json ?? group.color;
@@ -209,7 +209,7 @@ function paintColors() {
     g.swatch.classList.toggle('editable', !!g.mark);
     g.picker.hidden = !g.mark;
     if (g.mark && !choosing) g.picker.value = g.mark.value.toLowerCase();
-    g.swatch.title = g.mark ? `Colour, saved to ${g.mark.file}` : 'Mark a colour in the code to change it here: // code2cad: color part';
+    g.swatch.title = g.mark ? `Colour, saved to ${g.mark.file}` : 'Give it a colour in the code to change it here: var color: Color = "#5b8ec4"';
   }
   drawSelection();
   tintSizes();
@@ -1160,7 +1160,7 @@ function placeSketch() {
     const piece = pieces.find(p => p.name === part.name);
     const group = piece?.group ?? groups.find(g => g.label === (part.ghost ? 'Not printed' : 'Parts'));
     return {
-      color: part.color ?? piece?.tint ?? group?.color ?? (part.ghost ? 0xd9c65a : 0x5b8ec4),
+      color: piece?.tint ?? part.color ?? group?.color ?? (part.ghost ? 0xd9c65a : 0x5b8ec4),
       clear: group?.clear ?? 0,
       visible: piece ? seen(piece) : !isolated,
       offset: piece ? piece.root.position.toArray() : [0, 0, 0],

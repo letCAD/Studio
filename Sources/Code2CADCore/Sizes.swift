@@ -18,16 +18,22 @@ public struct SizeMark: Sendable, Equatable {
 // a colour marked in the code, read from the text only, so changing it needs no build:
 //     // code2cad: color lid, lid_*
 //     var color = "#e8994a"
-// it colours the parts named, `*` matches anything; without names, the layer whose code is in its struct
+// it colours the parts named, `*` matches anything; without names, the layer whose code is in its struct.
+// letCAD's own colours are marks too, without the comment: a struct's `var color: Color = "#e8994a"`, and `.color("#e8994a")`,
+// with `call` set. A build says which parts they paint, see PartPaint
 public struct ColorMark: Sendable, Equatable, Codable {
     public var key, owner, field, file: String
     public var value: String  // "#e8994a"
     public var parts: [String]
     public var line, column: Int  // of the "#", from 0, in UTF-16 like the page counts
+    public var call: Bool?  // true for a `.color("#…")`, whose key is "File.swift:line:column" of its "(", from 1
 
-    public init(key: String, owner: String, field: String, file: String, value: String, parts: [String], line: Int, column: Int) {
-        (self.key, self.owner, self.field, self.file, self.value, self.parts, self.line, self.column) = (key, owner, field, file, value, parts, line, column)
+    public init(key: String, owner: String, field: String, file: String, value: String, parts: [String], line: Int, column: Int, call: Bool? = nil) {
+        (self.key, self.owner, self.field, self.file, self.value, self.parts, self.line, self.column, self.call) = (key, owner, field, file, value, parts, line, column, call)
     }
+
+    // the `color` this struct's solids have
+    func isProperty(of owner: String) -> Bool { call != true && field == "color" && self.owner == owner }
 }
 
 // a requirement marked in the code: what the design must meet, not a size to try. Read from the text only, never a slider:
@@ -72,7 +78,10 @@ nonisolated(unsafe) private let childLine = /^\s*(?:(?:public|private|fileprivat
 nonisolated(unsafe) private let markLine = /^\s*\/\/\s*code2cad:\s*(.*?)\s*$/
 nonisolated(unsafe) private let sizeLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+):\s*Double\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)/
 nonisolated(unsafe) private let colorSpec = /^colou?r(?:\s+(.+))?$/
-nonisolated(unsafe) private let colorLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?(?:var|let)\s+(\w+)(?:\s*:\s*String)?\s*=\s*"(#[0-9A-Fa-f]{6})"/
+nonisolated(unsafe) private let colorLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?(?:var|let)\s+(\w+)(?:\s*:\s*(?:String|Color))?\s*=\s*"(#[0-9A-Fa-f]{6})"/
+nonisolated(unsafe) private let colorCall = /\.color\(\s*"(#[0-9A-Fa-f]{6})"\s*\)/
+// the `color` of a solid, `var color: Color = "#e8994a"` or `var color: Color { "#e8994a" }`; also as a String, which only the text says
+nonisolated(unsafe) private let colorProperty = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?(?:var|let)\s+(color)(?:\s*:\s*(?:Color|String))?\s*(?:=|\{)\s*(?:Color\(\s*)?"(#[0-9A-Fa-f]{6})"\s*\)?\s*\}?\s*(?:\/\/.*)?$/
 nonisolated(unsafe) private let requirementSpec = /^requirement(?:\s+(wall|gap)(?:\s*\(([^)]*)\)|(?=\s)))?(?:\s+(?:([^:]+?):\s+)?(.+))?$/
 nonisolated(unsafe) private let requirementLine = /^\s*(?:(?:public|private|fileprivate|internal|static|nonisolated)\s+)*(?:let|var)\s+(\w+)(?:\s*:\s*(?:Double|Int|Float|CGFloat))?\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)\s*(?:\/\/.*)?$/
 nonisolated(unsafe) private let specText = /^(?:toggle|(-?[0-9.]+)\s*\.\.\.\s*(-?[0-9.]+)|(-?[0-9.]+(?:\s*,\s*-?[0-9.]+)+))\s+(?:([^:]+?):\s+)?(.+)$/
@@ -86,9 +95,15 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
         for (i, line) in lines.enumerated() {
             if let found = line.firstMatch(of: typeLine) { owner = String(found.1) }
             if let found = line.firstMatch(of: childLine) { scan.children[owner, default: []].append((String(found.1), String(found.2))) }
+            scan.colors += colorCalls(in: line, at: i, file: file, owner: owner)
             if let found = line.firstMatch(of: markLine) {
                 pending = (String(found.1), i)
                 continue
+            }
+            if !(pending?.spec.contains(colorSpec) ?? false), !scan.colors.contains(where: { $0.isProperty(of: owner) }),
+               let found = line.firstMatch(of: colorProperty) {
+                let column = line.utf16.distance(from: line.startIndex, to: found.2.startIndex)
+                scan.colors.append(ColorMark(key: "\(owner).color", owner: owner, field: "color", file: file, value: String(found.2), parts: [], line: i, column: column))
             }
             guard let mark = pending, !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
             pending = nil
@@ -164,6 +179,18 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
         scan.requirements[i].key = "\(scan.requirements[i].owner).\(scan.requirements[i].field)"
     }
     return scan
+}
+
+// `.color("#5b8ec4")` calls on a line, not commented out. The key is where Swift's `#line` and `#column` put the call
+private func colorCalls(in line: String, at i: Int, file: String, owner: String) -> [ColorMark] {
+    guard line.contains(".color(") else { return [] }
+    let comment = line.firstRange(of: "//")?.lowerBound
+    return line.matches(of: colorCall).compactMap { found in
+        if let comment, comment < found.range.lowerBound { return nil }
+        let paren = line.utf8.distance(from: line.startIndex, to: line.index(found.range.lowerBound, offsetBy: ".color".count)) + 1
+        return ColorMark(key: "\(file):\(i + 1):\(paren)", owner: owner, field: "color", file: file, value: String(found.1), parts: [],
+                         line: i, column: line.utf16.distance(from: line.startIndex, to: found.1.startIndex), call: true)
+    }
 }
 
 // sizes in the group order of the config, then in the order found

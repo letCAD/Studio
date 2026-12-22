@@ -24,7 +24,8 @@ func writeAssemblySTEP(title: String, parts: [AssemblyItem], references: [Assemb
         let label = doc.addShape(item.shape, makeAssembly: false)
         guard label >= 0 else { throw BuildError("could not add \(item.name) to the assembly STEP") }
         doc.node(at: label)?.setName(item.name)
-        doc.node(at: label)?.setColor(Color(red255: item.color >> 16 & 0xff, green255: item.color >> 8 & 0xff, blue255: item.color & 0xff))
+        // OpenCascade takes linear colours, and writes them as the sRGB that CAD apps read
+        doc.node(at: label)?.setColor(Color(red255: item.color >> 16 & 0xff, green255: item.color >> 8 & 0xff, blue255: item.color & 0xff).linearRGB)
         let instance = doc.addComponent(assemblyLabelId: parent, shapeLabelId: label)
         guard instance >= 0 else { throw BuildError("could not place \(item.name) in the assembly STEP") }
         doc.node(at: instance)?.setName(item.name)

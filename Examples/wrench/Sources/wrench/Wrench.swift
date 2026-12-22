@@ -15,8 +15,7 @@ struct Wrench: Solid {
     var tilt: Double = 15
     // code2cad: 0...12 Wrench: Rounding where the handle meets the ends
     var fillet: Double = 8
-    // code2cad: color
-    var color = "#c8553d"
+    var color: Color = "#c8553d"
 
     var body: some Solid {
         let openEnd = Circle(d: size * 2.3).at(x: -length / 2), ringEnd = Circle(d: size * 1.9).at(x: length / 2)

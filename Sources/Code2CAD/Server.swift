@@ -651,6 +651,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let sizes = (report?.values ?? []).map { (key: $0.key, owner: $0.owner, field: $0.field) }
         let layers = (report?.layers ?? []).map { (label: $0.label, file: $0.file, find: $0.find) }
         let parts = ((report?.parts ?? []) + (report?.references ?? [])).map { (name: $0.name, json: $0.color, layer: $0.layer) }
+        let paints = Dictionary(((report?.parts ?? []) + (report?.references ?? [])).compactMap { part in part.paint.map { (part.name, $0) } }, uniquingKeysWith: { a, _ in a })
         let hunks = (gitLines() ?? [:]).mapValues { $0.hunks.map { GitHunk(at: $0.at, count: $0.count, old: $0.old) } }
         let requirements = report?.requirements ?? []
         var details: [String: String] = [:]
@@ -659,7 +660,7 @@ final class Server<D: Design>: @unchecked Sendable {
             details[r.key] = RequirementText.detail(status: r.status, check: r.check, measured: r.measured, note: r.note, spots: spots)
         }
         return ViewState(reads: RelatedSizes.byLayer(texts: texts, layers: layers, sizes: sizes),
-                         colors: ColorAssignment(marks: latest.colors, parts: parts, layers: layers, sizes: sizes.map { ($0.key, $0.owner) }),
+                         colors: ColorAssignment(marks: latest.colors, parts: parts, layers: layers, sizes: sizes.map { ($0.key, $0.owner) }, paints: paints),
                          places: SizePlaces.find(texts: texts, sizes: sizes, hunks: hunks),
                          requirements: .init(summary: RequirementText.summary(requirements.map { ($0.status, $0.check) }), details: details))
     }

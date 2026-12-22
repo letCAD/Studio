@@ -6,8 +6,7 @@ struct Cube: Solid {
     var side: Double = 34.3
     // code2cad: 0...15 Cube: Edge rounding
     var rounding: Double = 7.35
-    // code2cad: color
-    var color = "#5b8ec4"
+    var color: Color = "#5b8ec4"
 
     var body: some Solid {
         Box(side)

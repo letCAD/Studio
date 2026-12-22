@@ -149,12 +149,13 @@ final class Workspace: ObservableObject {
         let layers = report.layers.map { (label: $0.label, file: $0.file, find: $0.find) }
         let parts = (report.parts + report.references).map { (name: $0.name, json: $0.color, layer: $0.layer) }
         let hunks = Dictionary(engine.files.map { ($0.name, $0.git?.hunks ?? []) }, uniquingKeysWith: { a, _ in a })
-        colors = ColorAssignment(marks: engine.state?.colors ?? [], parts: parts, layers: layers, sizes: sizes.map { ($0.key, $0.owner) })
+        let paints = Dictionary((report.parts + report.references).compactMap { part in part.paint.map { (part.name, $0) } }, uniquingKeysWith: { a, _ in a })
+        colors = ColorAssignment(marks: engine.state?.colors ?? [], parts: parts, layers: layers, sizes: sizes.map { ($0.key, $0.owner) }, paints: paints)
         places = SizePlaces.find(texts: texts, sizes: sizes, hunks: hunks)
         reads = RelatedSizes.byLayer(texts: texts, layers: layers, sizes: sizes)
     }
 
-    // a part's colour: a colour marked in the code, then code2cad.json's, then its layer's
+    // a part's colour: one written in the code, then code2cad.json's, then its layer's
     func color(of part: Report.Part) -> Int {
         colors.color(ofPart: part.name, json: part.color, layer: part.layer, marks: engine?.state?.colors ?? [],
                      layers: (engine?.report?.layers ?? []).map { ($0.label, $0.color) })
@@ -420,13 +421,13 @@ final class Workspace: ObservableObject {
         return out
     }
 
-    // the `code2cad: color` that paints a layer, if the code has one
+    // the colour in the code that paints a layer, if it has one
     func colorMark(ofLayer label: String) -> ColorMark? {
         guard let key = colors.layers[label] else { return nil }
         return engine?.state?.colors?.first { $0.key == key }
     }
 
-    // a colour picked for a layer, written into its `code2cad: color` line and saved a moment after the picker stops
+    // a colour picked for a layer, written into its line and saved a moment after the picker stops
     private var recoloring: Task<Void, Never>?
 
     func recolor(layer label: String, _ color: Color) {

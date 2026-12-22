@@ -7,9 +7,10 @@ public struct Report: Codable {
     public struct Part: Codable {
         public let name, file, layer: String
         public let volume: Double
-        public let color: Int?
+        public let color: Int?  // the letCAD code's, then code2cad.json's
         public let explode: [Double]
         public var edges: String? = nil  // the file with the lines the viewers draw along its edges, see EdgeLines
+        public var paint: PartPaint? = nil  // its colour in the letCAD code, and where
     }
     public struct Value: Codable {
         public let key, group, label, owner, field: String
@@ -89,6 +90,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         a.clashes = []
         report.focus = only.sorted()
     }
+    let paints = model.paints(only: only)
     finish("shapes")
     report.anchors = a.anchors
     var layers = (config.layers ?? []).map {
@@ -114,7 +116,8 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     func entry(_ name: String, _ shape: Shape, _ file: String, edges: String, printed: Bool, volume: Double? = nil) -> Report.Part {
         let rules = (config.parts ?? []).filter { matches($0.match, name) }
         return .init(name: name, file: file, layer: layer(name, printed: printed), volume: volume ?? (shape.volume ?? 0) / 1000,
-                     color: rules.first(where: { $0.color != nil })?.color.flatMap(color), explode: rules.first(where: { $0.explode != nil })?.explode ?? [0, 0, 0], edges: edges)
+                     color: paints[name]?.rgb ?? rules.first(where: { $0.color != nil })?.color.flatMap(color),
+                     explode: rules.first(where: { $0.explode != nil })?.explode ?? [0, 0, 0], edges: edges, paint: paints[name])
     }
     for (n, (name, shape)) in a.parts.enumerated() {
         progress("mesh", n, a.parts.count, since: stepStart)
@@ -146,7 +149,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     if !draft && only == nil {
         progress("assembly", 0, 1, since: stepStart)
         let assignment = ColorAssignment(marks: colors, parts: (report.parts + report.references).map { (name: $0.name, json: $0.color, layer: $0.layer) },
-                                         layers: layers.map { (label: $0.label, file: $0.file, find: $0.find) }, sizes: [])
+                                         layers: layers.map { (label: $0.label, file: $0.file, find: $0.find) }, sizes: [], paints: paints)
         func items(_ shapes: [(String, Shape)], _ entries: [Report.Part]) -> [AssemblyItem] {
             zip(shapes, entries).map { shape, entry in
                 AssemblyItem(name: shape.0, shape: shape.1, color: assignment.color(ofPart: entry.name, json: entry.color, layer: entry.layer, marks: colors,

@@ -7,6 +7,8 @@ import Code2CADCore
 // two printed boxes apart and a bought one, built as `c2c build` does
 private struct TwoBoxes: Design {
     static var parameters: [Parameter<TwoBoxes>] { [] }
+    var painted: [String: PartPaint] = [:]  // as letCAD gives them
+    func paints(only: Set<String>?) -> [String: PartPaint] { painted }
     func assemble(draft: Bool, only: Set<String>?) throws -> Assembly {
         func box(_ x: Double) throws -> Shape { try #require(Shape.box(origin: SIMD3(x, 0, 0), width: 10, height: 6, depth: 4)) }
         return Assembly(parts: [("lid", try box(0)), ("base", try box(30))], references: [("board", try box(60))],
@@ -70,7 +72,7 @@ private struct TwoBoxes: Design {
 
         // the colour sits on the part, which each instance refers to
         func rgb(_ node: AssemblyNode) -> Int? {
-            guard let c = node.color ?? node.referredNode?.color else { return nil }
+            guard let c = (node.color ?? node.referredNode?.color)?.sRGB else { return nil }
             return [c.red, c.green, c.blue].reduce(0) { $0 << 8 | Int(($1 * 255).rounded()) }
         }
         let byName = Dictionary(root.children.map { ($0.name ?? "", $0) }, uniquingKeysWith: { a, _ in a })
@@ -101,6 +103,31 @@ private struct TwoBoxes: Design {
             let lid = try Shape.loadSTEP(fromPath: out.appendingPathComponent("step/lid.step").path)
             #expect(lid.solidCount == 1 && abs((lid.volume ?? 0) - 240) < 1e-6)
         }
+    }
+
+    // a solid's own colour is over code2cad.json's, under a `code2cad: color` that names the part, and follows its line in the code
+    @Test func theAssemblyStepHasTheColoursOfTheSolids() throws {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("code2cad-export-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let config = try JSONDecoder().decode(Config.self, from: Data(##"{"parts": [{"match": "*", "color": "#00ff00"}]}"##.utf8))
+        let marks = [ColorMark(key: "Lid.color", owner: "Lid", field: "color", file: "Model.swift", value: "#0000ff", parts: [], line: 0, column: 0),
+                     ColorMark(key: "Any.board", owner: "Any", field: "board", file: "Model.swift", value: "#ff00ff", parts: ["board"], line: 1, column: 0)]
+        let model = TwoBoxes(painted: ["lid": PartPaint(rgb: 0xffffff, owner: "Lid"), "base": PartPaint(rgb: 0xff0000), "board": PartPaint(rgb: 0xffff00)])
+        let report = try build(model, config: config, colors: marks, into: out, draft: false)
+        #expect(report.parts.map(\.color) == [0xffffff, 0xff0000])
+        let doc = try Document.loadSTEP(from: out.appendingPathComponent("assembly.step"))
+        let root = try #require(doc.rootNodes.first)
+        let reference = try #require(root.children.last)
+        let nodes = root.children.dropLast() + ((reference.referredNode ?? reference).children)
+        let rgb = nodes.map { node in ((node.color ?? node.referredNode?.color)?.sRGB).map { [$0.red, $0.green, $0.blue].reduce(0) { $0 << 8 | Int(($1 * 255).rounded()) } } }
+        #expect(rgb == [0x0000ff, 0xff0000, 0xff00ff])
+        // what other CAD apps read is the colour itself, 0x808080 as 0.502
+        let grey = AssemblyItem(name: "grey", shape: try #require(Shape.box(origin: .zero, width: 1, height: 1, depth: 1)), color: 0x808080)
+        try writeAssemblySTEP(title: "Grey", parts: [grey], references: [], to: out.appendingPathComponent("grey.step"))
+        let written = try String(contentsOf: out.appendingPathComponent("grey.step"), encoding: .utf8)
+        let red = try #require(written.firstMatch(of: /COLOUR_RGB\('',([0-9.]+)/)).1
+        #expect(abs((Double(red) ?? 0) - 128.0 / 255) < 1e-3)
+        withExtendedLifetime(doc) {}  // its nodes don't keep it
     }
 
     @Test func aFocusedBuildWritesNoAssembly() throws {

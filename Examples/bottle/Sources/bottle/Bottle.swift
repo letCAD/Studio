@@ -13,8 +13,7 @@ struct Bottle: Solid {
     var wall: Double = 1.6
     // code2cad: 0...12 Bottle: Foot rounding
     var foot: Double = 6
-    // code2cad: color
-    var color = "#d6d6d6"
+    var color: Color = "#d6d6d6"
 
     // code2cad: 20, 24, 28, 33, 38 Neck: Diameter
     var neckDiameter: Double = 28
