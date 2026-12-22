@@ -1,12 +1,13 @@
 import Foundation
 import LetCAD
 
-// The screw cap, drawn where it sits on the bottle, so its groove fits the thread.
+// The screw cap, standing on its rim. Its groove fits the thread of the bottle.
 struct Cap: Solid {
 
     let color = "#000000"
     let wall = 2
     let top = 2.4
+    let gap = 1  // left between the rim and the shoulder
 
     var fit = 0.3  // 0.1...0.8
     var ribs = 24  // 12, 18, 24, 36
@@ -15,8 +16,8 @@ struct Cap: Solid {
 
     var hole: Double { bottle.neckRadius + fit }
     var outerRadius: Double { hole + bottle.threadDepth + wall }
-    var bottom: Double { bottle.neckStart + 1 }  // a little above the shoulder
-    var height: Double { bottle.height - bottom + top }
+    var depth: Double { bottle.neckHeight - gap }
+    var height: Double { depth + top }
 
     var body: some Solid {
         Cylinder(r: outerRadius, h: height)
@@ -27,7 +28,6 @@ struct Cap: Solid {
                 }
             }
             .chamfered(0.8, edges: .top)
-            .up(bottom)
             .subtracting { groove }
             // a lead-in on the rim the cut just made, to find the thread
             .chamfered(0.6, edges: .new.and(.bottom).and(.circles))
@@ -36,18 +36,18 @@ struct Cap: Solid {
     }
 
     private var groove: some Solid {
-        Cylinder(r: hole, h: bottle.height - bottom + 1)
-            .up(bottom - 1)
+        Cylinder(r: hole, h: bottle.neckHeight)
             .rotated(75)
             .threaded(core: hole, depth: bottle.threadDepth, pitch: bottle.pitch,
                       from: bottle.threadFrom - 0.5, to: bottle.threadTo + 0.5)
+            .down(gap)
     }
 
     // An arch to clip it to a bag, its feet sunk into the top. Straight pieces, as a .smooth path doesn't mesh closed yet
     private var loop: some Solid {
         let arch = (0...16).map { i -> SIMD3<Double> in
             let t = Double(i) / 16
-            return [outerRadius * 0.75 * (2 * t - 1), 0, bottle.height + top - 1 + 12 * sin(.pi * t).squareRoot()]
+            return [outerRadius * 0.75 * (2 * t - 1), 0, height - 1 + 12 * sin(.pi * t).squareRoot()]
         }
         return Swept(Circle(d: 3), along: .lines(arch))
     }

@@ -11,7 +11,6 @@ struct Cup: Solid {
 
     var body: some Solid {
         Cylinder(r: radius + wall, h: height + wall)
-            .down(wall)
-            .subtracting { Cylinder(r: radius, h: height + 1) }
+            .hollow(wall: wall, open: .top)
     }
 }

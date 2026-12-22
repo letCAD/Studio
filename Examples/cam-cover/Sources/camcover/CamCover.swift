@@ -1,6 +1,6 @@
 import LetCAD
 
-// Snaps over a cam lock in flat-pack furniture. The panel's face is z = 0.
+// Snaps over a cam lock in flat-pack furniture. The head stands on z = 0, the skirt goes down.
 struct CamCover: Solid {
 
     let color = "#f2efe8"
