@@ -31,7 +31,7 @@ export function testing(ctx) {
   root.add(marks, bent);
   ctx.scene.add(root);
 
-  let page;  // what the server says: { file, error, tools, install, presets }
+  let page;  // what the server says: { file, error, tools, folder, install, installing, installFailure, presets }
   let saved;  // simulation.json as the server has it
   let open;  // the id of the test being looked at
   let pick;  // waiting for a click: { say, take(piece, hit) }
@@ -39,6 +39,8 @@ export function testing(ctx) {
   let version;  // changes with the code and the sizes, unlike the report, which is another when only the checks are done
   let exact = false, running, queue = [];
   let problem = '';  // of saving or running
+  let wanted;  // the tests asked for while Gmsh or CalculiX is missing, run once they are installed
+  let installing;  // the step it is at
   const results = new Map();  // id: { result, version, settings, before }
   let drawing;  // { id, by: 'moves' or 'stress', scale }
 
@@ -52,6 +54,7 @@ export function testing(ctx) {
     const reply = await fetch('/simulation').catch(() => undefined);
     if (!reply?.ok) return;  // an older viewer
     page = await reply.json();
+    installing = page.installing;
     saved = structuredClone(page.file);
     panel.hidden = false;
     draw();
@@ -176,14 +179,64 @@ export function testing(ctx) {
 
   // ---- running
 
+  // ---- Gmsh and CalculiX, asked for only when a test is run without them
+
+  const ready = () => !!(page.tools.gmsh && page.tools.ccx);
+
+  let slow;  // it has taken long enough to say what may hold it up
+
+  async function install() {
+    installing = 'Starting';
+    slow = false;
+    setTimeout(() => { if (installing) { slow = true; draw(); } }, 45000);
+    draw();
+    const reply = await ctx.post('/simulation/install', {}).catch(() => undefined);
+    if (reply?.ok) return;  // /state says when it's done
+    installing = undefined;
+    page.installFailure = reply ? await reply.text() : "The builder isn't running";
+    draw();
+  }
+
+  let looking = false;
+  async function installed() {
+    if (looking) return;
+    looking = true;
+    await saving;
+    await load();
+    looking = false;
+    if (installing || !ready() || !wanted) return;
+    if (exact) return run(wanted);  // otherwise as soon as the exact model is there
+  }
+
+  function installBox() {
+    const missing = [!page.tools.gmsh && 'Gmsh', !page.tools.ccx && 'CalculiX'].filter(Boolean), both = missing.length > 1;
+    const why = [!page.tools.gmsh && 'Gmsh cuts the part into small pieces', !page.tools.ccx && 'CalculiX works out how they bend'].filter(Boolean).join(', ');
+    const from = [!page.tools.gmsh && "Gmsh from its makers' package on PyPI", !page.tools.ccx && 'CalculiX from conda-forge'].filter(Boolean).join(', ');
+    const say = (text, props = {}) => element('p', { textContent: text, ...props });
+    const buttons = (...all) => element('div', { className: 'buttons' }, ...all);
+    if (installing) return element('div', { className: 'install' }, ...[say(`${installing}…`, { className: 'step' }), say(wanted ? 'The test runs by itself after this. It takes a minute or so.' : 'It takes a minute or so.'),
+      slow && say("It's taking long. If you use a firewall, such as LuLu or Little Snitch, it may be asking whether micromamba, which fetches CalculiX, may connect. Look for its window."),
+      buttons(button('Stop', () => { wanted = undefined; ctx.post('/simulation/install/stop', {}); }))].filter(Boolean));
+    const later = button('Not now', () => { wanted = undefined; draw(); });
+    if (page.installFailure) return element('div', { className: 'install' }, say(`${missing.join(' and ')} couldn't be installed:`), element('code', { textContent: page.installFailure }),
+      say('Try again, or paste this in Terminal and press Run after it:'), element('code', { textContent: page.install }),
+      buttons(button('Try again', install), button('Copy', () => navigator.clipboard.writeText(page.install)), later));
+    return element('div', { className: 'install' }, say(`Running a test needs ${missing.join(' and ')}, ${both ? 'two free programs' : 'a free program'} apart from Studio. ${why}.`),
+      say(`Install ${both ? 'them' : 'it'} now? ${from}, about ${both ? 160 : page.tools.gmsh ? 30 : 125} MB in ${page.folder}`),
+      buttons(button('Install and run', install, { className: 'primary' }), later));
+  }
+
   // asked of the settings alone: a new name doesn't make a result old, nor does the size of a face written after a run
   const settings = t => says(JSON.parse(JSON.stringify([t.part, t.presses, t.held, t.limit, t.clear, t.fine, file().materials[t.part]], (k, v) => k === 'area' ? undefined : v)));
   const old = (t, r) => r.version !== version || r.settings !== settings(t);
 
   async function run(ids) {
-    queue = [...ids];
     problem = '';
     await saving;
+    if (!ready()) await load();  // they may have been installed since
+    if (!ready()) { wanted = ids; page.installFailure = undefined; return draw(); }
+    wanted = undefined;
+    queue = [...ids];
     await next();
   }
 
@@ -278,10 +331,9 @@ export function testing(ctx) {
     const r = results.get(id)?.result;
     if (!r || r.error) return hideResult();
     const size = ctx.bounds().getSize(new THREE.Vector3()).length();
-    // Drawn enough to be seen, but as it really is beside a part it must not reach: enlarged, it would seem to
-    const clear = file().tests.find(t => t.id === id)?.clear;
-    const full = Math.max(1, Math.min(1000, size * 0.04 / Math.max(r.most.value, 1e-9)));
-    drawing = { id, by, scale: drawing?.id === id ? drawing.scale : clear ? 1 : +full.toPrecision(1), full: Math.max(10, full * 3) };
+    // As it really is, until the slider is moved: enlarged, it can seem to reach a part that it doesn't
+    const seen = Math.max(1, Math.min(1000, size * 0.04 / Math.max(r.most.value, 1e-9)));  // enough to be seen well
+    drawing = { id, by, scale: drawing?.id === id ? drawing.scale : 1, full: Math.max(10, seen * 3) };
     empty(bent);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(r.points.length), 3));
@@ -368,12 +420,19 @@ export function testing(ctx) {
     const was = (now, before) => before === undefined ? '' : ` (was ${mm(before)})`;
     const choose = (key, label) => element('button', { textContent: label, ariaPressed: by === key, onclick: () => { drawing.by = key; paint(); bend(); drawCard(); } });
     const slider = element('input', { type: 'range', min: 0, max: 100, step: 1, ariaLabel: 'How much the bend is enlarged' });
-    slider.value = 100 * Math.sqrt(scale / full);
-    const times = element('b', { textContent: scale === 1 ? 'as it is' : `${digits(scale, scale < 10 ? 1 : 0)}×` });
+    const at = s => Math.round(100 * Math.sqrt(s / full));
+    slider.value = at(scale);
+    const times = element('b'), enlarged = element('small', { className: 'enlarged' });
+    const say = () => {
+      const s = drawing.scale, n = `${digits(s, s < 10 ? 1 : 0)}×`;
+      times.textContent = n;
+      enlarged.textContent = s > 1 ? `Exaggerated ${n}, really ${mm(r.most.value)}` : s === 1 ? 'Its real size' : s ? 'Less than it really bends' : 'Before the load';
+      enlarged.classList.toggle('warn', s > 1);
+    };
+    say();
     slider.oninput = () => {
-      const s = full * (slider.value / 100) ** 2;
-      drawing.scale = Math.abs(s - 1) < full * 0.01 ? 1 : +s.toPrecision(2);
-      times.textContent = drawing.scale === 1 ? 'as it is' : `${digits(drawing.scale, drawing.scale < 10 ? 1 : 0)}×`;
+      drawing.scale = +slider.value === at(1) ? 1 : +(full * (slider.value / 100) ** 2).toPrecision(2);
+      say();
       bend();
     };
     const share = r.worst && r.worst.value / material.strength;
@@ -391,6 +450,7 @@ export function testing(ctx) {
       element('div', { className: 'scale' }, element('span', { textContent: '0' }), element('i', { style: `background: linear-gradient(to right, ${ramp.map(c => `#${c.getHexString()}`).join(', ')})` }),
         element('span', { textContent: by === 'moves' ? mm(top) : `${digits(top, 0)} MPa` })),
       element('label', {}, 'Bend drawn', slider, times),
+      enlarged,
       element('small', { textContent: `Good for comparing sizes, rough for when it breaks${share > 1 ? '' : ': a printed part is weaker across its layers'}. ${r.elements.toLocaleString('en')} pieces, ${digits(r.seconds, 0)} s.` }));
     card.hidden = false;
   }
@@ -469,7 +529,7 @@ export function testing(ctx) {
 
   function draw() {
     if (!page) return;
-    const tests = file().tests, ready = page.tools.gmsh && page.tools.ccx;
+    const tests = file().tests;
     panel.querySelector('small').textContent = tests.length || '';
     const typing = body.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox])');
     if (typing && !pick && draw.for === open) { drawList(); return drawMarks(); }  // the field being typed in stays
@@ -478,8 +538,7 @@ export function testing(ctx) {
     body.replaceChildren(...[
       page.error && element('p', { className: 'bad', textContent: page.error }),
       problem && element('p', { className: 'bad', textContent: problem }),
-      !ready && element('div', { className: 'install' }, element('p', { textContent: `Running tests needs ${[!page.tools.gmsh && 'Gmsh', !page.tools.ccx && 'CalculiX'].filter(Boolean).join(' and ')}, free programs that aren't part of Studio. Install them once, in Terminal:` }),
-        element('code', { textContent: page.install }), element('div', { className: 'buttons' }, button('Copy', () => navigator.clipboard.writeText(page.install)), button('Check again', load))),
+      (wanted || installing) && !ready() && installBox(),
       element('ul'),
       t && editor(t),
       !tests.length && element('p', { textContent: 'See how far a part bends when something presses or bites on it. Saved in simulation.json, so you can run it again after changing a size.' }),
@@ -516,7 +575,6 @@ export function testing(ctx) {
   function drawList() {
     const list = body.querySelector('ul');
     if (!list) return;
-    const ready = page.tools.gmsh && page.tools.ccx;
     list.replaceChildren(...file().tests.map(t => {
       const entry = results.get(t.id), busy = running?.id === t.id, waiting = queue.includes(t.id);
       const [kind, text] = entry ? verdict(t, entry.result) : ['plain', 'Not run yet'];
@@ -525,13 +583,13 @@ export function testing(ctx) {
       li.className = `${busy ? 'busy' : stale ? 'stale' : kind}${t.id === open ? ' picked' : ''}`;
       name.textContent = t.name;
       go.textContent = busy ? 'Stop' : 'Run';
-      go.disabled = !busy && (!ready || !exact || !!running);
-      go.title = !ready ? 'Install the two programs first' : !exact ? 'Ready when the exact model is built' : '';
+      go.disabled = !busy && (!exact || !!running || !!installing);
+      go.title = !exact ? 'Ready when the exact model is built' : '';
       small.textContent = busy ? `${running.step}…` : waiting ? 'Waiting' : stale ? `${text}. Changed since, run it again` : text;
       return li;
     }));
     const all = body.querySelector('.all');
-    if (all) all.disabled = !ready || !exact || !!running;
+    if (all) all.disabled = !exact || !!running || !!installing;
   }
 
   panel.addEventListener('toggle', () => { if (!panel.open) { cancel(); hideResult(); } drawMarks(); });
@@ -555,6 +613,9 @@ export function testing(ctx) {
         if (now.step !== running.step) { running.step = now.step; drawList(); }
       } else finished();
     }
+    if (next.installing && next.installing !== installing) { installing = next.installing; draw(); }
+    else if (!next.installing && installing) installed();
+    else if (wanted && exact && !could && ready() && !running) run(wanted);
     if (could !== exact || was !== version) { drawList(); if (drawing) drawCard(); }
   }
 

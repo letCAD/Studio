@@ -7,8 +7,12 @@ public struct SimulationTools: Codable, Equatable, Sendable {
     public var ccx: String?
     public var ready: Bool { gmsh != nil && ccx != nil }
 
-    // where `make simulation-tools` puts them
-    public static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("code2CAD/tools")
+    // where `make simulation-tools` puts them, or CODE2CAD_TOOLS
+    public static let folder = ProcessInfo.processInfo.environment["CODE2CAD_TOOLS"].map { URL(fileURLWithPath: $0) }
+        ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("code2CAD/tools")
+
+    // the Makefile's targets that install the ones that aren't here
+    public var missing: [String] { [gmsh == nil ? "gmsh-tool" : nil, ccx == nil ? "calculix-tool" : nil].compactMap { $0 } }
 
     // CODE2CAD_GMSH and CODE2CAD_CCX first, then the folder above, the PATH, and where Homebrew and Gmsh's own app are
     public static func find(_ environment: [String: String] = ProcessInfo.processInfo.environment, folder: URL = folder) -> SimulationTools {

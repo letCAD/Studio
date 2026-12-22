@@ -262,19 +262,19 @@ How far does a part give when something presses or bites on it, and does it reac
 - **Held still:** the faces that can't move. A bite needs none, its two sides hold the part.
 - **Passes when:** nothing moves further than you allow, or the part doesn't reach another one, such as the battery.
 
-Run draws the part bent and coloured by how far it moves, or by its stress, with a white dot on the worst place. After a size change the test is marked as old: run it again and the last figure is shown beside the new one.
+Run draws the part bent and coloured by how far it moves, or by its stress, with a white dot on the worst place. The bend is drawn at its real size; the slider enlarges it to show where the part gives, and says so with the real figure. After a size change the test is marked as old: run it again and the last figure is shown beside the new one.
 
 The tests and what each part is made of are kept in `simulation.json` next to `code2cad.json`, so they go into git and your Swift code stays as it is. A place is kept as where it is and which way it faces, because the faces' numbers change with the sizes. If it can't be found again, Studio asks you to click it again rather than guess.
 
 Each test is about one part by itself, solid and even in all directions, with small bends: good for comparing sizes, rough for the force that breaks it. A printed part is weaker across its layers. Screws, the parts around it and sudden knocks aren't in it.
 
-It needs two free programs, [Gmsh](https://gmsh.info) for the mesh and [CalculiX](https://www.calculix.de) to solve it. Studio starts them and reads their files; it contains nothing of them, and everything else works without them.
+Running one needs two free programs, [Gmsh](https://gmsh.info) for the mesh and [CalculiX](https://www.calculix.de) to solve it. Studio starts them and reads their files; it contains nothing of them, and everything else works without them. The first time you press Run without them, Studio asks to install them and then runs the test. To do it yourself:
 
 ```bash
 make simulation-tools
 ```
 
-This puts both in `~/Library/Application Support/code2CAD/tools`, about 150 MB; delete the folder to remove them. Ones you already have are found on the `PATH`, in Homebrew's folder, or where `CODE2CAD_GMSH` and `CODE2CAD_CCX` say.
+Both go in `~/Library/Application Support/code2CAD/tools`, about 160 MB, or in the folder `CODE2CAD_TOOLS` says; delete the folder to remove them. Gmsh is its makers' package on PyPI, CalculiX comes from conda-forge. Ones you already have are found on the `PATH`, in Homebrew's folder, or where `CODE2CAD_GMSH` and `CODE2CAD_CCX` say.
 
 ## letCAD: the model written like SwiftUI
 

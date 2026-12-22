@@ -3,7 +3,7 @@
 PREFIX ?= $(HOME)/.local
 APP = .build/code2CAD.app
 
-.PHONY: install uninstall app simulation-tools
+.PHONY: install uninstall app simulation-tools gmsh-tool calculix-tool
 
 install:
 	swift build --configuration release --product c2c
@@ -25,21 +25,33 @@ app:
 	codesign --force --sign - "$(APP)"
 	@echo "Built $(APP): open it, or drag it to Applications"
 
-# Gmsh and CalculiX, which test how far a part bends, in a folder of their own: the viewer finds them there. They are
-# programs under the GPL that Studio starts and doesn't contain. Gmsh is from PyPI, CalculiX from conda-forge through
-# micromamba, which is removed after; about 160 MB. Delete the folder to remove them
+# Gmsh and CalculiX, which test how far a part bends, in a folder of their own: the viewer finds them there, and makes
+# these targets itself when a test is run without them and the person agrees. They are programs under the GPL that Studio
+# starts and doesn't contain. Gmsh is its makers' package on PyPI, CalculiX is from conda-forge through micromamba, which
+# is removed after; about 160 MB. Each is put in place when it is whole and works. Delete the folder to remove them
 TOOLS = $(HOME)/Library/Application Support/code2CAD/tools
 MAMBA = https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-osx-$(if $(filter arm64,$(shell uname -m)),arm64,64)
 
-simulation-tools:
-	mkdir -p "$(TOOLS)"
-	python3 -m venv --clear "$(TOOLS)/gmsh"
-	"$(TOOLS)/gmsh/bin/pip" install --quiet --disable-pip-version-check "gmsh>=4.13,<6"
-	curl -fsSL -o "$(TOOLS)/micromamba" "$(MAMBA)"
-	chmod +x "$(TOOLS)/micromamba"
-	rm -rf "$(TOOLS)/ccx"
-	"$(TOOLS)/micromamba" create --yes --quiet --root-prefix "$(TOOLS)/mamba" --prefix "$(TOOLS)/ccx" --channel conda-forge --override-channels calculix
-	rm -rf "$(TOOLS)/mamba" "$(TOOLS)/micromamba"
-	"$(TOOLS)/gmsh/bin/python" -c "import gmsh; print('Gmsh', gmsh.__version__)"
-	"$(TOOLS)/ccx/bin/ccx" -v || true  # it ends with an error after saying its version
+simulation-tools: gmsh-tool calculix-tool
 	@echo "Installed in $(TOOLS)"
+
+gmsh-tool:
+	@echo "PROGRESS	Installing Gmsh"
+	mkdir -p "$(TOOLS)"
+	python3 -m venv --clear "$(TOOLS)/gmsh.part"
+	"$(TOOLS)/gmsh.part/bin/python" -m pip install --quiet --disable-pip-version-check "gmsh>=4.13,<6"
+	"$(TOOLS)/gmsh.part/bin/python" -c "import gmsh; print('Gmsh', gmsh.__version__)"
+	rm -rf "$(TOOLS)/gmsh"
+	mv "$(TOOLS)/gmsh.part" "$(TOOLS)/gmsh"
+
+calculix-tool:
+	@echo "PROGRESS	Installing CalculiX"
+	rm -rf "$(TOOLS)/ccx.part"
+	mkdir -p "$(TOOLS)/ccx.part"
+	curl -fsSL -o "$(TOOLS)/ccx.part/micromamba" "$(MAMBA)"
+	chmod +x "$(TOOLS)/ccx.part/micromamba"
+	"$(TOOLS)/ccx.part/micromamba" create --yes --quiet --root-prefix "$(TOOLS)/ccx.part/mamba" --prefix "$(TOOLS)/ccx.part/ccx" --channel conda-forge --override-channels calculix
+	"$(TOOLS)/ccx.part/ccx/bin/ccx" -v | grep Version  # it ends with an error after saying its version
+	rm -rf "$(TOOLS)/ccx"
+	mv "$(TOOLS)/ccx.part/ccx" "$(TOOLS)/ccx"
+	rm -rf "$(TOOLS)/ccx.part"

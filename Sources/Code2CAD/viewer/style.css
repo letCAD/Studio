@@ -133,8 +133,8 @@ button:hover:enabled { background: var(--hover); }
 button:active:enabled { transform: translateY(.5px); }
 button:disabled { opacity: .45; cursor: default; }
 [inert] { opacity: .5; }
-#build, #start .primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-#build:hover:enabled, #start .primary:hover:enabled { background: light-dark(#27272a, #e4e4e7); }
+#build, #start .primary, #tests .primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+#build:hover:enabled, #start .primary:hover:enabled, #tests .primary:hover:enabled { background: light-dark(#27272a, #e4e4e7); }
 :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
 .buttons, .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .buttons button { flex: 1; }
@@ -434,6 +434,7 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 #tests .install { display: grid; gap: 8px; padding: 10px; border-radius: 8px; background: var(--warn-soft); }
 #tests .install p { color: inherit; }
 #tests .install code { padding: 6px 8px; border-radius: 6px; background: var(--bg); font-size: 11.5px; overflow-wrap: anywhere; user-select: all; }
+#tests .install code { white-space: pre-wrap; }
 #tests .editor { display: grid; gap: 7px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
 #tests h3 { margin: 6px 0 0; font-size: 12px; font-weight: 600; }
 #tests .line { display: grid; grid-template-columns: 92px 1fr auto; gap: 8px; align-items: center; color: light-dark(#3f3f46, #d4d4d8); }
@@ -467,6 +468,7 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 #result .segments button[aria-pressed=true] { background: var(--bg); color: inherit; box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
 #result .scale { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
 #result .scale i { height: 8px; border-radius: 4px; }
+#result small.enlarged.warn { color: var(--warn); }
 #result label { display: flex; align-items: center; gap: 8px; }
 #result label input { flex: 1; min-width: 60px; }
 #result label b { min-width: 48px; text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
