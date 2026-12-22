@@ -4,6 +4,7 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { SketchView } from './sketch.js';
 import { creases, edgeLines, lineColor, strengths } from './edges.js';
 import { picking } from './pick.js';
+import { testing } from './test.js';
 
 const $ = id => document.getElementById(id);
 
@@ -312,7 +313,7 @@ function arrange() {
   }
   if (sketchView.tree) placeSketch();
   for (const p of pieces) {
-    p.root.visible = seen(p) && !sketched.has(p.name);  // the instant preview draws it meanwhile
+    p.root.visible = (tester.shows(p.name) ?? seen(p)) && !sketched.has(p.name);  // the instant preview draws it meanwhile
     p.face.visible = p.root.visible && !!axis;
     p.counters.forEach(c => { c.visible = !!axis; });
     for (const m of [p.solid.material, p.edges.material]) m.clippingPlanes = axis ? [plane] : null;
@@ -322,8 +323,8 @@ function arrange() {
     }
   }
   for (const m of marks) m.clippingPlanes = axis ? [plane] : null;
-  fitRoot.visible = needRoot.visible = spread === 0;  // measured where the parts are put together
-  for (const root of [fitRoot, needRoot]) root.traverse(o => { if (o.material) o.material.clippingPlanes = axis ? [plane] : null; });
+  fitRoot.visible = needRoot.visible = spread === 0 && !tester.showing();  // measured where the parts are put together
+  for (const root of [fitRoot, needRoot, tester.bent]) root.traverse(o => { if (o.material) o.material.clippingPlanes = axis ? [plane] : null; });
   drawSelection();
 }
 
@@ -448,7 +449,7 @@ function hitAt(e) {
   const r = renderer.domElement.getBoundingClientRect();
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
-  const hits = ray.intersectObjects(pieces.filter(seen).map(p => p.solid), false)
+  const hits = ray.intersectObjects(pieces.filter(p => tester.shows(p.name) ?? seen(p)).map(p => p.solid), false)
     .filter(h => !$('axis').value || plane.distanceToPoint(h.point) >= 0)
     .map(hit => ({ hit, piece: pieces.find(p => p.solid === hit.object) }));
   return hits.find(h => h.piece.group.clear < 0.3) ?? hits[0]; // what shows through comes first
@@ -465,6 +466,12 @@ const picker = picking({
 });
 addEventListener('keydown', e => { if (e.key === 'Escape') { picker.clear(); picker.say(''); } });
 
+// tests of the parts: what holds one, what presses on it, and how far it bends (see test.js)
+const tester = testing({
+  renderer, scene, plane, redraw, post: (...a) => post(...a), pieces: () => pieces, bounds: () => bounds,
+  arrange: () => arrange(), deselect: () => select(),
+});
+
 // without dragging, a click shows the code of that part and a right-click its menu
 let pressed;
 renderer.domElement.addEventListener('pointerdown', e => { pressed = [e.clientX, e.clientY]; });
@@ -475,6 +482,7 @@ renderer.domElement.addEventListener('pointerup', e => {
     if (found) picker.click(found.piece, found.hit, e.shiftKey);
     return;
   }
+  if (tester.picking()) return e.button === 0 ? tester.click(hitAt(e)) : undefined;
   const piece = pieceAt(e);
   select(piece?.name);
   if (!piece) return;
@@ -519,6 +527,7 @@ function download(kind) {
   $('menu').hidden = true;
 }
 $('isolate').onclick = () => { $('menu').hidden = true; isolate({ part: exportName }); };
+$('test-part').onclick = () => { $('menu').hidden = true; tester.add(exportName); };
 $('export-stl').onclick = () => download('stl');
 $('export-step').onclick = () => download('step');
 addEventListener('pointerdown', e => {
@@ -552,6 +561,7 @@ $('copy-path').onclick = () => {
 };
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
+  if (tester.cancel()) return;
   if (!$('menu').hidden || !$('file-menu').hidden) $('menu').hidden = $('file-menu').hidden = true;
   else if (e.target.matches('#source input, #code-slider input, #source textarea')) return;
   else if (selected) select();
@@ -598,6 +608,7 @@ async function show(state) {
   drawRequirements();
   paintColors();
   drawMarks();
+  tester.model(report);
   if (first) look(new THREE.Vector3(...(report.views[0]?.direction ?? [1, -1.3, 0.8])));
 }
 
@@ -656,7 +667,7 @@ function drawFit() {
     }
     if (f.distance > 0) add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p, q]), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true })));
   }
-  fitRoot.visible = Number($('explode').value) === 0;
+  fitRoot.visible = Number($('explode').value) === 0 && !tester.showing();
   $('fit').querySelector('ul').replaceChildren(...list.map(({ f, kind, key, amount, title }) => {
     const li = document.createElement('li');
     li.className = kind + (key === picked ? ' picked' : '');
@@ -712,7 +723,7 @@ function drawRequirements() {
       add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p, q]), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true })));
     }
   }
-  needRoot.visible = Number($('explode').value) === 0;
+  needRoot.visible = Number($('explode').value) === 0 && !tester.showing();
   $('requirements').querySelector('ul').replaceChildren(...needs.map(r => {
     const li = Object.assign(document.createElement('li'), { className: r.status + (r.key === pickedNeed ? ' picked' : '') });
     li.title = r.status === 'failed' && r.spots?.length ? 'Click to look at where it fails and to see its code' : 'Click to see it in the code, where it is changed';
@@ -1292,6 +1303,7 @@ async function poll() {
     const step = state.steps?.find(s => s.state === 'active');
     shown = state;
     drawMenu();
+    tester.state(state);
     findChanges();
     const stale = report && report.values.some(v => Number(inputs.get(v.key).number.value) !== v.value);
     const status = $('status');
@@ -2159,6 +2171,7 @@ function forget() {
   needs = [];
   view = { reads: {}, colors: { parts: {}, layers: {}, sizes: {} }, places: {}, requirements: { summary: '', details: {} } };
   codeColors = [];
+  tester.reset();
   choosing = isolated = selected = size = asked = asking = undefined;
   found.clear();
   pointing = allSizes = false;

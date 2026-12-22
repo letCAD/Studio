@@ -1,0 +1,140 @@
+import Foundation
+
+// simulation.json next to code2cad.json: the tests asked of the parts, set in the viewer. The Swift code knows nothing of them.
+// Lengths are in mm, forces in N, stresses in MPa
+public struct SimulationFile: Codable, Equatable, Sendable {
+    public var materials: [String: SimulationMaterial]  // by part
+    public var tests: [SimulationTest]
+
+    public init(materials: [String: SimulationMaterial] = [:], tests: [SimulationTest] = []) { (self.materials, self.tests) = (materials, tests) }
+
+    public static func file(in project: URL) -> URL { project.appendingPathComponent("simulation.json") }
+
+    // no file is no tests; one that can't be read is an error, so that it's never written over
+    public static func load(_ project: URL) throws -> SimulationFile {
+        let file = file(in: project)
+        guard FileManager.default.fileExists(atPath: file.path) else { return SimulationFile() }
+        do { return try JSONDecoder().decode(SimulationFile.self, from: Data(contentsOf: file)) } catch { throw ConfigError("simulation.json can't be read: \(error)") }
+    }
+
+    public func save(_ project: URL) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try (encoder.encode(self) + Data("\n".utf8)).write(to: Self.file(in: project), options: .atomic)
+    }
+}
+
+public struct SimulationMaterial: Codable, Equatable, Sendable {
+    public var name: String
+    public var stiffness: Double  // MPa, Young's modulus
+    public var strength: Double  // MPa, where it breaks or stays bent
+    public var poisson: Double
+
+    public init(_ name: String, stiffness: Double, strength: Double, poisson: Double) {
+        (self.name, self.stiffness, self.strength, self.poisson) = (name, stiffness, strength, poisson)
+    }
+
+    // round, typical figures for a solid part. A printed one is weaker across its layers, and one with infill gives more
+    public static let presets = [
+        SimulationMaterial("Nylon PA12, laser sintered", stiffness: 1650, strength: 45, poisson: 0.4),
+        SimulationMaterial("PETG", stiffness: 1900, strength: 45, poisson: 0.38),
+        SimulationMaterial("PLA", stiffness: 3000, strength: 50, poisson: 0.35),
+        SimulationMaterial("ABS", stiffness: 2000, strength: 35, poisson: 0.37),
+        SimulationMaterial("ASA", stiffness: 2000, strength: 40, poisson: 0.37),
+        SimulationMaterial("Polycarbonate", stiffness: 2200, strength: 60, poisson: 0.38),
+        SimulationMaterial("Aluminium 6061-T6", stiffness: 69000, strength: 275, poisson: 0.33),
+        SimulationMaterial("Stainless steel 304", stiffness: 193000, strength: 205, poisson: 0.29),
+    ]
+}
+
+// one question about one part: what holds it, what presses on it, and what counts as passing
+public struct SimulationTest: Codable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var part: String
+    public var held: [SimulationPlace]  // none when the presses balance each other, as a bite does
+    public var presses: [SimulationPress]
+    public var limit: Double?  // mm: passes when no point of the part moves further
+    public var clear: String?  // a part that this one must not reach
+    public var fine: Bool?  // a mesh of half the size: slower and closer
+
+    public init(id: String, name: String, part: String, held: [SimulationPlace], presses: [SimulationPress], limit: Double? = nil, clear: String? = nil, fine: Bool? = nil) {
+        (self.id, self.name, self.part, self.held, self.presses, self.limit, self.clear, self.fine) = (id, name, part, held, presses, limit, clear, fine)
+    }
+}
+
+// A place clicked on a part, kept as where it is and which way it faces. The faces' own numbers aren't kept: they
+// change when a size does. The box is the part's when it was clicked, so a place follows a part that grows
+public struct SimulationPlace: Codable, Equatable, Sendable {
+    public var point: [Double]
+    public var normal: [Double]  // out of the part
+    public var box: [[Double]]  // the part's lowest and highest corner
+    public var radius: Double?  // a round spot of this size; none for the whole face
+    public var area: Double?  // mm² of the whole face, from the first run, to notice when another face is found
+
+    public init(point: [Double], normal: [Double], box: [[Double]], radius: Double? = nil, area: Double? = nil) {
+        (self.point, self.normal, self.box, self.radius, self.area) = (point, normal, box, radius, area)
+    }
+
+    var isWhole: Bool { point.count == 3 && normal.count == 3 && box.count == 2 && box.allSatisfy { $0.count == 3 } && (point + normal + box[0] + box[1]).allSatisfy(\.isFinite) && V3(normal).length > 0.5 }
+}
+
+public struct SimulationPress: Codable, Equatable, Sendable {
+    public var at: SimulationPlace
+    public var opposite: SimulationPlace?  // the other jaw: as much force, straight towards the first
+    public var force: Double  // N
+    public var direction: [Double]?  // none for straight into the surface
+
+    public init(at: SimulationPlace, opposite: SimulationPlace? = nil, force: Double, direction: [Double]? = nil) {
+        (self.at, self.opposite, self.force, self.direction) = (at, opposite, force, direction)
+    }
+}
+
+// what `c2c simulate` is given, in job.json of a folder of its own; it leaves result.json there
+public struct SimulationJob: Codable, Sendable {
+    public var step, stl: String  // the part's files
+    public var others: [String: String]  // the STL of the part to stay clear of, by name
+    public var test: SimulationTest
+    public var material: SimulationMaterial
+
+    public init(step: String, stl: String, others: [String: String], test: SimulationTest, material: SimulationMaterial) {
+        (self.step, self.stl, self.others, self.test, self.material) = (step, stl, others, test, material)
+    }
+}
+
+public struct SimulationResult: Codable, Sendable {
+    public struct Spot: Codable, Sendable {
+        public var value: Double
+        public var point: [Double]  // before the load
+    }
+    public struct Found: Codable, Sendable {  // where a place of the test is on the part now
+        public var point: [Double]
+        public var area: Double
+        public var moved: Double  // mm, the mean over the place, along the force for a press
+        public var triangles: [Int]  // of the surface below
+    }
+    public struct Room: Codable, Sendable {  // what is left to another part
+        public var part: String
+        public var left: Double?  // mm, below 0 when it's reached; none when nothing moves towards it
+        public var point: [Double]?
+    }
+    public var error: String?
+    public var unclear: [String]?  // places to pick again: "held 0", "press 1", "opposite 1"
+    public var points: [Double] = []  // the surface: x, y, z of each point, before the load
+    public var triangles: [Int] = []
+    public var moves: [Double] = []  // x, y, z
+    public var stress: [Double] = []  // MPa, von Mises
+    public var most: Spot?  // the point that moves furthest
+    public var squeeze: Double?  // mm the two jaws come closer
+    public var worst: Spot?  // the highest stress away from what is held or pressed
+    public var held: [Found] = []
+    public var presses: [Found] = []
+    public var opposites: [Found?] = []
+    public var room: Room?
+    public var elements = 0
+    public var seconds = 0.0
+    public var passed: Bool?  // none without a rule, or when the part would break before it can pass
+    public var notes: [String] = []
+
+    public init() {}
+}
