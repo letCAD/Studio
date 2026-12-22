@@ -20,15 +20,25 @@ A comment turns a size into a slider:
 
 ```swift
 struct Cover: Solid {
-    // 12, 15, 20, 25 Hole diameter
-    var hole = 12
-    // 0.8...3
-    var height = 2.1
+    var hole = 12     // 12, 15, 20, 25 Hole diameter
+    var height = 2.1  // 0.8...3
 
     var body: some Solid {
         Cylinder(d: hole + 7, h: height)
             .rounded(0.6, edges: .top)
-            .adding { Cylinder(d: hole - 0.2, h: 4).offset(z: -4) }
+            .adding { Cylinder(d: hole - 0.2, h: 4).down(4) }
+    }
+}
+```
+
+That file is a whole model. Several parts go together in an `Assembly`, written the same way:
+
+```swift
+struct CubeInBox: Assembly {
+    var body: some Assembly {
+        Container {
+            Cube()
+        }
     }
 }
 ```
@@ -59,7 +69,7 @@ Keep the folder: both run from it. There is a Homebrew formula too, see the [gui
 c2c Examples/bottle
 ```
 
-The first time takes a minute or two, while it compiles. `Examples/cube` is the smallest model to start from, and the Mac app's ⌘N copies any example as a new project.
+The first time takes a minute or two, while it compiles. `Examples/cube` is the smallest model to start from, `Examples/cube-in-box` the smallest with two parts, and the Mac app's ⌘N copies any example as a new project.
 
 ## Learn more
 

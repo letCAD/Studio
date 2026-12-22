@@ -11,7 +11,7 @@ Back to the [README](../README.md).
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page
 - Thin lines along the parts' edges over the shaded faces, as CAD apps draw them, fainter where a fillet runs into its face
 - Pink marks on what a size changes, layers with transparency, a section cut, an exploded view, STL export
-- Checks: each part is one valid, watertight solid, and the pairs you list don't overlap
+- Checks: each part is one valid, watertight solid, and no two parts overlap
 - Requirements written in the code, such as a thinnest wall or the room around a battery, listed above the sliders with ✓ or ✗ after each exact build, and ✗ fails `c2c build` and CI
 
 ## Install
@@ -84,16 +84,21 @@ There is no `Model`, no `main.swift`, and `code2cad.json` is optional. A model o
 
 ```swift
 struct BatteryCase: Assembly {
+    let wall = 2
     var clearance = 2.0  // 0...5
     var battery = Battery()
 
+    var radius: Double { battery.radius + clearance }
+
     var body: some Assembly {
-        battery.ghost()  // bought, not printed
-        Cup(radius: battery.radius + clearance)
-        Cap(radius: battery.radius + clearance).up(battery.height)
+        battery.up(wall).ghost()  // bought, not printed
+        Cup(radius: radius, height: battery.height, wall: wall)
+        Cap(radius: radius, wall: wall).up(wall + battery.height)
     }
 }
 ```
+
+A part describes only itself, and the assembly holds the sizes they share and puts them in place. A part around others takes them as content, `Container { Cube() }`: see `Examples/cube-in-box`.
 
 Each solid in the body is a part and a layer, named after its struct and in its colour. Sliders work wherever the struct is made, so a part made inside a `body` keeps its own. They set the number written in the code: a size passed in, `Cube(side: 30)`, stays what was passed. A draft leaves out threads, the slowest step, and **Build only this** builds only the parts shown. When a package has several assemblies, `"model": "BatteryCase"` in `code2cad.json` says which to show.
 
@@ -137,21 +142,19 @@ func build(draft: Bool, only: Set<String>? = nil) throws -> Assembly {
 
 ```swift
 struct Body {
-    // 10...100
-    var width: Double = 40
-    // toggle: Rounded corners
-    var rounded: Double = 1
-    var screw: Double = 4  // 3, 4, 5, 6, 8 Screw size
+    var width = 40   // 10...100
+    var rounded = 1  // toggle: Rounded corners
+    var screw = 4    // 3, 4, 5, 6, 8 Screw size
 }
 ```
 
 That's `// <min>...<max> <Label>`, `// toggle: <Label>` for a 0 or 1 checkbox, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. The struct name is the group, unless you name another in front of the label: `// 3, 4, 5 Screw: Diameter`. Write `// advanced: 0...0.5 Slip fit` for a tuning size: it is folded away under **Advanced** at the end of its group until you open it. Only the properties marked like this become sliders.
 
-`: Double` can be left out too: `var width = 40` works as well, and stays a size when a slider writes 40.5 into it. In a file that doesn't import LetCAD, write `40.0` or keep the type, because Swift makes a bare `40` an `Int` there.
+`var width = 40` is a size, and stays one when a slider writes 40.5 into it; `var width: Double = 40` works as well. In a file that doesn't import LetCAD, write `40.0` or the type, because Swift makes a bare `40` an `Int` there.
 
-The label can be left out, and the name in the code is used: `// 10...100` above `var wallWidth` is called "Wall width", and so are `// toggle` and `// requirement` with nothing after them.
+The label can be left out, and the name in the code is used: `var wallWidth = 2  // 1...10` is called "Wall width", and so are `// toggle` and `// requirement` with nothing after them.
 
-The comment goes on the line directly above its `var` or `let`, or at the end of that line: `var width: Double = 40  // 10...100`. With one in both places, the one above counts. The `var` or `let` holds a plain number (or a `"#rrggbb"` for a colour). When it isn't, or when the comment doesn't read like one of these, it is an ordinary comment and nothing is said about it. So if a slider or a requirement doesn't show up, check those lines.
+The comment goes on the line directly above its `var` or `let`, or at the end of that line, `var width = 40  // 10...100`. With one in both places, the one above counts. The `var` or `let` holds a plain number (or a `"#rrggbb"` for a colour). When it isn't, or when the comment doesn't read like one of these, it is an ordinary comment and nothing is said about it. So if a slider or a requirement doesn't show up, check those lines.
 
 The longer forms keep working above the line, and do report what is wrong with them:
 
@@ -207,12 +210,11 @@ That's `// color: <parts>`, the names separated by commas, followed by a `var` o
 
 A part gets the colour of a `// color:` that names it first, then letCAD's, then its colour in `code2cad.json`, then its layer's in the code, then in `code2cad.json`.
 
-**Optionally a `code2cad.json`** next to `Package.swift`, for what isn't geometry:
+**Optionally a `code2cad.json`** next to `Package.swift`, for what isn't geometry. Every field can be left out:
 
 ```json
 {
   "title": "My thing",
-  "model": "Model",
   "groups": ["Body", "Lid"],
   "anchors": { "z": ["body.height"] },
   "views": [{ "label": "Front", "from": [0, -1, 0.001] }],
@@ -225,7 +227,7 @@ A part gets the colour of a `// color:` that names it first, then letCAD's, then
 }
 ```
 
-`clearance` sets how parts are checked against each other, see below. `groups` orders the sliders, `anchors` lists, per axis, model properties that are positions, so the pink marks can tell a part that only moved along with one from a part that changed shape, `parts` sets the exploded-view offset and colour of matching parts (`*` matches anything, the first match wins).
+`clearance` sets how parts are checked against each other, see below. `layers` are for a model with a `build(draft:)`, or to put several parts of an assembly in one: without them each part of an assembly has its own. `anchors` are for a model with a `build(draft:)` too. `groups` orders the sliders, `anchors` lists, per axis, model properties that are positions, so the pink marks can tell a part that only moved along with one from a part that changed shape, `parts` sets the exploded-view offset and colour of matching parts (`*` matches anything, the first match wins).
 
 ### Clearance and clashes
 
@@ -262,7 +264,7 @@ targets: [
 
 ## letCAD: the model written like SwiftUI
 
-[letCAD](https://github.com/letCAD/letCAD) is a small declarative layer over OCCTSwift, in its own repository, with everything it can do in its README. Solids are structs with a `body`, and they stack the way views do:
+[letCAD](https://github.com/letCAD/letCAD) is a small declarative layer over OCCTSwift, in its own repository, with everything it can do in its [reference](https://github.com/letCAD/letCAD/blob/main/docs/Reference.md). Solids are structs with a `body`, and they stack the way views do:
 
 ```swift
 import LetCAD
@@ -277,11 +279,11 @@ struct Battery: Solid {
 }
 ```
 
-`LetCADParts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `// 3, 4, 5` over `var size = 3`, then `Metric(size)`.
+`LetCADParts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `var size = 3  // 3, 4, 5`, then `Metric(size)`.
 
 A project depends on it with `.package(url: "https://github.com/letCAD/letCAD.git", branch: "main")` and `.product(name: "LetCAD", package: "letCAD")`. `c2c` compiles the model with the letCAD commit in this repository's `Package.resolved`, whatever the project's own says; `swift package update letCAD` here takes the newest. To change letCAD and see it in the viewer, set `LETCAD_HOME` to your checkout of it, in a folder called `letCAD`, for both `swift build` and `c2c`.
 
-`build()` gives the parts by name, ready for the `Assembly`:
+In a model with a `build(draft:)` of its own, `build()` gives the parts by name, ready for its `Assembly`:
 
 ```swift
 let built = Group {
@@ -297,11 +299,11 @@ a.notes += built.issues
 
 Writing an edge rule by hand is fiddly, so let the viewer write it. Put the caret in a `.rounded(…)` or `.chamfered(…)` call, then ⌥-click (Option-click) the model: on an edge, that edge; inside a face, the edges round it. ⇧⌥-click adds more to the same rule. The call's `edges:` is replaced with the shortest rule that takes exactly those edges, and they're drawn in orange on the model; ⌘S saves it. With the caret anywhere else, the rule is written at the caret, from the part as it is made.
 
-The edges are found where the call is, before the steps after it, and the rule is made of words about what they are: the sides of the solid at that step (`.top`, `.front`…), `.vertical`, `.horizontal`, `.circles`, `.new`, the solids you tagged (`.of("hole")`), combined with `.and`, `.excluding` and `.at(side)`. So it keeps taking the same edges when a slider changes the sizes. Tag the tools you cut and add, like `Cylinder(d: 3, h: 20).tagged("screw")`, and picks round them come out as `.of("screw")`. When no rule fits, it falls back to `.within(x:y:z:)` around where the edges are now, and says so, since that won't follow the sizes. It needs a model whose `body` is written with letCAD, and builds the clicked part up to that call, so it takes a moment.
+The edges are found where the call is, before the steps after it, and the rule is made of words about what they are: the sides of the solid at that step (`.top`, `.front`…), `.vertical`, `.horizontal`, `.circles`, `.new`, the solids you tagged (`.of("hole")`), combined with `.and`, `.excluding` and `.at(side)`. So it keeps taking the same edges when a slider changes the sizes. Tag the tools you cut and add, like `Cylinder(d: 3, h: 20).tagged("screw")`, and picks round them come out as `.of("screw")`. When no rule fits, it falls back to `.within(x:y:z:)` around where the edges are now, and says so, since that won't follow the sizes. It needs a model written with letCAD, and builds the clicked part up to that call, so it takes a moment.
 
 ### Instant preview
 
-When the model's `body` is written with letCAD (a `var body: some Solid`, or a `func body(...)` whose arguments all have defaults, in `Model`), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2 in the browser, Metal in the Mac app) until the draft's meshes arrive. Code2CADCore's `SketchShader` turns the tree into the shader's distance functions for both. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview of sizes and numbers*. When a part is isolated and the `body` takes `only:` (like `func body(only: Set<String>? = nil)`), the preview describes just the shown parts too, so a big model previews as fast as the part you're working on.
+When the model is written with letCAD (a `Solid` or an `Assembly`, or a `Model` with a `var body: some Solid` or a `func body(...)` whose arguments all have defaults), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2 in the browser, Metal in the Mac app) until the draft's meshes arrive. Code2CADCore's `SketchShader` turns the tree into the shader's distance functions for both. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview of sizes and numbers*. When a part is isolated and the `body` takes `only:` (like `func body(only: Set<String>? = nil)`), the preview describes just the shown parts too, so a big model previews as fast as the part you're working on.
 
 Numbers in the code get the same preview as sliders. Change `.rounded(3)` to `.rounded(4)` and the model follows as you type, before you save, and after a save from any editor while the code compiles. For this the viewer compiles a second copy of the model, after the first and in the background, where every number in the code is asked for by its place, so the running program can be told the new ones: a number is followed through formulas, loops and other parts. It works when only numbers changed since that copy was made. Anything else, such as another modifier or part, waits for the compile as before, and so do numbers the program makes only once (a `static let`, or a `let` outside a type), `case` patterns, a decimal typed where the code needs a whole number, and the package's other targets, which models share.
 
