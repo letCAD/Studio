@@ -1,5 +1,4 @@
 {
-  "title": "Screw cover plug",
   "clearance": { "pressed": ["plug / panel"] },
   "parts": [{ "match": "plug", "explode": [0, 0, 15] }]
 }

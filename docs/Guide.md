@@ -98,7 +98,7 @@ struct BatteryCase: Assembly {
 }
 ```
 
-A part describes only itself, and the assembly holds the sizes they share and puts them in place. A part around others takes them as content, `Container { Cube() }`: see `Examples/cube-in-box`.
+A part describes only itself: it takes the sizes it needs, never another part. The assembly holds the sizes they share and puts them in place. A part around others takes them as content, `Container { Cube() }`: see `Examples/cube-in-box`.
 
 Each solid in the body is a part and a layer, named after its struct and in its colour. Sliders work wherever the struct is made, so a part made inside a `body` keeps its own. They set the number written in the code: a size passed in, `Cube(side: 30)`, stays what was passed. A draft leaves out threads, the slowest step, and **Build only this** builds only the parts shown. When a package has several assemblies, `"model": "BatteryCase"` in `code2cad.json` says which to show.
 
@@ -156,16 +156,7 @@ The label can be left out, and the name in the code is used: `var wallWidth = 2 
 
 The comment goes on the line directly above its `var` or `let`, or at the end of that line, `var width = 40  // 10...100`. With one in both places, the one above counts. The `var` or `let` holds a plain number (or a `"#rrggbb"` for a colour). When it isn't, or when the comment doesn't read like one of these, it is an ordinary comment and nothing is said about it. So if a slider or a requirement doesn't show up, check those lines.
 
-The longer forms keep working above the line, and do report what is wrong with them:
-
-| Short | Long |
-| --- | --- |
-| `// 10...100 Width`, or `// size: 10...100 Width` | `// code2cad: 10...100 Body: Width` |
-| `// toggle: Rounded corners` | `// code2cad: toggle Body: Rounded corners` |
-| `// advanced: 0...0.5 Slip fit` | `// code2cad: advanced 0...0.5 Body: Slip fit` |
-| `// requirement: Side` | `// code2cad: requirement Cube: Side` |
-| `// requirement: wall(cup) Thinnest wall` | `// code2cad: requirement wall(cup) Cup: Thinnest wall` |
-| `// color: lid, lid_*` | `// code2cad: color lid, lid_*` |
+Models written with the older `// code2cad: 10...100 Body: Width` comments keep working.
 
 **Optionally, requirements in the code**: what the design must meet rather than a size to try, such as a strap width, the thinnest wall you can print, or the room kept around a battery:
 

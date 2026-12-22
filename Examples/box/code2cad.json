@@ -1,6 +1,3 @@
 {
-  "parts": [
-    { "match": "lid", "explode": [0, 0, 30] },
-    { "match": "contents", "explode": [0, 0, 10] }
-  ]
+  "parts": [{ "match": "lid", "explode": [0, 0, 30] }]
 }

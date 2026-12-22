@@ -1,4 +1,3 @@
 {
-  "title": "Saft LSH20 case",
   "parts": [{ "match": "cap", "explode": [0, 0, 30] }]
 }
