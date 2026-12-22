@@ -1,7 +1,7 @@
 import Foundation
 import LetCAD
 
-// The screw cap, standing on its rim. Its groove fits the thread of the bottle.
+// The screw cap, standing on its rim. Its groove fits the thread of the neck.
 struct Cap: Solid {
 
     let color = "#000000"
@@ -12,39 +12,36 @@ struct Cap: Solid {
     var fit = 0.3  // 0.1...0.8
     var ribs = 24  // 12, 18, 24, 36
 
-    let bottle: Bottle
+    let neck: Neck
 
-    var hole: Double { bottle.neckRadius + fit }
-    var outerRadius: Double { hole + bottle.threadDepth + wall }
-    var depth: Double { bottle.neckHeight - gap }
-    var height: Double { depth + top }
+    var hole: Double { neck.radius + fit }
+    var outerRadius: Double { hole + neck.threadDepth + wall }
+    var height: Double { neck.height - gap + top }
 
     var body: some Solid {
         Cylinder(r: outerRadius, h: height)
             .adding {
-                // each box crosses the cap, so it makes two ribs
-                for i in 0..<ribs / 2 {
-                    Box(2 * outerRadius + 1.2, 1.2, height - 1.5).rotated(360 / ribs * i)
-                }
+                Box(2 * outerRadius + 1.2, 1.2, height - 1.5)
+                    .repeated(ribs / 2, over: 180)
             }
             .chamfered(0.8, edges: .top)
             .subtracting { groove }
-            // a lead-in on the rim the cut just made, to find the thread
+            // a lead-in, to find the thread
             .chamfered(0.6, edges: .new.and(.bottom).and(.circles))
             .cut(on: .top, depth: 0.5) { Text("c2c", size: outerRadius * 0.6) }
         loop
     }
 
-    private var groove: some Solid {
-        Cylinder(r: hole, h: bottle.neckHeight)
+    var groove: some Solid {
+        Cylinder(r: hole, h: neck.height)
             .rotated(75)
-            .threaded(core: hole, depth: bottle.threadDepth, pitch: bottle.pitch,
-                      from: bottle.threadFrom - 0.5, to: bottle.threadTo + 0.5)
+            .threaded(core: hole, depth: neck.threadDepth, pitch: neck.pitch,
+                      from: neck.threadFrom - 0.5, to: neck.threadTo + 0.5)
             .offset(z: -gap)
     }
 
-    // An arch to clip it to a bag, its feet sunk into the top. Straight pieces, as a .smooth path doesn't mesh closed yet
-    private var loop: some Solid {
+    // to clip it to a bag
+    var loop: some Solid {
         let arch = (0...16).map { i -> SIMD3<Double> in
             let t = Double(i) / 16
             return [outerRadius * 0.75 * (2 * t - 1), 0, height - 1 + 12 * sin(.pi * t).squareRoot()]

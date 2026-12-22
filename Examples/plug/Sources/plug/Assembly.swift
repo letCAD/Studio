@@ -11,9 +11,4 @@ struct PlugInPanel: Assembly {
         plug
         panel.offset(z: -panel.thickness).ghost()  // the head sits on its face
     }
-
-    var notes: [String] {
-        (plug.length > plug.depth ? ["The stem is longer than the hole is deep"] : [])
-            + (plug.headDiameter < plug.hole + 2 ? ["The head barely covers the hole"] : [])
-    }
 }

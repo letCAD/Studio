@@ -11,9 +11,4 @@ struct CoverOnPanel: Assembly {
         cover
         panel.offset(z: -panel.thickness).ghost()  // the head sits on its face
     }
-
-    var notes: [String] {
-        (cover.diameter < cover.hole + 2 ? ["The head barely covers the hole"] : [])
-            + (cover.barb > cover.wall * 0.5 ? ["A barb this big for the wall may not squeeze in"] : [])
-    }
 }

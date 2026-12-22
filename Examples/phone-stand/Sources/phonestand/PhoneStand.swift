@@ -35,7 +35,7 @@ struct PhoneStand: Solid {
         back
             .extrude(onFace: .facing(front.normal), h: reach) { Rectangle(width, wall).at(y: shelf - height / 2) }
             .extrude(onFace: .facing(front.up).at(.front), h: 5) { Rectangle(width, lip).at(y: (reach - lip) / 2) }
-            .cut(onFace: .facing(front.up).at(.bottom), depth: Depth.mm(wall)) { Slot(plug, 6) }
+            .cut(onFace: .facing(front.up).at(.bottom), depth: .mm(wall)) { Slot(plug, 6) }
             .adding {
                 Rectangle(width + 6, depth).rounded(12).extruded(h: foot, scale: 0.95)
                 for x in [-width / 4, width / 4] {

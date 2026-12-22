@@ -6,14 +6,16 @@ struct Lid: Solid {
 
     var thickness = 4  // 2...8
 
-    let housing: Housing
+    let width, depth: Double
+    let screw: Metric
+    let holes: [SIMD2<Double>]
 
     var body: some Solid {
-        Box(housing.outerWidth, housing.outerDepth, thickness)
+        Box(width, depth, thickness)
             .rounded(3, edges: .vertical)
             .subtracting {
-                Hole.counterbore(housing.screws.thread, depth: thickness, head: .button)
-                    .at(housing.posts).offset(z: thickness)
+                Hole.counterbore(screw, depth: thickness, head: .button)
+                    .at(holes).offset(z: thickness)
             }
     }
 }

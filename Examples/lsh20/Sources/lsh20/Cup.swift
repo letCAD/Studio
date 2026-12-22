@@ -5,9 +5,7 @@ struct Cup: Solid {
     let color = "#5b8ec4"
 
     // the room inside
-    let radius: Double
-    let height: Double
-    let wall: Double
+    let radius, height, wall: Double
 
     var body: some Solid {
         Cylinder(r: radius + wall, h: height + wall)

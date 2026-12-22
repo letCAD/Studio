@@ -6,8 +6,7 @@ struct Panel: Solid {
     let color = "#c8a878"
     let thickness = 16
 
-    let hole: Double
-    let depth: Double
+    let hole, depth: Double
 
     var body: some Solid {
         Box(40, 40, thickness)
