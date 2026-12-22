@@ -54,6 +54,7 @@ public struct SketchTree: Decodable, Sendable {
     public var issues: [String]?  // what the preview shows differently from the exact model
     public var none: Bool?  // not written with LetCAD: there is no preview
     public var error: String?
+    public var code: String?  // what it shows of the code: built, saved, typed or older, see Server's SketchPlan
 }
 
 public enum SketchShader {

@@ -11,6 +11,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let base: String?
         let report: Report?
         let code: Double  // changes when a source file does
+        let current: Bool  // the model shown was built from the code as it is now
         let steps: [Step]?
         let focus: [String]?
         let colors: [ColorMark]  // marked in the code, painted by the page over the report's colours
@@ -80,6 +81,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private var codeError: String?
     private var values: [String: Double] = [:]  // sizes of the latest build
     private var shown: (base: String, folder: URL, date: Date)?
+    private var shownCurrent = true, building = true  // whether the model shown, and the one being built, are of the code as it is now
     private var child: Process?
     private var stage: String?
     private var focus: Set<String>?  // build only these parts, while the page isolates them
@@ -92,8 +94,11 @@ final class Server<D: Design>: @unchecked Sendable {
     private var nudge: Nudge?
     private var nudges = 0
     private var plain: (folder: URL, process: Process?)?  // a draft without the nudge, kept until the model changes
-    private var sketcher: Sketcher?  // the instant preview, see `sketch`
-    private var sketchers = 0
+    private var sketchers: [Bool: Sketcher] = [:]  // the instant preview, see `sketch`; true: the live program
+    private var sketcherTurn = 0
+    private var live: LiveSource?  // what the live program was made from, nil until there is one
+    private var liveFailed: LiveSource?  // code it can't be made from, not tried again
+    private var liveCompiler: Process?
     private var picker: (turn: Int, process: Process, connection: NWConnection, output: Data)?  // a click on the model, see `pick`
     private var pickers = 0
     private var shapeSymbolCache: Completion.Symbols?  // for completion, read on the first ask
@@ -217,7 +222,11 @@ final class Server<D: Design>: @unchecked Sendable {
                 compiled = latest
                 keepProgram()
                 refresh()
-                if shown == nil || code.values.contains(where: { $0 > shown!.date }) { rebuild(values) }
+                if shown == nil || code.values.contains(where: { $0 > shown!.date }) {
+                    shownCurrent = false
+                    rebuild(values)
+                }
+                compileLive()
                 watchCode()
             case .failed(.posix(.EADDRINUSE)), .waiting(.posix(.EADDRINUSE)):
                 print("Already running: http://localhost:\(port)")
@@ -251,6 +260,7 @@ final class Server<D: Design>: @unchecked Sendable {
         guard let date = try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date else { return }
         if shown == nil || date > shown!.date {
             shown = ("/out/", folder, date)
+            shownCurrent = true
             builtFocus = nil
             failure = nil
             values = [:]
@@ -309,6 +319,7 @@ final class Server<D: Design>: @unchecked Sendable {
         if latest.differsOnlyInColors(from: before) { return }  // the page picks them up with the state
         for key in latest.changes(from: before).keys { values[key] = nil }  // the code was changed last, so it wins over the slider
         generation += 1
+        shownCurrent = false
         dropNudges()
         child?.terminate()
         child = nil
@@ -401,6 +412,7 @@ final class Server<D: Design>: @unchecked Sendable {
     // this server keeps running, the next build uses the new program
     private func compile() {
         compiler?.terminate()
+        stopLiveCompiler()  // the package compiles one thing at a time
         let process = Process()
         let output = root.appendingPathComponent(".build/compile-\(project.module)-\(generation).txt")
         FileManager.default.createFile(atPath: output.path, contents: nil)
@@ -441,6 +453,7 @@ final class Server<D: Design>: @unchecked Sendable {
         compileLog = nil
         if process.terminationStatus == 0 { compileSeconds = Date().timeIntervalSince(compileStarted) }
         if waiting { stage = nil }
+        defer { compileLive() }
         guard process.terminationStatus == 0 else {
             codeError = firstError(text)
             waiting = false  // sizes can still be changed, with the last good program
@@ -453,10 +466,52 @@ final class Server<D: Design>: @unchecked Sendable {
         rebuild(values)
     }
 
+    // The live program, for the preview of numbers typed in the code, see LiveCode: after the model's own, and behind
+    // whatever else runs. One made earlier still answers when only numbers changed since
+    private func compileLive() {
+        guard codeError == nil, compiler == nil, liveCompiler == nil, previewBody(project) != nil,
+              let wanted = try? liveSource(project, code2cad: code2cad), live?.covers(wanted) != true, liveFailed?.covers(wanted) != true,
+              let source = try? writeLive(project, code2cad: code2cad) else { return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.currentDirectoryURL = project.harness
+        process.arguments = ["swift", "build", "--product", project.liveName]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.qualityOfService = .utility
+        process.terminationHandler = { [self] process in
+            queue.async { self.finishedLive(process, source) }
+        }
+        guard (try? process.run()) != nil else { return }
+        liveCompiler = process
+    }
+
+    private func finishedLive(_ process: Process, _ source: LiveSource) {
+        guard process === liveCompiler else { return }
+        liveCompiler = nil
+        guard process.terminationStatus == 0 else {
+            liveFailed = source  // numbers typed in this code wait for the build, as other changes do
+            return
+        }
+        stopSketcher(true)
+        try? FileManager.default.removeItem(at: liveProgram)
+        guard (try? FileManager.default.copyItem(at: project.live, to: liveProgram)) != nil else { return live = nil }
+        live = source
+        startSketcher(true)  // the first number typed doesn't wait for it to start
+    }
+
+    private func stopLiveCompiler() {
+        let old = liveCompiler
+        liveCompiler = nil
+        old?.terminate()
+    }
+
+    private var liveProgram: URL { project.live.deletingLastPathComponent().appendingPathComponent("\(project.liveName)-\(port)") }
+
     // builds use a copy, the compiler may be replacing the original
     private var program: URL { Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent(Bundle.main.executableURL!.lastPathComponent + "-builder-\(port)") }
     private func keepProgram() {
-        stopSketcher()  // the next preview asks the new program
+        stopSketcher(false)  // the next preview asks the new program
         try? FileManager.default.removeItem(at: program)
         try? FileManager.default.copyItem(at: Bundle.main.executableURL!, to: program)
     }
@@ -505,6 +560,7 @@ final class Server<D: Design>: @unchecked Sendable {
             }
             try process.run()
             child = process
+            building = codeError == nil  // else it's the last good program, of older code
             buildLog = output
             stage = draft ? "draft" : "exact"
         } catch {
@@ -530,6 +586,7 @@ final class Server<D: Design>: @unchecked Sendable {
         }
         let old = shown?.folder
         shown = ("/preview/\(name)/", folder, Date())
+        shownCurrent = building
         if let old, old.path.hasPrefix(previews.path) { removeLater(old) }
         if draft { start(values, draft: false, turn) }
     }
@@ -709,34 +766,65 @@ final class Server<D: Design>: @unchecked Sendable {
         let turn: Int  // which one, so a late answer from one that was stopped is dropped
         let process: Process
         let input: FileHandle
-        var waiting: [(connection: NWConnection, asked: Date)] = []  // answered in order
+        var waiting: [(connection: NWConnection, asked: Date, code: String)] = []  // answered in order
         var output = Data()  // what has come back after the last whole line
     }
 
-    private func sketch(_ values: [String: Double], _ connection: NWConnection) {
-        if let oldest = sketcher?.waiting.first, Date().timeIntervalSince(oldest.asked) > 3 { stopSketcher() }  // stuck in the model's code
-        guard (sketcher?.waiting.count ?? 0) < 4 else { return send(connection, 429, "text/plain", Data("busy".utf8)) }
-        if sketcher == nil { startSketcher() }
-        guard sketcher != nil else { return send(connection, 503, "text/plain", Data("no preview".utf8)) }
-        guard var line = try? JSONEncoder().encode(SketchRequest(values: values, defaults: latest.changes(from: compiled), only: focus?.sorted())) else {
-            return send(connection, 400, "text/plain", Data("bad request".utf8))
+    // What an answer shows of the code: "built", what the model on screen was made of; "saved", newer than that;
+    // "typed", with numbers that aren't saved yet; "older", without the changes since, which need a compile
+    private struct SketchPlan {
+        var live = false
+        var request: SketchRequest
+        var code: String
+    }
+
+    // drafts: the files typed in and not saved
+    private func plan(_ values: [String: Double], _ drafts: [String: String]) -> SketchPlan {
+        let only = focus?.sorted()
+        let saved = texts()
+        let typed = saved.merging(drafts.filter { saved[$0.key] != nil }) { $1 }
+        // the program the model is built with, when the code differs from its own only in sizes; else the live one
+        func ask(_ texts: [String: String], _ code: String) -> SketchPlan? {
+            let sizes = SizeCode(texts)
+            // a size typed was changed last, so it wins over its slider
+            let values = values.filter { key, _ in sizes.defaults[key] == latest.defaults[key] }
+            if sizes.differsOnlyInSizes(from: compiled) {
+                return SketchPlan(request: SketchRequest(values: values, defaults: sizes.changes(from: compiled), only: only), code: code)
+            }
+            guard let live, let numbers = live.code.changes(to: LiveCode(texts)) else { return nil }
+            return SketchPlan(live: true, request: SketchRequest(values: values, defaults: [:], only: only, numbers: Dictionary(uniqueKeysWithValues: numbers.map { ("\($0)", $1) })), code: code)
         }
+        let asSaved = shownCurrent ? "built" : "saved"
+        let changed = drafts.isEmpty ? [:] : LiveCode(saved).changes(to: LiveCode(typed))
+        if let found = ask(typed, changed?.isEmpty == true ? asSaved : "typed") { return found }
+        return ask(saved, drafts.isEmpty || changed?.isEmpty == true ? asSaved : "older")
+            ?? SketchPlan(request: SketchRequest(values: values, defaults: latest.changes(from: compiled), only: only), code: "older")
+    }
+
+    private func sketch(_ asked: SketchBody, _ connection: NWConnection) {
+        let plan = plan(asked.values, asked.drafts ?? [:])
+        let live = plan.live
+        if let oldest = sketchers[live]?.waiting.first, Date().timeIntervalSince(oldest.asked) > 3 { stopSketcher(live) }  // stuck in the model's code
+        guard (sketchers[live]?.waiting.count ?? 0) < 4 else { return send(connection, 429, "text/plain", Data("busy".utf8)) }
+        if sketchers[live] == nil { startSketcher(live) }
+        guard sketchers[live] != nil else { return send(connection, 503, "text/plain", Data("no preview".utf8)) }
+        guard var line = try? JSONEncoder().encode(plan.request) else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
         line.append(0x0a)
-        sketcher?.waiting.append((connection, Date()))
+        sketchers[live]?.waiting.append((connection, Date(), plan.code))
         do {
-            try sketcher?.input.write(contentsOf: line)
+            try sketchers[live]?.input.write(contentsOf: line)
         } catch {
-            stopSketcher()
+            stopSketcher(live)
         }
     }
 
-    private func startSketcher() {
+    private func startSketcher(_ live: Bool) {
         signal(SIGPIPE, SIG_IGN)  // a write to one that quit fails instead of stopping the server
-        sketchers += 1
-        let turn = sketchers
+        sketcherTurn += 1
+        let turn = sketcherTurn
         let process = Process()
         let input = Pipe(), output = Pipe()
-        process.executableURL = program
+        process.executableURL = live ? liveProgram : program
         process.currentDirectoryURL = project.folder
         process.arguments = ["sketch"]
         process.standardInput = input
@@ -744,36 +832,40 @@ final class Server<D: Design>: @unchecked Sendable {
         process.standardError = FileHandle.nullDevice
         output.fileHandleForReading.readabilityHandler = { [self] handle in
             let data = handle.availableData
-            queue.async { self.sketched(data, turn) }
+            queue.async { self.sketched(data, live, turn) }
         }
         process.terminationHandler = { [self] _ in
-            queue.async { if self.sketcher?.turn == turn { self.stopSketcher() } }
+            queue.async { if self.sketchers[live]?.turn == turn { self.stopSketcher(live) } }
         }
         do {
             try process.run()
-            sketcher = Sketcher(turn: turn, process: process, input: input.fileHandleForWriting)
+            sketchers[live] = Sketcher(turn: turn, process: process, input: input.fileHandleForWriting)
         } catch {
-            sketcher = nil
+            sketchers[live] = nil
         }
     }
 
-    private func sketched(_ data: Data, _ turn: Int) {
-        guard sketcher?.turn == turn, !data.isEmpty else { return }
-        sketcher?.output.append(data)
-        while let output = sketcher?.output, let end = output.firstIndex(of: 0x0a) {
+    private func sketched(_ data: Data, _ live: Bool, _ turn: Int) {
+        guard sketchers[live]?.turn == turn, !data.isEmpty else { return }
+        sketchers[live]?.output.append(data)
+        while let output = sketchers[live]?.output, let end = output.firstIndex(of: 0x0a) {
             let line = output[output.startIndex..<end]
-            sketcher?.output = Data(output[(end + 1)...])
+            sketchers[live]?.output = Data(output[(end + 1)...])
             let mark = Data("SKETCH\t".utf8)
-            guard line.starts(with: mark), let first = sketcher?.waiting.first else { continue }  // something the model printed
-            sketcher?.waiting.removeFirst()
-            send(first.connection, 200, "application/json", Self.withShaders(Data(line.dropFirst(mark.count))))
+            guard line.starts(with: mark), let first = sketchers[live]?.waiting.first else { continue }  // something the model printed
+            sketchers[live]?.waiting.removeFirst()
+            send(first.connection, 200, "application/json", Self.withShaders(Data(line.dropFirst(mark.count)), code: first.code))
         }
     }
 
     // each part with the GLSL that Code2CADCore's SketchShader makes of it, for the page; the Mac app makes Metal of the same tree
-    private static func withShaders(_ json: Data) -> Data {
-        guard var object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any], var parts = object["parts"] as? [[String: Any]],
-              let decoded = (try? JSONDecoder().decode(SketchTree.self, from: json))?.parts, decoded.count == parts.count else { return json }
+    private static func withShaders(_ json: Data, code: String) -> Data {
+        guard var object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] else { return json }
+        object["code"] = code
+        guard var parts = object["parts"] as? [[String: Any]],
+              let decoded = (try? JSONDecoder().decode(SketchTree.self, from: json))?.parts, decoded.count == parts.count else {
+            return (try? JSONSerialization.data(withJSONObject: object)) ?? json
+        }
         for i in parts.indices where decoded[i].opaque != true {
             let compiled = SketchShader.compile(decoded[i].node, for: .glsl)
             parts[i]["shader"] = ["source": compiled.source, "numbers": compiled.numbers.map(Double.init)] as [String: Any]
@@ -782,9 +874,9 @@ final class Server<D: Design>: @unchecked Sendable {
         return (try? JSONSerialization.data(withJSONObject: object)) ?? json
     }
 
-    private func stopSketcher() {
-        guard let old = sketcher else { return }
-        sketcher = nil
+    private func stopSketcher(_ live: Bool) {
+        guard let old = sketchers[live] else { return }
+        sketchers[live] = nil
         (old.process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
         try? old.input.close()
         if old.process.isRunning { old.process.terminate() }
@@ -888,7 +980,7 @@ final class Server<D: Design>: @unchecked Sendable {
             refresh()
             let report = shown.flatMap { try? JSONDecoder().decode(Report.self, from: Data(contentsOf: $0.folder.appendingPathComponent("report.json"))) }
             let state = State(building: stage, error: codeError ?? failure, base: report == nil ? nil : shown?.base, report: report,
-                              code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 }, steps: steps(), focus: focus?.sorted(), colors: latest.colors)
+                              code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 }, current: shownCurrent, steps: steps(), focus: focus?.sorted(), colors: latest.colors)
             send(connection, 200, "application/json", (try? JSONEncoder().encode(state)) ?? Data())
         case ("GET", "/folders"):
             let folders = Folders(current: project.folder.standardizedFileURL.path, top: modelTree(top), changes: gitStatus(top))
@@ -911,6 +1003,7 @@ final class Server<D: Design>: @unchecked Sendable {
             send(connection, 200, "application/json", Data("{}".utf8))
             queue.asyncAfter(deadline: .now() + 0.2) { [self] in
                 compiler?.terminate()
+                stopLiveCompiler()
                 child?.terminate()
                 listener?.cancel()
             }
@@ -1001,10 +1094,10 @@ final class Server<D: Design>: @unchecked Sendable {
             if focus == nil, builtFocus != nil { rebuild(values) }
             send(connection, 200, "application/json", Data("{}".utf8))
         case ("POST", "/sketch"):
-            guard headers["content-type"] == "application/json", let values = try? JSONDecoder().decode([String: Double].self, from: body) else {
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(SketchBody.self, from: body) else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
-            sketch(values, connection)  // answers when the program has described the model
+            sketch(asked, connection)  // answers when the program has described the model
         case ("POST", "/pick"):
             guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(PickBody.self, from: body) else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
@@ -1087,10 +1180,17 @@ private struct PickBody: Decodable {
     let pick: Pick
 }
 
+// the preview asked for: the sizes shown, and the files typed in and not saved
+private struct SketchBody: Decodable {
+    let values: [String: Double]
+    let drafts: [String: String]?
+}
+
 // a line to the preview process: the sizes, and defaults newer than its program
 private struct SketchRequest: Encodable {
     let values, defaults: [String: Double]
     let only: [String]?  // the focused parts, so a focused model is described alone, as it's built alone
+    var numbers: [String: String]? = nil  // told to the live program, by their place in the code
 }
 
 private struct Folders: Codable {

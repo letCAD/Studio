@@ -64,12 +64,13 @@ final class Workspace: ObservableObject {
     @Published private(set) var changeNote: String?
     private var nudging: Task<Void, Never>?
 
-    // the instant preview, drawn on the GPU while a slider moves and until the draft for its sizes is built
+    // the instant preview, drawn on the GPU while a slider moves or a number in the code changes, until the draft for it is built
     @Published private(set) var sketch: Sketch?
     private var sketches = 0
     @Published var instant = true
     private var sketchable = true  // false when the model isn't written with LetCAD, until the code changes
-    private var sketching = false, sketchAgain = false
+    private var sketching = false, sketchAgain = false, sketchAgainTyped = true
+    @Published private(set) var typedShown = false  // it has numbers typed and not saved, which no build has
 
     // Xcode's completion: SourceKit-LSP on the model's package, started the first time the code asks
     private var sourceKit: SourceKit?
@@ -181,7 +182,7 @@ final class Workspace: ObservableObject {
     func reportChanged() {
         refreshShared()
         if folders == nil { loadFolders() }
-        if sketch != nil, let report = engine?.report, builtAsShown(report) { sketch = nil }
+        defer { if sketch != nil, !typedShown, let report = engine?.report, builtAsShown(report) { sketch = nil } }
         guard let report = engine?.report, !sliding else { return }
         let built = Dictionary(report.values.map { ($0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
         if let asked, asked != built { return }
@@ -200,32 +201,48 @@ final class Workspace: ObservableObject {
 
     // MARK: - instant preview
 
-    // the report is for the sizes shown: the preview has done its job
-    private func builtAsShown(_ report: Report) -> Bool { report.values.allSatisfy { values[$0.key] == $0.value } }
+    // the report is for the sizes and the code shown: the preview has done its job
+    private func builtAsShown(_ report: Report) -> Bool { engine?.state?.current != false && report.values.allSatisfy { values[$0.key] == $0.value } }
 
-    // one at a time, the latest sizes next, as in the browser
-    func sketchNow() {
+    // one at a time, the latest sizes next, as in the browser. typed: asked for by a change in the code, so an answer
+    // without it isn't shown: the change needs a compile, or isn't finished
+    func sketchNow(typed: Bool = false) {
         guard instant, sketchable, let engine else { return }
-        if sketching { sketchAgain = true; return }
+        if sketching { (sketchAgain, sketchAgainTyped) = (true, sketchAgainTyped && typed); return }
         sketching = true
         let standard = Dictionary((engine.report?.values ?? []).map { ($0.key, $0.standard) }, uniquingKeysWith: { a, _ in a })
         let asked = values.filter { standard[$0.key] != $0.value }
         Task {
-            switch await engine.sketch(asked) {
+            switch await engine.sketch(asked, drafts: drafts.mapValues(\.text)) {
             case .none: sketchable = false
             case .tree(let tree) where tree.error == nil:
                 // shown even when the slider has moved on: it is newer than what is on screen, and the latest follows
-                if let report = engine.report, builtAsShown(report) { break }
+                if typed, tree.code == "older" { break }
+                typedShown = tree.code == "typed" && unsaved
+                if !typedShown, tree.code != "saved", let report = engine.report, builtAsShown(report) { sketch = nil; break }
                 sketches += 1
                 sketch = Sketch(id: sketches, tree: tree)
             default: break
             }
             sketching = false
-            if sketchAgain { sketchAgain = false; sketchNow() }
+            if sketchAgain {
+                let typed = sketchAgainTyped
+                (sketchAgain, sketchAgainTyped) = (false, true)
+                sketchNow(typed: typed)
+            }
         }
     }
 
-    func hideSketch() { sketch = nil }
+    func hideSketch() { sketch = nil; typedShown = false }
+
+    // a file changed, here or in another editor: when only numbers did, the preview shows them while the code compiles
+    func codeChanged() {
+        sketchable = true  // the code may be written with LetCAD now
+        if engine?.report != nil { sketchNow(typed: true) }
+    }
+
+    // the last good model is shown again
+    func buildFailed() { if !typedShown { sketch = nil } }
 
     // a slider held, then let go: its last value is built at once, and the report's sizes are shown again after
     func slide(_ held: Bool) {
@@ -566,6 +583,7 @@ final class Workspace: ObservableObject {
         guard let saved = engine?.files.first(where: { $0.name == name })?.text else { return }
         let base = drafts[name]?.base ?? saved
         drafts[name] = text == base ? nil : Draft(base: base, text: text)
+        sketchNow(typed: true)
     }
 
     var unsaved: Bool { !drafts.isEmpty }
@@ -575,12 +593,12 @@ final class Workspace: ObservableObject {
         guard let engine else { return }
         let drafts = drafts.filter { only == nil || $0.key == only }
         asked = nil  // the code may change the sizes: show what it builds
-        sketchable = true  // the code may be written with LetCAD now
         Task {
             for (name, draft) in drafts {
                 defer { loadFolders() }  // git sees it changed
                 if await engine.save(name, old: draft.base, new: draft.text) {
                     if self.drafts[name]?.text == draft.text { self.drafts[name] = nil }
+                    if !unsaved { typedShown = false }  // the build that is coming has them
                 } else {
                     notice = "\(name) changed on disk since you started typing. Copy your change, then reopen the file."
                 }
@@ -590,6 +608,7 @@ final class Workspace: ObservableObject {
 
     func revert() {
         if let file { drafts[file] = nil }
+        sketchNow(typed: true)
     }
 
     // MARK: - Mac integration
