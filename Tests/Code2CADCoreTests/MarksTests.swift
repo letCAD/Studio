@@ -162,4 +162,44 @@ import Testing
             """])
         #expect(scan.requirements.first?.owner == "Text")
     }
+
+    @Test func withoutALabelTheNameIsTheLabel() {
+        let scan = scanSizes(["Cube.swift": """
+            struct Cube {
+                //requirement
+                let wallThickness = 2.0
+                // requirement:
+                let side: Double = 40
+                // requirement: wall(cube)
+                let thinnest_wall = 1.2
+                // requirement: Mine
+                let named = 1.0
+                // size: 5...100
+                var innerID: Double = 40
+                // size: 3, 4, 6
+                var m3Hole: Double = 4
+                // toggle
+                var roundedCorners: Double = 1
+                // advanced: -0.5...0.5
+                var slipFit: Double = 0.2
+                // advanced: toggle
+                var vent: Double = 0
+                // color
+                var accent = "#e8994a"
+                // requirement
+                let formula = side * 2
+                // toggle
+                var flag = true
+                // size
+                var plain: Double = 3
+            }
+            """])
+        #expect(scan.problems.isEmpty)
+        #expect(scan.requirements.map { "\($0.group): \($0.label)" } == ["Cube: Wall thickness", "Cube: Side", "Cube: Thinnest wall", "Cube: Mine"])
+        #expect(scan.requirements[2].check == .wall && scan.requirements[2].parts == ["cube"])
+        #expect(scan.marks.map(\.label) == ["Inner ID", "M3 hole", "Rounded corners", "Slip fit", "Vent"])
+        #expect(scan.marks.map(\.advanced) == [false, false, false, true, true])
+        #expect(scan.marks[3].min == -0.5 && scan.marks[1].choices == [3, 4, 6])
+        #expect(scan.colors.count == 1 && scan.colors[0].parts.isEmpty)
+    }
 }

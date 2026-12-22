@@ -2,7 +2,8 @@ import Foundation
 
 // Every mark is a comment above a `var` or `let`, long as `// code2cad: requirement Cube: Side` or short as
 // `// requirement: Side`. The short one is read only on the line directly above, and only when that line and the rest of
-// the comment are what the mark needs; anything else is an ordinary comment. See shortTag
+// the comment are what the mark needs; anything else is an ordinary comment. Without a label, `// requirement` or
+// `// size: 5...100`, the name of the `var` or `let` is the label. See shortTag
 
 // a size marked in the code:
 //     // size: 0.8...6 Wall
@@ -81,7 +82,9 @@ public struct SizeScan: Sendable {
 nonisolated(unsafe) private let typeLine = /^\s*(?:(?:public|private|fileprivate|internal|final|indirect|nonisolated|@\w+)\s+)*(?:struct|extension|enum|actor|class(?!\s+(?:func|var|let|subscript)\b))\s+(\w+)/
 nonisolated(unsafe) private let childLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+)\s*=\s*(\w+)\(\)/
 nonisolated(unsafe) private let markLine = /^\s*\/\/\s*code2cad:\s*(.*?)\s*$/
-nonisolated(unsafe) private let shortLine = /^\s*\/\/\s*(?:(size|toggle|advanced|requirement|colou?r):\s+(.*?)|(colou?r))\s*$/
+nonisolated(unsafe) private let shortLine = /^\s*\/\/\s*(?:(size|toggle|advanced|requirement|colou?r):\s+(.*?)|(colou?r|requirement|toggle):?)\s*$/
+// what comes before the label, alone
+nonisolated(unsafe) private let unlabelled = /^(?:|toggle|(?:wall|gap)\s*\([^)]*\)|-?[0-9.]+\s*\.\.\.\s*-?[0-9.]+|-?[0-9.]+(?:\s*,\s*-?[0-9.]+)+)$/
 nonisolated(unsafe) private let partList = /^[^\s,]+(?:\s*,\s*[^\s,]+)*$/
 nonisolated(unsafe) private let sizeLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+):\s*Double\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)/
 nonisolated(unsafe) private let colorSpec = /^colou?r(?:\s+(.+))?$/
@@ -99,17 +102,31 @@ nonisolated(unsafe) private let specText = /^(?:toggle|(-?[0-9.]+)\s*\.\.\.\s*(-
 // an ordinary comment: a problem in the marks stops the build, so prose that happens to start like one must not be one
 private func shortTag(_ line: String, above next: String?) -> String? {
     guard let next, let found = line.firstMatch(of: shortLine) else { return nil }
-    guard let kind = found.1, let rest = found.2.map(String.init) else { return next.contains(colorLine) ? "color" : nil }
+    guard let kind = found.1 ?? found.3 else { return nil }
+    var rest = found.2.map(String.init) ?? ""
+    if kind.hasPrefix("colo") {
+        return next.contains(colorLine) && (rest.isEmpty || rest.contains(partList)) ? "color \(rest)".trimmingCharacters(in: .whitespaces) : nil
+    }
+    if rest.contains(unlabelled), let name = next.firstMatch(of: requirementLine)?.1 ?? next.firstMatch(of: sizeLine)?.1 {
+        rest += (rest.isEmpty ? "" : " ") + words(String(name))
+    }
     switch kind {
     case "requirement":
-        return !rest.isEmpty && next.contains(requirementLine) ? "requirement \(rest)" : nil
-    case "size", "toggle", "advanced":
+        return next.contains(requirementLine) ? "requirement \(rest)" : nil
+    default:
         let spec = kind == "toggle" ? "toggle \(rest)" : rest
         guard next.contains(sizeLine), spec.contains(specText) else { return nil }
         return kind == "advanced" ? "advanced \(spec)" : spec
-    default:
-        return next.contains(colorLine) && rest.contains(partList) ? "color \(rest)" : nil
     }
+}
+
+// a name in code as a label: "Wall thickness" for wallThickness, "Inner ID" for innerID
+private func words(_ name: String) -> String {
+    let parts = name.replacing(/([a-z0-9])([A-Z])/) { "\($0.1) \($0.2)" }.replacing(/([A-Z])([A-Z][a-z])/) { "\($0.1) \($0.2)" }
+        .split(whereSeparator: { $0 == " " || $0 == "_" })
+        .map { $0.count > 1 && $0 == $0.uppercased() ? String($0) : $0.lowercased() }
+    let text = parts.joined(separator: " ")
+    return text.isEmpty ? name : text.prefix(1).uppercased() + text.dropFirst()
 }
 
 // which type each line is in, by counting braces outside strings and comments
