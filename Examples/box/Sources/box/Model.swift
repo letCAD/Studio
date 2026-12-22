@@ -30,15 +30,15 @@ extension Model {
 }
 
 struct Size {
-    // size: 10...200 Box: Inside width
+    // 10...200 Box: Inside width
     var width: Double = 60
-    // size: 10...200 Box: Inside depth
+    // 10...200 Box: Inside depth
     var depth: Double = 40
-    // size: 5...150 Box: Inside height
+    // 5...150 Box: Inside height
     var height: Double = 30
-    // size: 0.8...6 Box: Wall
+    // 0.8...6 Box: Wall
     var wall: Double = 2
-    // size: 0...10 Box: Corner rounding
+    // 0...10 Box: Corner rounding
     var corner: Double = 3
     // color
     var color = "#5b8ec4"
@@ -53,13 +53,13 @@ struct Size {
 }
 
 struct Lid {
-    // size: 1...20 Height
+    // 1...20
     var height: Double = 3
-    // size: 0...1 Gap around the lid
+    // 0...1 Gap around the lid
     var gap: Double = 0.2
     // toggle: Recess for a label
     var label: Double = 1
-    // size: 1...10 Plug depth
+    // 1...10 Plug depth
     var plug: Double = 3
     // color: lid
     var color = "#e8994a"
