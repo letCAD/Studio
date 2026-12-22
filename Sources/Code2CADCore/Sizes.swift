@@ -3,15 +3,15 @@ import Foundation
 // Every mark is a comment above a `var` or `let`, long as `// code2cad: requirement Cube: Side` or short as
 // `// requirement: Side`. The short one is read only on the line directly above, and only when that line and the rest of
 // the comment are what the mark needs; anything else is an ordinary comment. Without a label, `// requirement` or
-// `// size: 5...100`, the name of the `var` or `let` is the label. See shortTag
+// `// 5...100`, the name of the `var` or `let` is the label. See shortTag
 
 // a size marked in the code:
-//     // size: 0.8...6 Wall
+//     // 0.8...6 Wall
 //     var wall: Double = 2.0
 // or `// toggle: Label recess` for 0 or 1,
-// or `// size: 3, 4, 5, 6, 8 Diameter` for one of a few values. The struct name is the group, unless `Group: ` is in
+// or `// 3, 4, 5, 6, 8 Diameter` for one of a few values. The struct name is the group, unless `Group: ` is in
 // front of the label. `// advanced: 0.1...0.5 Slip` folds it away with the tuning sizes.
-// The long forms are `// code2cad: 0.8...6 Box: Wall`, `// code2cad: toggle …` and `// code2cad: advanced 0.1...0.5 …`
+// `// size: 0.8...6 Wall` says the same. The long forms are `// code2cad: 0.8...6 Box: Wall`, `// code2cad: toggle …` and `// code2cad: advanced 0.1...0.5 …`
 public struct SizeMark: Sendable, Equatable {
     public var key, owner, field, file, group, label: String
     public var min, max, value: Double
@@ -82,7 +82,9 @@ public struct SizeScan: Sendable {
 nonisolated(unsafe) private let typeLine = /^\s*(?:(?:public|private|fileprivate|internal|final|indirect|nonisolated|@\w+)\s+)*(?:struct|extension|enum|actor|class(?!\s+(?:func|var|let|subscript)\b))\s+(\w+)/
 nonisolated(unsafe) private let childLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+)\s*=\s*(\w+)\(\)/
 nonisolated(unsafe) private let markLine = /^\s*\/\/\s*code2cad:\s*(.*?)\s*$/
-nonisolated(unsafe) private let shortLine = /^\s*\/\/\s*(?:(size|toggle|advanced|requirement|colou?r):\s+(.*?)|(colou?r|requirement|toggle):?)\s*$/
+nonisolated(unsafe) private let shortLine = /^\s*\/\/\s*(?:(size:?|toggle:|advanced:?|requirement:|colou?r:)\s+(.*?)|(colou?r|requirement|toggle):?)\s*$/
+// a slider without a keyword: a range, or a list that isn't prose like "3, 4 or 5 mm"
+nonisolated(unsafe) private let bareLine = /^\s*\/\/\s*(-?[0-9.]+\s*\.\.\.\s*-?[0-9].*?|-?[0-9.]+(?:\s*,\s*-?[0-9.]+)+(?!\s*(?:,|or\b|and\b|to\b)).*?)\s*$/
 // what comes before the label, alone
 nonisolated(unsafe) private let unlabelled = /^(?:|toggle|(?:wall|gap)\s*\([^)]*\)|-?[0-9.]+\s*\.\.\.\s*-?[0-9.]+|-?[0-9.]+(?:\s*,\s*-?[0-9.]+)+)$/
 nonisolated(unsafe) private let partList = /^[^\s,]+(?:\s*,\s*[^\s,]+)*$/
@@ -101,9 +103,16 @@ nonisolated(unsafe) private let specText = /^(?:toggle|(-?[0-9.]+)\s*\.\.\.\s*(-
 // what a short comment says in the words of the long one, `requirement Side` for `// requirement: Side`, or nil when it is
 // an ordinary comment: a problem in the marks stops the build, so prose that happens to start like one must not be one
 private func shortTag(_ line: String, above next: String?) -> String? {
-    guard let next, let found = line.firstMatch(of: shortLine) else { return nil }
-    guard let kind = found.1 ?? found.3 else { return nil }
-    var rest = found.2.map(String.init) ?? ""
+    guard let next else { return nil }
+    var kind = "size", rest = ""
+    if let found = line.firstMatch(of: shortLine), let word = found.1 ?? found.3 {
+        kind = word.filter { $0 != ":" }
+        rest = found.2.map(String.init) ?? ""
+    } else if let found = line.firstMatch(of: bareLine) {
+        rest = String(found.1)
+    } else {
+        return nil
+    }
     if kind.hasPrefix("colo") {
         return next.contains(colorLine) && (rest.isEmpty || rest.contains(partList)) ? "color \(rest)".trimmingCharacters(in: .whitespaces) : nil
     }
@@ -236,7 +245,7 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
                 continue
             }
             guard let spec = spec.firstMatch(of: specText) else {
-                scan.problems.append("\(at): write `// size: 0.5...4 Label`, `// size: 3, 4, 6 Label`, `// toggle: Label`, `// color: part` or `// requirement: Label`, or `// advanced: 0.5...4 Label` to fold a size away")
+                scan.problems.append("\(at): write `// 0.5...4 Label`, `// 3, 4, 6 Label`, `// toggle: Label`, `// color: part` or `// requirement: Label`, or `// advanced: 0.5...4 Label` to fold a size away")
                 continue
             }
             var choices: [Double]?

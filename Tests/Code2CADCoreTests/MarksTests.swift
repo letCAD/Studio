@@ -202,4 +202,53 @@ import Testing
         #expect(scan.marks[3].min == -0.5 && scan.marks[1].choices == [3, 4, 6])
         #expect(scan.colors.count == 1 && scan.colors[0].parts.isEmpty)
     }
+
+    @Test func aRangeOrAListIsASliderWithoutAKeyword() {
+        let scan = scanSizes(["Cube.swift": """
+            struct Cube {
+                // 0...15
+                var edgeRounding: Double = 7.35
+                //-10 ... 10 Lean, in degrees
+                var lean: Double = 0
+                // 3, 4, 6
+                var hole: Double = 4
+                // 2, 2.5, 3 Screw: Diameter
+                var screw: Double = 3
+                // size 5...100
+                var side: Double = 40
+                // advanced 0...0.5 Slip fit
+                var fit: Double = 0.2
+            }
+            """])
+        #expect(scan.problems.isEmpty)
+        #expect(scan.marks.map { "\($0.group): \($0.label)" } == ["Cube: Edge rounding", "Cube: Lean, in degrees", "Cube: Hole", "Screw: Diameter", "Cube: Side", "Cube: Slip fit"])
+        #expect(scan.marks[0].min == 0 && scan.marks[0].max == 15 && scan.marks[0].value == 7.35 && scan.marks[1].min == -10)
+        #expect(scan.marks[2].choices == [3, 4, 6] && scan.marks[3].choices == [2, 2.5, 3])
+        #expect(scan.marks.map(\.advanced) == [false, false, false, false, false, true])
+    }
+
+    @Test func commentsWithNumbersAreNotSliders() {
+        let scan = scanSizes(["Prose.swift": """
+            struct Plate {
+                // 3 mm
+                var one: Double = 3
+                // 3, 4 or 5 mm
+                var some: Double = 4
+                // 3, 4, 5 and 6 are standard
+                var more: Double = 4
+                // 33.1 ± 0.2
+                var cell: Double = 33.3
+                // 0...15
+                var computed: Double { 3 }
+                // 0...15
+                let fixed: Double = 3
+                // 0...15
+
+                var blank: Double = 3
+                // size of the plate
+                var plate: Double = 3
+            }
+            """])
+        #expect(scan.problems.isEmpty && scan.marks.isEmpty)
+    }
 }

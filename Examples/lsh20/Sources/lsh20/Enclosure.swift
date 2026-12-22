@@ -3,9 +3,9 @@
 struct Enclosure {
     var battery = Battery()
 
-    // size: 0...5 Case: Clearance around the battery
+    // 0...5 Case: Clearance around the battery
     var clearance: Double = 2
-    // size: 1...4 Case: Wall
+    // 1...4 Case: Wall
     var wall: Double = 2
     // advanced: 0.3...0.9 Case: Where the cap starts, from the bottom
     var split: Double = 0.7

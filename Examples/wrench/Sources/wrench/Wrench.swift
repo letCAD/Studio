@@ -3,17 +3,17 @@ import LetCAD
 // A wrench with an open end and a ring end. It is drawn flat first, by joining, rounding, growing and cutting sketches, and
 // only then made thick.
 struct Wrench: Solid {
-    // size: 7, 8, 10, 13, 17 Nut: Across flats
+    // 7, 8, 10, 13, 17 Nut: Across flats
     var size: Double = 10
-    // size: 0...0.5 Nut: Play
+    // 0...0.5 Nut: Play
     var play: Double = 0.2
-    // size: 80...180 Length, between the ends' middles
+    // 80...180 Length, between the ends' middles
     var length: Double = 110
-    // size: 5...12 Thickness
+    // 5...12
     var thickness: Double = 7
-    // size: 0...30 Tilt of the open end
+    // 0...30 Tilt of the open end
     var tilt: Double = 15
-    // size: 0...12 Rounding where the handle meets the ends
+    // 0...12 Rounding where the handle meets the ends
     var fillet: Double = 8
     var color: Color = "#c8553d"
 

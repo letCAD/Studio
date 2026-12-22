@@ -5,15 +5,15 @@ import LetCAD
 // clip it to a bag. The threads are fixed to z = 0, so the cap is drawn where it sits on the bottle, and its groove
 // fits the bottle's thread.
 struct Cap: Solid {
-    // size: 1...4 Wall
+    // 1...4
     var wall: Double = 2
-    // size: 1...4 Top
+    // 1...4
     var top: Double = 2.4
-    // size: 0.1...0.8 Fit on the thread
+    // 0.1...0.8 Fit on the thread
     var fit: Double = 0.3
-    // size: 0, 12, 18, 24, 36 Grip ribs
+    // 0, 12, 18, 24, 36 Grip ribs
     var ribs: Double = 24
-    // toggle: Loop
+    // toggle
     var loop: Double = 1
     var color: Color = "#000000"
 

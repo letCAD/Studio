@@ -3,17 +3,17 @@ import LetCAD
 // A six-sided cup that turns on its way up: one sketch, rounded, stood up with a twist, and the same sketch made smaller for
 // the inside.
 struct PenCup: Solid {
-    // size: 50...100 Cup: Width
+    // 50...100 Cup: Width
     var width: Double = 72
-    // size: 60...130 Cup: Height
+    // 60...130 Cup: Height
     var height: Double = 95
-    // size: -180...180 Cup: Twist
+    // -180...180 Cup: Twist
     var twist: Double = 60
-    // size: 1...15 Cup: Corner rounding
+    // 1...15 Cup: Corner rounding
     var corner: Double = 9
-    // size: 1.2...4 Cup: Wall
+    // 1.2...4 Cup: Wall
     var wall: Double = 2
-    // size: 0...6 Foot: How far it stands out
+    // 0...6 Foot: How far it stands out
     var foot: Double = 3
     var color: Color = "#5b8ec4"
 

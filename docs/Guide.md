@@ -111,18 +111,18 @@ func build(draft: Bool, only: Set<String>? = nil) throws -> Assembly {
 
 ```swift
 struct Body {
-    // size: 10...100 Width
+    // 10...100
     var width: Double = 40
     // toggle: Rounded corners
     var rounded: Double = 1
-    // size: 3, 4, 5, 6, 8 Screw size
+    // 3, 4, 5, 6, 8 Screw size
     var screw: Double = 4
 }
 ```
 
-That's `// size: <min>...<max> <Label>`, `// toggle: <Label>` for a 0 or 1 checkbox, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. The struct name is the group, unless you name another in front of the label: `// size: 3, 4, 5 Screw: Diameter`. Write `// advanced: 0...0.5 Slip fit` for a tuning size: it is folded away under **Advanced** at the end of its group until you open it. Only the properties marked like this become sliders.
+That's `// <min>...<max> <Label>`, `// toggle: <Label>` for a 0 or 1 checkbox, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. The struct name is the group, unless you name another in front of the label: `// 3, 4, 5 Screw: Diameter`. Write `// advanced: 0...0.5 Slip fit` for a tuning size: it is folded away under **Advanced** at the end of its group until you open it. Only the properties marked like this become sliders.
 
-The label can be left out, and the name in the code is used: `// size: 10...100` above `var wallWidth` is called "Wall width", and so are `// toggle` and `// requirement` with nothing after them.
+The label can be left out, and the name in the code is used: `// 10...100` above `var wallWidth` is called "Wall width", and so are `// toggle` and `// requirement` with nothing after them.
 
 The comment must be on the line directly above its `var` or `let`, which holds a plain number (or a `"#rrggbb"` for a colour). When it isn't, or when the comment doesn't read like one of these, it is an ordinary comment and nothing is said about it. So if a slider or a requirement doesn't show up, check those two lines.
 
@@ -130,7 +130,7 @@ The longer forms keep working, and do report what is wrong with them:
 
 | Short | Long |
 | --- | --- |
-| `// size: 10...100 Width` | `// code2cad: 10...100 Body: Width` |
+| `// 10...100 Width`, or `// size: 10...100 Width` | `// code2cad: 10...100 Body: Width` |
 | `// toggle: Rounded corners` | `// code2cad: toggle Body: Rounded corners` |
 | `// advanced: 0...0.5 Slip fit` | `// code2cad: advanced 0...0.5 Body: Slip fit` |
 | `// requirement: Side` | `// code2cad: requirement Cube: Side` |
@@ -248,7 +248,7 @@ struct Battery: Solid {
 }
 ```
 
-`LetCADParts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `// size: 3, 4, 5 Size` over `var size: Double = 3`, then `Metric(size)`.
+`LetCADParts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `// 3, 4, 5` over `var size: Double = 3`, then `Metric(size)`.
 
 A project depends on it with `.package(url: "https://github.com/letCAD/letCAD.git", branch: "main")` and `.product(name: "LetCAD", package: "letCAD")`. `c2c` compiles the model with the letCAD commit in this repository's `Package.resolved`, whatever the project's own says; `swift package update letCAD` here takes the newest. To change letCAD and see it in the viewer, set `LETCAD_HOME` to your checkout of it, in a folder called `letCAD`, for both `swift build` and `c2c`.
 

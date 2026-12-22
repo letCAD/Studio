@@ -3,21 +3,21 @@ import LetCAD
 // A snap-in cover for the cam lock of flat-pack furniture, the kind that came loose in the bag: a flat domed head on
 // the panel, and a split skirt below it whose barb clicks under the rim of the cam's hole. The panel's face is z = 0.
 struct CamCover: Solid {
-    // size: 12, 15, 20, 25 Cam: Hole diameter
+    // 12, 15, 20, 25 Cam: Hole diameter
     var hole: Double = 12
-    // size: 2...6 Cam: Depth down to the cam
+    // 2...6 Cam: Depth down to the cam
     var depth: Double = 4.9
 
-    // size: 14...32 Cover: Diameter
+    // 14...32 Cover: Diameter
     var diameter: Double = 19.25
-    // size: 0.8...3 Cover: Height
+    // 0.8...3 Cover: Height
     var height: Double = 2.1
 
-    // size: 0...0.6 Clip: Barb
+    // 0...0.6 Clip: Barb
     var barb: Double = 0.25
-    // size: 0.6...2 Clip: Wall
+    // 0.6...2 Clip: Wall
     var wall: Double = 1.2
-    // size: 2, 4, 6 Clip: Slots
+    // 2, 4, 6 Clip: Slots
     var slots: Double = 4
 
     var color: Color = "#f2efe8"

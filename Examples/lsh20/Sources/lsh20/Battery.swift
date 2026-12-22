@@ -3,9 +3,9 @@ import LetCAD
 // Saft LSH20, a 3.6 V lithium D cell, standing upright on its minus end.
 // Sizes from Saft's datasheet, at their largest, so the case fits every cell.
 struct Battery: Solid {
-    // size: 20...40 Diameter
+    // 20...40
     var diameter: Double = 33.3  // 33.1 ± 0.2
-    // size: 40...80 Height
+    // 40...80
     var height: Double = 61.5  // with the plus button
     var color: Color = "#1a9661"
 

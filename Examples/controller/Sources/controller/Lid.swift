@@ -3,7 +3,7 @@ import LetCAD
 
 // The flat lid, standing on z = 0, with a counterbore in each corner so the button heads sit flush
 struct Lid: Solid {
-    // size: 2...8 Thickness
+    // 2...8
     var thickness: Double = 4
     // color
     var color = "#e8994a"

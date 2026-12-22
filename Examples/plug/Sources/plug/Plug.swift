@@ -4,23 +4,23 @@ import LetCAD
 // A domed head sits on the panel, the stem below it grips the hole with four ribs and a split
 // that lets it squeeze in. The panel's face is z = 0.
 struct Plug: Solid {
-    // size: 3...12 Hole: Diameter
+    // 3...12 Hole: Diameter
     var hole: Double = 5
-    // size: 4...20 Hole: Depth
+    // 4...20 Hole: Depth
     var depth: Double = 12
 
-    // size: 6...25 Head: Diameter
+    // 6...25 Head: Diameter
     var headDiameter: Double = 12
-    // size: 0.8...4 Head: Height
+    // 0.8...4 Head: Height
     var headHeight: Double = 2
-    // size: 0...1 Head: Dome, as a share of the height
+    // 0...1 Head: Dome, as a share of the height
     var dome: Double = 0.7
 
-    // size: 3...15 Stem: Length
+    // 3...15 Stem: Length
     var length: Double = 8
-    // size: 0...0.6 Stem: Rib grip, past the hole
+    // 0...0.6 Stem: Rib grip, past the hole
     var grip: Double = 0.25
-    // size: 0...3 Stem: Ribs, in pairs
+    // 0...3 Stem: Ribs, in pairs
     var ribPairs: Double = 2
     // toggle: Stem: Split
     var split: Double = 1
