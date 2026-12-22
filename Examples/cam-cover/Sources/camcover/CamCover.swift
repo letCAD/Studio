@@ -7,14 +7,10 @@ struct CamCover: Solid {
     let height = 2.1
     let wall = 1.2
 
-    // 12, 15, 20, 25
-    var hole = 12
-    // 2...6
-    var depth = 4.9
-    // 14...32
-    var diameter = 19.25
-    // 0...0.6
-    var barb = 0.25
+    var hole = 12         // 12, 15, 20, 25
+    var depth = 4.9       // 2...6
+    var diameter = 19.25  // 14...32
+    var barb = 0.25       // 0...0.6
 
     var skirt: Double { hole / 2 - 0.1 }  // slides in, the barb does the holding
     var length: Double { depth - 0.3 }  // stops short of the cam

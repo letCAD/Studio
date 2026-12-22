@@ -5,8 +5,7 @@ struct Screws {
 
     let post = 2  // the wall around the insert
 
-    // 3, 4, 5
-    var size = 3
+    var size = 3  // 3, 4, 5
 
     var thread: Metric { Metric(size) }
     var insert: HeatSetInsert { HeatSetInsert(thread) }

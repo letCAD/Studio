@@ -10,12 +10,9 @@ struct Bottle: Solid {
     let pitch = 3
     let threadDepth = 1.2
 
-    // 35...90
-    var diameter = 56
-    // 60...220
-    var height = 140
-    // 0.8...3
-    var wall = 1.6
+    var diameter = 56  // 35...90
+    var height = 140   // 60...220
+    var wall = 1.6     // 0.8...3
 
     var neckRadius: Double { neckDiameter / 2 }
     var neckStart: Double { height - neckHeight }

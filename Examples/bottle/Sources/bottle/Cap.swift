@@ -8,10 +8,8 @@ struct Cap: Solid {
     let wall = 2
     let top = 2.4
 
-    // 0.1...0.8
-    var fit = 0.3
-    // 12, 18, 24, 36
-    var ribs = 24
+    var fit = 0.3  // 0.1...0.8
+    var ribs = 24  // 12, 18, 24, 36
 
     let bottle: Bottle
 

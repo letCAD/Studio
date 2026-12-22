@@ -5,12 +5,9 @@ struct Housing: Solid {
     let color = "#5b8ec4"
     let wall = 2
 
-    // 40...150
-    var width = 70
-    // 30...120
-    var depth = 50
-    // 15...80
-    var height = 28
+    var width = 70   // 40...150
+    var depth = 50   // 30...120
+    var height = 28  // 15...80
 
     let screws: Screws
 

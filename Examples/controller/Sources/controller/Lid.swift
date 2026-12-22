@@ -4,8 +4,7 @@ struct Lid: Solid {
 
     let color = "#e8994a"
 
-    // 2...8
-    var thickness = 4
+    var thickness = 4  // 2...8
 
     let housing: Housing
 

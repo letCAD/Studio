@@ -11,14 +11,10 @@ struct PhoneStand: Solid {
     let plug = 14
     let shelf = 22  // how far up the back it is, for the plug to bend under it
 
-    // 50...100
-    var width = 70
-    // 70...120
-    var height = 95
-    // 15...35
-    var lean = 25
-    // 8...16
-    var phone = 11
+    var width = 70   // 50...100
+    var height = 95  // 70...120
+    var lean = 25    // 15...35
+    var phone = 11   // 8...16
 
     var angle: Double { lean * .pi / 180 }
     var line: Double { -depth * 0.2 }  // where the back meets the ground

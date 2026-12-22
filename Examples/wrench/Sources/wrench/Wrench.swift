@@ -6,14 +6,10 @@ struct Wrench: Solid {
     let play = 0.2
     let fillet = 8
 
-    // 7, 8, 10, 13, 17
-    var size = 10
-    // 80...180
-    var length = 110
-    // 5...12
-    var thickness = 7
-    // 0...30
-    var tilt = 15
+    var size = 10      // 7, 8, 10, 13, 17
+    var length = 110   // 80...180
+    var thickness = 7  // 5...12
+    var tilt = 15      // 0...30
 
     var body: some Solid {
         let openEnd = Circle(d: size * 2.3).at(x: -length / 2)
