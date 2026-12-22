@@ -50,6 +50,7 @@ public struct Report: Codable {
     public var anchors: [String: [Double]]?
     public var clearance: Clearance? = nil  // nil in drafts and focused builds, which aren't checked
     public var requirements: [Requirement]? = nil  // the code's `code2cad: requirement`s, checked in exact builds of everything
+    public var constants: [ConstantMark]? = nil  // the numbers the code keeps in a `let`, only shown
 
     func write(to folder: URL) throws {
         try JSONEncoder().encode(self).write(to: folder.appendingPathComponent("report.json"), options: .atomic)
@@ -65,7 +66,7 @@ func progress(_ step: String, _ done: Int, _ total: Int, since: Date) {
     fflush(stdout)
 }
 
-public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], colors: [ColorMark] = [], into out: URL, draft: Bool, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
+public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], constants: [ConstantMark] = [], colors: [ColorMark] = [], into out: URL, draft: Bool, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
     let started = launched
     var steps: [String: Double] = [:]
     var stepStart = Date()
@@ -180,6 +181,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
             report.requirements = uncheckedRequirements(requirements)
         }
     }
+    if !constants.isEmpty { report.constants = constants }
     report.steps = steps
     report.layers = layers
     report.notes = a.notes

@@ -56,10 +56,20 @@ public struct RequirementMark: Sendable, Equatable, Codable {
     public var line: Int  // of the let or var, from 0
 }
 
+// a number kept in a `let`, without a comment: `let side = 34.0` in a type, or beside the types. Listed in the viewer for
+// what it is, never a slider. A `let` with a requirement above it is only a requirement, and those inside a function or a
+// `body`, formulas, texts and colours are left out: the text alone doesn't say what they come to, or they aren't numbers
+public struct ConstantMark: Sendable, Equatable, Codable {
+    public var key, field, file, group, label: String  // the group is the type it is in, empty beside the types
+    public var value: Double  // as written, in mm, degrees or a count: the code doesn't say
+    public var line: Int  // of the let, from 0
+}
+
 public struct SizeScan: Sendable {
     public var marks: [SizeMark] = []
     public var colors: [ColorMark] = []
     public var requirements: [RequirementMark] = []
+    public var constants: [ConstantMark] = []
     public var problems: [String] = []
     public var children: [String: [(name: String, type: String)]] = [:]  // `var name = Type()` in each struct
 
@@ -98,6 +108,8 @@ nonisolated(unsafe) private let requirementSpec = /^requirement(?:\s+(wall|gap)(
 // in the short form `wall` and `gap` need their parentheses, so `// requirement: wall thickness` is only a label
 nonisolated(unsafe) private let shortRequirementSpec = /^requirement(?:\s+(wall|gap)\s*\(([^)]*)\))?(?:\s+(?:([^:]+?):\s+)?(.+))?$/
 nonisolated(unsafe) private let requirementLine = /^\s*(?:(?:public|private|fileprivate|internal|static|nonisolated)\s+)*(?:let|var)\s+(\w+)(?:\s*:\s*(?:Double|Int|Float|CGFloat))?\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)\s*(?:\/\/.*)?$/
+nonisolated(unsafe) private let letLine = /^\s*(?:(?:public|package|private|fileprivate|internal|static|final|nonisolated(?:\(unsafe\))?|@\w+)\s+)*let\s+(.+)$/
+nonisolated(unsafe) private let constant = /^\s*(\w+)\s*(?::\s*(?:Double|Float|CGFloat|U?Int[0-9]*)\s*)?=\s*([-+]?[0-9][0-9_]*(?:\.[0-9][0-9_]*)?(?:[eE][-+]?[0-9]+)?)\s*$/
 nonisolated(unsafe) private let specText = /^(?:toggle|(-?[0-9.]+)\s*\.\.\.\s*(-?[0-9.]+)|(-?[0-9.]+(?:\s*,\s*-?[0-9.]+)+))\s+(?:([^:]+?):\s+)?(.+)$/
 
 // what a short comment says in the words of the long one, `requirement Side` for `// requirement: Side`, or nil when it is
@@ -144,6 +156,9 @@ private struct Nesting {
     private var waiting: String?  // a type whose brace hasn't come yet
     private var comments = 0, inText = false  // a block comment, a \"\"\" string
 
+    // directly in a type or in the file, not in a function, a `body` or a comment
+    var isAtMembers: Bool { comments == 0 && !inText && waiting == nil && (open.last ?? "") != nil }
+
     var owner: String { waiting ?? open.last { $0 != nil }.flatMap { $0 } ?? "" }
 
     mutating func declares(_ line: String) {
@@ -178,6 +193,28 @@ private struct Nesting {
     }
 }
 
+// the numbers a line keeps in a `let`, several for `let wall = 4.0, foot = 6.0`
+private func constants(in line: String) -> [(name: String, value: Double)] {
+    guard let found = line.firstMatch(of: letLine) else { return [] }
+    var pieces = [""], depth = 0, quoted = false
+    var rest = found.1
+    while let c = rest.first, quoted || !(rest.hasPrefix("//") || rest.hasPrefix("/*") || c == ";") {
+        if quoted, c == "\\" {
+            rest = rest.dropFirst(2)
+            continue
+        }
+        if c == "\"" { quoted.toggle() }
+        if !quoted, "([{".contains(c) { depth += 1 }
+        if !quoted, ")]}".contains(c) { depth -= 1 }
+        if c == ",", depth == 0, !quoted { pieces.append("") } else { pieces[pieces.count - 1].append(c) }
+        rest = rest.dropFirst()
+    }
+    return pieces.compactMap { piece in
+        guard let one = piece.firstMatch(of: constant), let value = Double(one.2.filter { $0 != "_" }) else { return nil }
+        return (String(one.1), value)
+    }
+}
+
 public func scanSizes(_ files: [String: String]) -> SizeScan {
     var scan = SizeScan()
     for (file, text) in files.sorted(by: { $0.key < $1.key }) {
@@ -202,6 +239,11 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
                let found = line.firstMatch(of: colorProperty) {
                 let column = line.utf16.distance(from: line.startIndex, to: found.2.startIndex)
                 scan.colors.append(ColorMark(key: "\(owner).color", owner: owner, field: "color", file: file, value: String(found.2), parts: [], line: i, column: column))
+            }
+            if !(pending?.spec.hasPrefix("requirement") ?? false), nesting.isAtMembers {
+                scan.constants += constants(in: line).map {
+                    ConstantMark(key: "\(file):\(i + 1):\($0.name)", field: $0.name, file: file, group: owner, label: words($0.name), value: $0.value, line: i)
+                }
             }
             guard let mark = pending, !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
             pending = nil

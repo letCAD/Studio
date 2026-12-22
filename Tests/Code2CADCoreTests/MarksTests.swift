@@ -145,6 +145,62 @@ import Testing
         #expect(scan.requirements.first?.check == nil && scan.requirements.first?.label == "wall thickness")
     }
 
+    @Test func numbersInALetAreConstants() {
+        let scan = scanSizes(["Stand.swift": """
+            import LetCAD
+            let clearance = 0.2
+            struct Stand: Solid {
+                let side = 34.0
+                let ribs = 6  // around the foot
+                private let wallThickness: Double = 4, foot = -6.5, name = "a, b", lip = 1_000.5
+                static let innerID: Int = 8
+                // 33.1 ± 0.2
+                let cell = 33.3
+                // requirement
+                let width = 25.0
+                // code2cad: requirement Stand: Height
+
+                let height = 95.0
+                // size: 1...5
+                var size: Double = 3
+                var plain: Double = 3
+                let formula = 2.0 * 3
+                let range = 1...5, list = [1, 2], point = Point(1, 2)
+                let color: Color = "#e8994a"
+                let on = true
+                // let commented = 1.0
+                /*
+                let blockComment = 1.0
+                */
+                let text = \"\"\"
+                    let inText = 1.0
+                    \"\"\"
+                var body: some Solid {
+                    let local = 2.0
+                    Box(side) { let nested = 1.0 }
+                }
+                func f() {
+                    let local = 2.0
+                }
+                struct Foot {
+                    let depth = 3.0
+                }
+                let last = 1.0
+            }
+            extension Stand
+            {
+                static let brace = 2.0
+            }
+            """])
+        #expect(scan.problems.isEmpty)
+        #expect(scan.constants.map { "\($0.group): \($0.label) \(numberText($0.value))" } == [
+            ": Clearance 0.2", "Stand: Side 34", "Stand: Ribs 6", "Stand: Wall thickness 4", "Stand: Foot -6.5", "Stand: Lip 1000.5", "Stand: Inner ID 8",
+            "Stand: Cell 33.3", "Foot: Depth 3", "Stand: Last 1", "Stand: Brace 2",
+        ])
+        #expect(scan.requirements.map(\.field) == ["width", "height"] && scan.marks.map(\.field) == ["size"])
+        #expect(scan.constants[1].line == 3 && Set(scan.constants.map(\.key)).count == scan.constants.count)
+    }
+
     @Test func bracesInTextAndCommentsDontEndAType() {
         let scan = scanSizes(["Text.swift": """
             struct Text
