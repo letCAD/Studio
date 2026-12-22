@@ -7,7 +7,7 @@ struct Lid: Solid {
     // 2...8
     var thickness = 4
 
-    var housing = Housing()  // set by the Model
+    let housing: Housing
 
     var body: some Solid {
         Box(housing.outerWidth, housing.outerDepth, thickness)

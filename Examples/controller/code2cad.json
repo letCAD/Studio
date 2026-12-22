@@ -1,9 +1,6 @@
 {
   "title": "Controller box on a 2020 rail",
-  "groups": ["Housing", "Screws", "Lid"],
   "layers": [
-    { "label": "Housing", "color": "#5b8ec4", "code": ["Housing.swift", "struct Housing"], "parts": ["housing"] },
-    { "label": "Lid", "color": "#e8994a", "code": ["Lid.swift", "struct Lid"], "parts": ["lid"] },
     { "label": "Hardware", "color": "#9aa3ad", "printed": false, "parts": ["screws", "inserts", "mount screws"] },
     { "label": "Rail", "color": "#c8ccd2", "printed": false, "parts": ["rail"] }
   ],

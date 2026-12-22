@@ -1,8 +1,4 @@
 {
   "title": "Screw-top bottle",
-  "layers": [
-    { "label": "Bottle", "color": "#7fb8d8", "code": ["Bottle.swift", "struct Bottle"], "parts": ["bottle"] },
-    { "label": "Cap", "color": "#e8994a", "code": ["Cap.swift", "struct Cap"], "parts": ["cap"] }
-  ],
   "parts": [{ "match": "cap", "explode": [0, 0, 40] }]
 }

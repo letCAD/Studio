@@ -12,7 +12,7 @@ struct Housing: Solid {
     // 15...80
     var height = 28
 
-    var screws = Screws()  // set by the Model
+    let screws: Screws
 
     var outerWidth: Double { width + 2 * wall }
     var outerDepth: Double { depth + 2 * wall }
