@@ -43,8 +43,9 @@ struct CubeInBox: Assembly {
 }
 ```
 
-- **Instant preview.** The model follows the slider, then the exact solid replaces it.
-- **Code and model, linked.** Click a part to see its code. Let go of a slider and the new value is in your Swift file.
+- **Code and sliders, both ways.** Let go of a slider and the new number is in your Swift file. Change the number in the code and the slider and the model follow.
+- **Instant preview.** The model follows while you drag or type, then the exact solid replaces it.
+- **Click a part, see its code.**
 - **Click an edge, get the rule.** ⌥-click writes the `edges:` that a rounding or chamfer needs.
 - **Checked every time.** Watertight solids, clashes, clearances, and your own requirements such as the thinnest wall.
 - **Ready to print.** STL and STEP for each part, and one STEP assembly for other CAD apps.
