@@ -9,6 +9,7 @@ struct EngineState: Decodable {
     let base: String?  // where the shown model's files are served, /out/ or /preview/<name>/
     let report: Report?
     let code: Double  // changes when a source file does
+    var current: Bool?  // the model shown was built from the code as it is now
     var colors: [ColorMark]?  // marked in the code, painted over the report's colours
 }
 

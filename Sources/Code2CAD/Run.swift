@@ -3,7 +3,7 @@ import Foundation
 import OCCTSwift
 
 // The generated runner: `build <folder> [--params file] [--draft] [--defaults file]`, `view [port]` or `sketch`, in the project folder
-public func run<D: Design>(_ design: D.Type, project: String, folder: String, sources: String, module: String, code2cad: String) -> Never {
+public func run<D: Design>(_ design: D.Type, project: String, folder: String, sources: String, module: String, code2cad: String, numbers: ToldNumbers? = nil) -> Never {
     let launched = Date()
     var arguments = Array(CommandLine.arguments.dropFirst())
     func take(_ flag: String) -> Bool {
@@ -54,7 +54,7 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
             print(report.problems.isEmpty ? (draft ? "draft built, not checked" : "all checks passed") : "PROBLEMS: " + report.problems.joined(separator: "; "))
             exit(report.problems.isEmpty ? 0 : 1)
         case "sketch":
-            sketch(design)
+            sketch(design, numbers)
         case "pick":
             pick(design)
         default:
@@ -74,9 +74,18 @@ private struct SketchRequest: Decodable {
     let values: [String: Double]
     let defaults: [String: Double]?  // sizes in newer code than this program
     let only: [String]?  // the parts focused in the viewer, nil for all
+    let numbers: [String: String]?  // told to a program made of LiveCode: the numbers that are others in newer code, by their place
 }
 
-private func sketch<D: Design>(_ design: D.Type) -> Never {
+// how a program made of LiveCode is told the numbers in newer code
+public struct ToldNumbers {
+    let tell: ([Int: String]) -> Void
+    let missed: () -> Bool  // one couldn't be told since: 3.5 where the code counts
+
+    public init(tell: @escaping ([Int: String]) -> Void, missed: @escaping () -> Bool) { (self.tell, self.missed) = (tell, missed) }
+}
+
+private func sketch<D: Design>(_ design: D.Type, _ numbers: ToldNumbers?) -> Never {
     Messenger.setDefaultTraceLevel(.warning)
     func answer(_ json: String) {
         print("SKETCH\t" + json)
@@ -85,9 +94,13 @@ private func sketch<D: Design>(_ design: D.Type) -> Never {
     while let line = readLine() {
         do {
             let request = try JSONDecoder().decode(SketchRequest.self, from: Data(line.utf8))
+            let told = (request.numbers ?? [:]).map { (Int($0.key) ?? -1, $0.value) }
+            numbers?.tell(Dictionary(told, uniquingKeysWith: { a, _ in a }))
             let standard = try D(values: request.defaults ?? [:], checked: false)
             let model = try D(values: request.values, on: standard)
-            answer(model.preview(only: request.only.map(Set.init)) ?? #"{"none":true}"#)
+            let preview = model.preview(only: request.only.map(Set.init)) ?? #"{"none":true}"#
+            if numbers?.missed() == true { throw BuildError("a whole number in the code can't be tried as a decimal one") }
+            answer(preview)
         } catch {
             let text = String(decoding: (try? JSONEncoder().encode(["error": "\(error)"])) ?? Data(), as: UTF8.self)
             answer(text)

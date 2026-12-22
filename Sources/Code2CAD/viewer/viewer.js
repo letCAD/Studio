@@ -28,7 +28,10 @@ scene.add(camera);
 const sketchView = new SketchView(scene, renderer.capabilities.maxFragmentUniforms);  // the instant preview
 sketchView.lamp = lamp;
 let sketchable = true;  // false when the model isn't written with LetCAD, until the code changes
-let sketching = false, sketchAgain = false;
+let sketching = false, sketchAgain = false, sketchAgainTyped = true;
+let typedShown = false;  // the preview has numbers typed and not saved, which no build has
+let codeBuilt = true;  // the model on screen was built from the code as it is now
+let trying;  // while a number is open in the code: its file, as { file, text }, with what it says now
 let sketched = new Set();  // the parts the preview draws, whose meshes are hidden meanwhile
 
 const plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
@@ -582,7 +585,7 @@ async function show(state) {
   makeLayers(report);
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], lines[i], i + 1));
-  if (sketchView.tree && builtAsShown(report)) hideSketch();  // the model for these sizes is here
+  if (sketchView.tree && !typedShown && builtAsShown(report)) hideSketch();  // the model for these sizes is here
   fitShapes.forEach(g => g.dispose());
   fitShapes = new Map(overlaps.map((f, i) => [f, overlapShapes[i]]));
   fit = report.clearance && { ...report.clearance, title: report.title };
@@ -1119,24 +1122,36 @@ let holding = false;
 $('sizes').addEventListener('pointerdown', () => { holding = true; });
 for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => { holding = false; }, true);
 
-// ---- instant preview: the model drawn on the GPU from its LetCAD tree, while a slider moves and until the draft is built
+// ---- instant preview: the model drawn on the GPU from its LetCAD tree, while a slider moves or a number in the code changes, and until the draft is built
 
-const builtAsShown = report => report.values.every(v => Number(inputs.get(v.key)?.number.value) === v.value);
+const builtAsShown = report => codeBuilt && report.values.every(v => Number(inputs.get(v.key)?.number.value) === v.value);
 
-async function sketch() {
+// typed: asked for by a change in the code, so an answer without it isn't shown: the change needs a compile, or isn't finished
+async function sketch(typed = false) {
   if (!sketchable || !$('instant').checked) return;
-  if (sketching) { sketchAgain = true; return; }  // one at a time, the latest sizes next
+  if (sketching) { sketchAgain = true; sketchAgainTyped &&= typed; return; }  // one at a time, the latest sizes next
   sketching = true;
   try {
-    const response = await post('/sketch', current());
+    const texts = Object.fromEntries([...drafts].map(([file, d]) => [file, d.text]));
+    const number = trying?.();
+    if (number) texts[number.file] = number.text;
+    const response = await post('/sketch', { values: current(), drafts: texts });
     const tree = response.ok ? await response.json() : null;
     if (tree?.none) sketchable = false;
     // shown even when the slider has moved on meanwhile, as it always has during a drag: it is newer than what is
     // on screen, and the next answer, for the latest sizes, follows straight after
-    else if (tree && !tree.error && !(shown.report && builtAsShown(shown.report))) showSketch(tree);
+    else if (tree && !tree.error && !(typed && tree.code === 'older')) {
+      typedShown = tree.code === 'typed' && (drafts.size > 0 || !!trying?.());
+      if (typedShown || tree.code === 'saved' || !(shown.report && builtAsShown(shown.report))) showSketch(tree);
+      else if (sketchView.tree) { hideSketch(); arrange(); }
+    }
   } catch { /* the builder is away, the poll says so */ }
   sketching = false;
-  if (sketchAgain) { sketchAgain = false; sketch(); }
+  if (sketchAgain) {
+    const typed = sketchAgainTyped;
+    [sketchAgain, sketchAgainTyped] = [false, true];
+    sketch(typed);
+  }
 }
 
 function showSketch(tree) {
@@ -1146,7 +1161,7 @@ function showSketch(tree) {
   loading();  // the preview is what the loader was waiting to show
   const badge = $('instant-badge');
   badge.hidden = false;
-  badge.querySelector('span').textContent = $('live').checked ? 'approximate, the exact model is on its way' : 'approximate, Rebuild makes the exact model';
+  badge.querySelector('span').textContent = typedShown ? 'approximate, save the code for the exact model' : $('live').checked ? 'approximate, the exact model is on its way' : 'approximate, Rebuild makes the exact model';
   const notes = [...new Set(tree.issues ?? [])];
   const kept = (tree.parts ?? []).filter(p => p.opaque).map(p => p.name.replaceAll('_', ' '));
   if (kept.length) notes.push(`Shown from the last build: ${kept.join(', ')}`);
@@ -1183,6 +1198,7 @@ function keepUp(time) {
 
 function hideSketch() {
   sketchView.hide();
+  typedShown = false;
   slowFrames = 0;
   if (renderer.getPixelRatio() !== sharp) renderer.setPixelRatio(sharp);
   sketched = new Set();
@@ -1224,8 +1240,13 @@ async function poll() {
       waiting = false;
       setTimeout(rebuild);
     }
-    if (state.code !== codeVersion) { sketchable = true; await loadCode(state.code); }
-    if (sketchView.tree && error && !building) { hideSketch(); arrange(); }  // the build failed, the last good model is shown
+    codeBuilt = state.current !== false;
+    if (state.code !== codeVersion) {
+      sketchable = true;
+      await loadCode(state.code);
+      if (shown.report) sketch(true);  // here or in another editor: when only numbers changed, shown while the code compiles
+    }
+    if (sketchView.tree && !typedShown && error && !building) { hideSketch(); arrange(); }  // the build failed, the last good model is shown
     setColors(state.colors ?? []);
     markError(error);
     if (report) {
@@ -1247,7 +1268,7 @@ async function poll() {
       }
     }
     mark();
-    loading(building === 'code' ? 'Compiling your code…' : building === 'draft' && !sketchView.tree ? 'Building draft…' : !report && building ? 'Loading model…' : '');
+    loading(building === 'code' && !sketchView.tree ? 'Compiling your code…' : building === 'draft' && !sketchView.tree ? 'Building draft…' : !report && building ? 'Loading model…' : '');
     if (state.steps) buildSteps = state.steps;
     drawSteps(building && (building !== 'exact' || !report) ? state.steps : null);
     const step = state.steps?.find(s => s.state === 'active');
@@ -1257,7 +1278,7 @@ async function poll() {
     const stale = report && report.values.some(v => Number(inputs.get(v.key).number.value) !== v.value);
     const status = $('status');
     status.className = building ? 'busy' : error ? 'bad' : '';
-    status.textContent = building === 'code' ? 'Compiling your code…'
+    status.textContent = building === 'code' ? (sketchView.tree ? 'Instant preview shown, compiling your code…' : 'Compiling your code…')
       : building === 'draft' ? (sketchView.tree ? 'Instant preview shown, building draft…' : 'Building draft…')
       : building ? `${sketchView.tree ? 'Instant preview' : 'Draft'} shown, exact model: ${step ? step.label.replace(/^./, c => c.toLowerCase()) + (step.total > 1 ? ` ${Math.min(step.done + 1, step.total)}/${step.total}` : '') : 'building'}…`
       : error ? 'Build failed, showing the last good model'
@@ -1477,6 +1498,7 @@ editor.addEventListener('input', () => {
   const tab = [...$('files').children].find(b => b.dataset.file === file);
   tab?.classList.toggle('unsaved', drafts.has(file));
   showBar();
+  sketch(true);
 });
 editor.addEventListener('keydown', e => {
   if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
@@ -1554,6 +1576,7 @@ async function saveDraft(file = shownFile) {
     return false;
   }
   if (drafts.get(file) === draft) drafts.delete(file);  // unless typed into meanwhile
+  if (!drafts.size) typedShown = false;  // the build that is coming has them
   code.set(file, draft.text);
   drawCode();
   return true;
@@ -1568,6 +1591,7 @@ $('save-code').onclick = () => saveDraft();
 $('discard-code').onclick = () => {
   drafts.delete(shownFile);
   drawCode();
+  sketch(true);
   editor.focus({ preventScroll: true });
 };
 addEventListener('beforeunload', e => { if (drafts.size) e.preventDefault(); });
@@ -1658,22 +1682,37 @@ function editNumber(number) {
   const place = { file: shownFile, line: [...$('source').children].indexOf(number.closest('div')), column: Number(number.dataset.column), old };
   const typed = number.closest('div').textContent.includes(': Double = ');
   const input = Object.assign(document.createElement('input'), { value: shown, inputMode: 'decimal', ariaLabel: `New value for ${shown}` });
-  const fit = () => { input.style.width = `${input.value.length + 2}ch`; };
+  const fit = () => { input.style.width = `${input.value.length + 2}ch`; if (trying) sketch(true); };
   const key = [...inputs.keys()].find(k => { const p = placeOf(k); return p?.file === place.file && p.line === place.line; });
   const size = key && inputs.get(key);
   const pop = !size || size.box ? null : size.choices ? codeChoices(size, input, () => fit()) : codeSlider(size, input, () => fit());
   let open = true;
   editing = true;
   notice = '';
+  const written = () => {
+    const text = input.value.trim().replace(',', '.');
+    return old.includes('.') && /^\d+$/.test(text) && !typed ? text + '.0' : text; // else Swift may divide whole numbers
+  };
+  const isNumber = text => /^\d{1,6}(\.\d{1,6})?$/.test(text);
+  // the file with the number as it is now, for the preview; a size's slider that has it already shows it itself
+  const attempt = () => {
+    const text = written(), lines = code.get(place.file)?.split('\n');
+    if (!lines || text === old || !isNumber(text) || (size && Number(size.number.value) === Number(text))) return;
+    const line = lines[place.line];
+    lines[place.line] = line.slice(0, place.column) + text + line.slice(place.column + old.length);
+    return { file: place.file, text: lines.join('\n') };
+  };
   const close = async keep => {
     if (!open) return;
     open = false;
+    trying = undefined;
+    typedShown = false;
     pop?.close(keep);
     if (pop) removeEventListener('pointerdown', outside, true);
-    let text = input.value.trim().replace(',', '.');
-    if (old.includes('.') && /^\d+$/.test(text) && !typed) text += '.0'; // else Swift may divide whole numbers
+    const text = written();
     const change = keep && text !== old;
-    const valid = /^\d{1,6}(\.\d{1,6})?$/.test(text);
+    const valid = isNumber(text);
+    if (!change || !valid) sketch(true);  // back to the code as it is
     number.textContent = change && valid ? text : shown;
     input.replaceWith(number);
     editing = false;
@@ -1706,6 +1745,7 @@ function editNumber(number) {
   };
   number.replaceWith(input);
   fit();
+  trying = attempt;
   input.select();
 }
 // a size's slider under its number in the code: dragging tries the value like the panel's slider, closing saves it to the code

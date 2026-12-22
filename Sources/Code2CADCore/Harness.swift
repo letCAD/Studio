@@ -9,6 +9,10 @@ public struct Project: Sendable {
     public var harness: URL { root.appendingPathComponent(".build/code2cad-harness") }
     public var runnerName: String { "code2cad-runner-\(module)" }
     public var runner: URL { harness.appendingPathComponent(".build/debug/\(runnerName)") }
+    // the same model with the numbers in its code asked for, only for the instant preview, see LiveCode
+    var liveModule: String { "\(module)_Live" }
+    public var liveName: String { "code2cad-live-\(module)" }
+    public var live: URL { harness.appendingPathComponent(".build/debug/\(liveName)") }
 
     public init(root: URL, folder: URL, sources: URL, module: String) {
         self.root = root.standardizedFileURL
@@ -98,9 +102,16 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
     for model in models {
         targets.append("        .target(name: \(literal(model.module)), dependencies: [\(uses(model.module).joined(separator: ", "))], path: \(literal("Sources/" + model.module)), exclude: \(excluded(model.sources, also: ["main.swift"]))),")
         // a model written with LetCAD gets the instant preview, which needs the library in the runner too
-        let shapes = previewBody(model) == nil ? "" : ", .product(name: \"LetCAD\", package: \"letCAD\")"
+        let previewed = previewBody(model) != nil
+        let shapes = previewed ? ", .product(name: \"LetCAD\", package: \"letCAD\")" : ""
         targets.append("        .executableTarget(name: \(literal(model.runnerName)), dependencies: [\(literal(model.module)), .product(name: \"Code2CAD\", package: \(literal(code2cad.lastPathComponent)))\(shapes)], path: \(literal("Sources/" + model.runnerName))),")
         links.append((model.module, model.sources))
+        if previewed {
+            targets.append("        .target(name: \(literal(model.liveModule)), dependencies: [\(uses(model.module).joined(separator: ", "))], path: \(literal("Sources/" + model.liveModule))),")
+            targets.append("        .executableTarget(name: \(literal(model.liveName)), dependencies: [\(literal(model.liveModule)), .product(name: \"Code2CAD\", package: \(literal(code2cad.lastPathComponent)))\(shapes)], path: \(literal("Sources/" + model.liveName))),")
+            // the package can't be read without its files; the viewer writes them again before it compiles them
+            if !FileManager.default.fileExists(atPath: harness(model, model.liveName).appendingPathComponent("main.swift").path) { _ = try? writeLive(model, code2cad: code2cad) }
+        }
     }
     let package = """
     // swift-tools-version: 6.1
@@ -141,6 +152,48 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
     try update(harness.appendingPathComponent("Package.swift"), package)
     try pinLetCAD(harness, code2cad: code2cad)
     return problemsFound
+}
+
+private func harness(_ project: Project, _ target: String) -> URL { project.harness.appendingPathComponent("Sources/\(target)") }
+
+// What the live program is made from. It answers for any code that differs from it only in numbers, see LiveCode.changes
+public struct LiveSource: Sendable {
+    public let code: LiveCode
+    let main: String  // its sizes and how they're reached
+
+    // another program isn't needed for the other code
+    public func covers(_ other: LiveSource) -> Bool { main == other.main && code.changes(to: other.code) != nil }
+}
+
+public func liveSource(_ project: Project, code2cad: URL) throws -> LiveSource {
+    LiveSource(code: LiveCode(project.texts()), main: try runnerMain(project, code2cad: code2cad, live: true).0)
+}
+
+// writes the model's files with their numbers asked for, and the program that runs them. Errors in them and #filePath are
+// the real files'. Swift files in folders below are taken as they are
+@discardableResult
+public func writeLive(_ project: Project, code2cad: URL) throws -> LiveSource {
+    let source = try liveSource(project, code2cad: code2cad)
+    let files = FileManager.default
+    let folder = harness(project, project.liveModule), main = harness(project, project.liveName)
+    try files.createDirectory(at: folder, withIntermediateDirectories: true)
+    try files.createDirectory(at: main, withIntermediateDirectories: true)
+    var texts = source.code.asking()
+    let base = project.sources.path + "/"
+    for case let file as URL in files.enumerator(at: project.sources, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) ?? .init() where file.pathExtension == "swift" {
+        let name = String(file.standardizedFileURL.path.dropFirst(base.count))
+        if name.contains("/") { texts[name] = try? String(contentsOf: file, encoding: .utf8) }
+    }
+    var written: Set<String> = ["code2cadNumbers.swift"]
+    try update(folder.appendingPathComponent("code2cadNumbers.swift"), LiveCode.answers)
+    for (path, text) in texts {
+        let name = path.replacingOccurrences(of: "/", with: "+")
+        written.insert(name)
+        try update(folder.appendingPathComponent(name), "#sourceLocation(file: \(literal(base + path)), line: 1)\n" + text)
+    }
+    for old in try files.contentsOfDirectory(atPath: folder.path) where !written.contains(old) { try files.removeItem(at: folder.appendingPathComponent(old)) }
+    try update(main.appendingPathComponent("main.swift"), source.main)
+    return source
 }
 
 private let occt = ".product(name: \"OCCTSwift\", package: \"OCCTSwift\")"
@@ -191,7 +244,7 @@ private func excluded(_ folder: URL, also: [String] = []) -> String {
 }
 
 // the runner's main.swift for one model, and what is wrong with its marks
-private func runnerMain(_ project: Project, code2cad: URL) throws -> (String, [String]) {
+private func runnerMain(_ project: Project, code2cad: URL, live: Bool = false) throws -> (String, [String]) {
     let config = try Config.load(project.folder)
     let model = config.modelName
     let scan = scanSizes(project.texts())
@@ -226,7 +279,7 @@ private func runnerMain(_ project: Project, code2cad: URL) throws -> (String, [S
     let main = """
     // generated by code2CAD from the project's code2cad: comments and code2cad.json, changes are overwritten
     import Code2CAD\(body == nil ? "" : "\nimport LetCAD")
-    @testable import \(project.module)
+    @testable import \(live ? project.liveModule : project.module)
 
     extension \(model): Code2CAD.Design {
         public static var parameters: [Code2CAD.Parameter<\(model)>] {
@@ -243,7 +296,7 @@ private func runnerMain(_ project: Project, code2cad: URL) throws -> (String, [S
         }\(preview)
     }
 
-    Code2CAD.run(\(model).self, project: \(literal(project.root.path)), folder: \(literal(project.folder.path)), sources: \(literal(project.sources.path)), module: \(literal(project.module)), code2cad: \(literal(code2cad.path)))
+    Code2CAD.run(\(model).self, project: \(literal(project.root.path)), folder: \(literal(project.folder.path)), sources: \(literal(project.sources.path)), module: \(literal(project.module)), code2cad: \(literal(code2cad.path))\(live ? ", numbers: .init(tell: { (code2cadNumbers, code2cadMissed) = ($0, false) }, missed: { code2cadMissed })" : ""))
 
     """
     return (main, problems)

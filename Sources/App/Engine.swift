@@ -213,10 +213,16 @@ final class Engine: ObservableObject {
         return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
     }
 
+    // the files as they are now, and first the state, which says the model shown is older than they are
+    private func reload() async {
+        if let state: EngineState = await get("/state") { self.state = state }
+        if let files: [SourceFile] = await get("/code") { self.files = files }
+    }
+
     // slider values into the Swift files, only where they still have the old numbers
     func write(_ edits: [NumberEdit]) async -> Bool {
         let done = await post("/numbers", edits)
-        if done, let files: [SourceFile] = await get("/code") { self.files = files }
+        if done { await reload() }
         return done
     }
 
@@ -282,8 +288,10 @@ final class Engine: ObservableObject {
     // the instant preview: the model's LetCAD tree for these sizes, described without OpenCascade, see Workspace.sketch
     enum SketchResult { case tree(SketchTree), none, notNow }
 
-    func sketch(_ values: [String: Double]) async -> SketchResult {
-        guard let (status, data) = await send("/sketch", values), status == 200,
+    // drafts: the files typed in and not saved, shown too when only numbers changed in them
+    func sketch(_ values: [String: Double], drafts: [String: String]) async -> SketchResult {
+        struct Asked: Encodable { let values: [String: Double]; let drafts: [String: String] }
+        guard let (status, data) = await send("/sketch", Asked(values: values, drafts: drafts)), status == 200,
               let tree = try? JSONDecoder().decode(SketchTree.self, from: data) else { return .notNow }
         return tree.none == true ? .none : .tree(tree)
     }
@@ -310,7 +318,7 @@ final class Engine: ObservableObject {
     func save(_ file: String, old: String, new: String) async -> Bool {
         struct Edit: Encodable { let file, old, new: String }
         let done = await post("/text", Edit(file: file, old: old, new: new))
-        if done, let files: [SourceFile] = await get("/code") { self.files = files }
+        if done { await reload() }
         return done
     }
 }

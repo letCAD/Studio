@@ -79,7 +79,8 @@ private struct ModelScreen: View {
             }
         }
         .onChange(of: engine.report?.id) { _ in workspace.reportChanged() }
-        .onChange(of: engine.files) { _ in workspace.reportChanged() }
+        .onChange(of: engine.files) { _ in workspace.reportChanged(); workspace.codeChanged() }
+        .onChange(of: engine.state?.error != nil && engine.state?.building == nil) { failed in if failed { workspace.buildFailed() } }
         .onChange(of: engine.state?.colors ?? []) { _ in workspace.refreshShared() }
         .onExitCommand { workspace.clearPick() }
         .toolbar {
@@ -426,7 +427,7 @@ private struct Notes: View {
                 let issues = Array(Set(sketch.tree.issues ?? [])).sorted()
                 HStack(spacing: 6) {
                     Text("Instant preview").fontWeight(.semibold).foregroundStyle(Theme.warn)
-                    Text("approximate, the exact model is on its way").foregroundStyle(Theme.dim)
+                    Text(workspace.typedShown ? "approximate, save the code for the exact model" : "approximate, the exact model is on its way").foregroundStyle(Theme.dim)
                     if !issues.isEmpty { Text("\(issues.count) not exact").font(Theme.tiny).foregroundStyle(Theme.warn) }
                 }
                 .font(Theme.small)
@@ -733,7 +734,7 @@ private struct Footer: View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle("Rebuild after each change", isOn: $workspace.live).toggleStyle(WebSwitch())
                 .help("Off, a change waits for Rebuild")
-            Toggle("Instant preview while sliding", isOn: Binding(get: { workspace.instant }, set: { workspace.instant = $0; if !$0 { workspace.hideSketch() } }))
+            Toggle("Instant preview of sizes and numbers", isOn: Binding(get: { workspace.instant }, set: { workspace.instant = $0; if !$0 { workspace.hideSketch() } }))
                 .toggleStyle(WebSwitch())
             HStack(spacing: 8) {
                 Button("Rebuild") { workspace.rebuild() }.buttonStyle(WebButton(primary: true)).help("Build these sizes again (⌘R)")
