@@ -107,7 +107,7 @@ func build(draft: Bool, only: Set<String>? = nil) throws -> Assembly {
 }
 ```
 
-**A comment above each size the viewer can change.** The struct must be reachable from the model through `var name = Type()`:
+**A comment on each size the viewer can change**, above it or at the end of its line. The struct must be reachable from the model through `var name = Type()`:
 
 ```swift
 struct Body {
@@ -115,8 +115,7 @@ struct Body {
     var width: Double = 40
     // toggle: Rounded corners
     var rounded: Double = 1
-    // 3, 4, 5, 6, 8 Screw size
-    var screw: Double = 4
+    var screw: Double = 4  // 3, 4, 5, 6, 8 Screw size
 }
 ```
 
@@ -126,9 +125,9 @@ That's `// <min>...<max> <Label>`, `// toggle: <Label>` for a 0 or 1 checkbox, o
 
 The label can be left out, and the name in the code is used: `// 10...100` above `var wallWidth` is called "Wall width", and so are `// toggle` and `// requirement` with nothing after them.
 
-The comment must be on the line directly above its `var` or `let`, which holds a plain number (or a `"#rrggbb"` for a colour). When it isn't, or when the comment doesn't read like one of these, it is an ordinary comment and nothing is said about it. So if a slider or a requirement doesn't show up, check those two lines.
+The comment goes on the line directly above its `var` or `let`, or at the end of that line: `var width: Double = 40  // 10...100`. With one in both places, the one above counts. The `var` or `let` holds a plain number (or a `"#rrggbb"` for a colour). When it isn't, or when the comment doesn't read like one of these, it is an ordinary comment and nothing is said about it. So if a slider or a requirement doesn't show up, check those lines.
 
-The longer forms keep working, and do report what is wrong with them:
+The longer forms keep working above the line, and do report what is wrong with them:
 
 | Short | Long |
 | --- | --- |

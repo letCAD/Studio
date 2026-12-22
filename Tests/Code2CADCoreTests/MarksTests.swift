@@ -125,7 +125,6 @@ import Testing
                 var named = theme.orange
                 /// requirement: documentation
                 let documented = 1.0
-                let trailing = 1.0 // requirement: Trailing
                 let last = 1.0
                 // Requirement: capitalised
                 let capital = 1.0
@@ -329,5 +328,74 @@ import Testing
             }
             """])
         #expect(scan.problems.isEmpty && scan.marks.isEmpty)
+    }
+
+    @Test func aShortTagCanEndTheLine() {
+        let scan = scanSizes(["Cube.swift": """
+            import LetCAD
+            struct Cube {
+                var edgeRounding: Double = 4    // 2...8
+                var next: Double = 3
+                var side = 34 // 5...100 Width
+                var hole: Double = 4  // 3, 4, 6 Screw: Diameter
+                var label: Double = 1 // toggle
+                var fit: Double = 0.2 // advanced: 0...0.5 Slip fit
+                let wall = 1.2 // requirement: wall(cube) Print: Thinnest wall
+                let depth = 8.0 // requirement
+                var accent = "#e8994a" // color: lid, lid_*
+                var color: Color = "#5b8ec4" // color
+            }
+            """])
+        #expect(scan.problems.isEmpty)
+        #expect(scan.marks.map { "\($0.field) \($0.group): \($0.label)" } == ["edgeRounding Cube: Edge rounding", "side Cube: Width", "hole Screw: Diameter", "label Cube: Label", "fit Cube: Slip fit"])
+        #expect(scan.marks[0].min == 2 && scan.marks[0].max == 8 && scan.marks[0].value == 4 && scan.marks[0].line == 2)
+        #expect(scan.marks.map(\.advanced) == [false, false, false, false, true])
+        #expect(scan.requirements.map { "\($0.group): \($0.label)" } == ["Print: Thinnest wall", "Cube: Depth"])
+        #expect(scan.colors.map(\.parts) == [["lid", "lid_*"], []])
+        #expect(scan.constants.isEmpty)
+    }
+
+    @Test func theTagAboveWinsOverTheOneAtTheEnd() {
+        let scan = scanSizes(["Cube.swift": """
+            struct Cube {
+                // 0...15 Above
+                var both: Double = 4 // 2...8 End
+                // code2cad: 1...5 Cube: Long
+                var long: Double = 4 // 2...8 End
+                // just a remark
+                var remark: Double = 4 // 2...8 End
+            }
+            """])
+        #expect(scan.problems.isEmpty)
+        #expect(scan.marks.map(\.label) == ["Above", "Long", "End"])
+        #expect(scan.marks.map(\.max) == [15, 5, 8])
+    }
+
+    @Test func otherCommentsAtTheEndAreNotTags() {
+        let scan = scanSizes(["Cube.swift": """
+            struct Cube {
+                var cell: Double = 33.3  // 33.1 ± 0.2
+                var some: Double = 4  // 3, 4 or 5 mm
+                var link = "https://a.b // 2...8"
+                var twice: Double { 4 }  // 2...8
+                func f() {
+                    var inside: Double = 4  // 2...8
+                }
+            }
+            """])
+        #expect(scan.problems.isEmpty && scan.marks.isEmpty)
+    }
+
+    @Test func aSliderWritesOnlyTheNumberBeforeItsRange() throws {
+        let line = "    var edgeRounding: Double = 4    // 2...8"
+        let texts = ["Cube.swift": "struct Cube {\n\(line)\n}"]
+        let mark = try #require(scanSizes(texts).marks.first)
+        let places = SizePlaces.find(texts: texts, sizes: [(key: mark.key, owner: mark.owner, field: mark.field)],
+                                     hunks: ["Cube.swift": [GitHunk(at: 1, count: 1, old: ["    var edgeRounding: Double = 3    // 2...8"])]])
+        #expect(places["edgeRounding"]?.committed == 3)  // what Reset goes back to
+        let edit = try #require(SizePlaces.unsaved(values: ["edgeRounding": 6.5], standard: ["edgeRounding": 4], places: places).first)
+        #expect(edit.old == "4" && edit.new == "6.5" && edit.line == 1)
+        let start = line.utf16.index(line.startIndex, offsetBy: edit.column)
+        #expect(line.replacingCharacters(in: start..<line.index(start, offsetBy: edit.old.count), with: edit.new) == "    var edgeRounding: Double = 6.5    // 2...8")
     }
 }
