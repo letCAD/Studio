@@ -1283,7 +1283,7 @@ let shownLine; // text to look for, so it survives edits above it
 let wrong; // [file, line number] of a compile error
 
 // a commit doesn't change the files, so look again when coming back to the page
-addEventListener('focus', () => { if (codeVersion !== undefined) loadCode(codeVersion); });  // loadCode also marks the tree
+addEventListener('focus', () => { if (codeVersion !== undefined && !switching) loadCode(codeVersion); });  // loadCode also marks the tree
 
 async function loadCode(version) {
   const files = await (await fetch('/code')).json();
@@ -1911,7 +1911,8 @@ for (const button of $('axis').querySelectorAll('button')) button.onclick = () =
   $('axis').dispatchEvent(new Event('change'));
 };
 
-// the folders of the package, to switch model: the start page takes the port and compiles the other one
+// the folders of the package, to switch model: the start page takes the port, compiles the other one and becomes its viewer,
+// while this page stays and then shows the new model
 let switching = false;
 let modelFolder = '';
 const others = new Map(); // files outside the model, by path: read-only
@@ -1927,8 +1928,6 @@ async function drawFolders() {
   $('folders').hidden = false;
   $('folders').open = localStorage.getItem('code2cad.folders') !== 'closed';
   $('folders').ontoggle = () => localStorage.setItem('code2cad.folders', $('folders').open ? 'open' : 'closed');
-  const wanted = decodeURIComponent(location.hash.slice(1));  // a file asked for before switching model
-  if (wanted) { window.history.replaceState(null, '', location.pathname); openFile(wanted); }
 }
 // uncommitted files, and the folders they're in, marked in the tree
 const gitNames = { M: 'Changed', A: 'Added', U: 'Not in git yet', D: 'Deleted' };
@@ -1942,7 +1941,7 @@ function markGit(changes) {
   }
 }
 async function refreshGit() {
-  if ($('folders').hidden) return;
+  if ($('folders').hidden || switching) return;
   const reply = await fetch('/folders').catch(() => undefined);
   if (reply?.ok) markGit((await reply.json()).changes);
 }
@@ -1969,22 +1968,117 @@ function markTreeFile() {
   }
 }
 async function switchTo(folder, file) {
-  if (folder.path === modelFolder) return;
+  if (switching || folder.path === modelFolder) return;
   if (unsaved().length && !confirm('Sizes not saved to code will be lost. Open another model?')) return;
   switching = true;
+  clearTimeout(writeTimer);
+  freeze(true);
   loading(`Opening ${folder.name}…`);
+  drawSteps();
   $('status').className = 'busy';
   $('status').textContent = `Opening ${folder.name}…`;
-  if (!(await fetch('/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: folder.path }) })).ok) {
-    switching = false;
-    $('status').className = 'bad';
-    $('status').textContent = `Can't open ${folder.name}`;
-    return;
+  await steps;
+  for (const name of [...drafts.keys()]) if (!(await saveDraft(name))) return stay();  // its message says why
+  while (busy) await new Promise(r => setTimeout(r, 50));  // a poll under way would draw the old model again
+  loading(`Opening ${folder.name}…`);
+  if (!(await post('/open', { path: folder.path }).catch(() => undefined))?.ok) {
+    notice = `Can't open ${folder.name}`;
+    return stay();
   }
-  while (!(await fetch('/launch').catch(() => undefined))?.ok) await new Promise(r => setTimeout(r, 200));
-  sessionStorage.removeItem('edits');  // undo belongs to the model's files
-  if (file) location.hash = encodeURIComponent(file);
-  location.reload();
+  message([['note', 'The first time a project is opened takes a minute or two.']]);
+  const error = await opened(modelFolder);
+  if (error) {  // it doesn't compile: the start page has the port, so it is asked for the model that was open
+    notice = `Can't open ${folder.name}: ${error}`;
+    message([['bad', notice]]);
+    loading('Going back to the open model…');
+    if (!(await post('/launch/open', { path: modelFolder }).catch(() => undefined))?.ok || await opened()) return location.reload();
+    if (isolated) post('/focus', { parts: pieces.filter(seen).map(p => p.name) });
+    return stay();
+  }
+  forget();
+  $('title').textContent = folder.name;
+  stay();
+  await drawFolders();
+  if (file) openFile(file);
+}
+// the page follows the viewer on its port again, showing the same model or a new one
+function stay() {
+  switching = false;
+  freeze(false);
+  poll();
+}
+function freeze(on) {
+  for (const part of [$('sizes'), document.querySelector('aside footer'), $('code')]) part.inert = on;
+}
+// waits for the start page to become a viewer, of another model than `from`; gives the error if the model doesn't compile
+async function opened(from) {
+  let answered = Date.now();
+  while (true) {
+    await new Promise(r => setTimeout(r, 300));
+    const viewer = await fetch('/folders').catch(() => undefined);  // the start page has none
+    const { current } = viewer?.ok ? await viewer.json().catch(() => ({})) : {};
+    if (current && current !== from) break;
+    const start = viewer && !viewer.ok ? await fetch('/launch').catch(() => undefined) : undefined;
+    const { error } = start?.ok ? await start.json().catch(() => ({})) : {};
+    if (error) return error;
+    if (viewer) answered = Date.now();
+    $('offline').hidden = Date.now() - answered < 15000;  // nobody has the port for a moment when it changes hands
+  }
+  $('offline').hidden = true;
+}
+// everything about the model that was open, as on a fresh page; the layout, the tree and the page's own settings stay
+function forget() {
+  $('menu').hidden = $('file-menu').hidden = true;
+  picker.clear();
+  picker.say('');
+  hideSketch();
+  [sketchable, sketchAgain] = [true, false];
+  pieces.forEach(removePiece);
+  pieces = [];
+  fitShapes.forEach(g => g.dispose());
+  fitShapes = new Map();
+  fit = fitList = picked = pickedNeed = undefined;
+  needs = [];
+  view = { reads: {}, colors: { parts: {}, layers: {}, sizes: {} }, places: {}, requirements: { summary: '', details: {} } };
+  codeColors = [];
+  choosing = isolated = selected = size = asked = asking = undefined;
+  found.clear();
+  pointing = allSizes = false;
+  groups = [];
+  drawnLayers = undefined;
+  $('layers').replaceChildren(fadeRow);
+  $('clear').value = $('explode').value = 0;
+  $('cut').value = 0.5;
+  $('axis').querySelector('[data-axis=""]').click();
+  flipped = false;
+  homeView = new THREE.Vector3(1, -1.3, 0.8);
+  inputs.clear();
+  openAdvanced.clear();
+  $('sizes').replaceChildren();
+  definitions = lastSeen = shownId = undefined;
+  edited = waiting = holding = false;
+  shown = {};
+  code = new Map();
+  gitLines = new Map();
+  drafts.clear();
+  others.clear();
+  codeVersion = shownFile = shownLine = wrong = typingAt = undefined;
+  editing = drawLater = typed = saveFailed = false;
+  delete editor.dataset.file;
+  notice = '';
+  keepHistory([], []);  // undo belongs to the model's files
+  cycle = undefined;
+  buildSteps = [];
+  $('timing').querySelector('header button').click();
+  message([]);
+  drawIsolation();
+  filterSizes();
+  drawFit();
+  drawRequirements();
+  drawMarks();
+  editor.remove();
+  $('files').replaceChildren();
+  $('source').replaceChildren();
 }
 drawFolders();
 

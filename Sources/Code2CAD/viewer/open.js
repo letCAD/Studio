@@ -63,5 +63,6 @@ $('by-path').onsubmit = e => { e.preventDefault(); open($('path').value.trim());
 
 fetch('/launch').then(r => r.json()).then(state => {
   draw(state);
+  problem(state.error);
   if (state.opening) { busy(state.opening); follow(); }
 });
