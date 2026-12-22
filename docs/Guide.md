@@ -69,9 +69,35 @@ Its code editor completes as Xcode does, with SourceKit-LSP, the language server
 
 ## What your project needs
 
-A Swift package that depends on OCCTSwift, with:
+**With letCAD, only the parts.** A Swift package with a library target that depends on LetCAD, and one struct in it:
 
-**A model type**, `Model` by default, holding every size, with a `build(draft:)` that returns the parts:
+```swift
+import LetCAD
+
+struct Cube: Solid {
+    var side = 60  // 10...80
+    var body: some Solid { Box(side) }
+}
+```
+
+There is no `Model`, no `main.swift`, and `code2cad.json` is optional. A model of several parts says how they go together in one more file, by habit `Assembly.swift`:
+
+```swift
+struct BatteryCase: Assembly {
+    var clearance = 2.0  // 0...5
+    var battery = Battery()
+
+    var body: some Assembly {
+        battery.ghost()  // bought, not printed
+        Cup(radius: battery.radius + clearance)
+        Cap(radius: battery.radius + clearance).up(battery.height)
+    }
+}
+```
+
+Each solid in the body is a part and a layer, named after its struct and in its colour. Sliders work wherever the struct is made, so a part made inside a `body` keeps its own. They set the number written in the code: a size passed in, `Cube(side: 30)`, stays what was passed. When a package has several assemblies, `"model": "BatteryCase"` in `code2cad.json` says which to show.
+
+**With OCCTSwift directly, or for a build of your own**, a Swift package that depends on OCCTSwift, with a model type, `Model` by default, holding every size, with a `build(draft:)` that returns the parts:
 
 ```swift
 struct Model {
@@ -107,7 +133,7 @@ func build(draft: Bool, only: Set<String>? = nil) throws -> Assembly {
 }
 ```
 
-**A comment on each size the viewer can change**, above it or at the end of its line. The struct must be reachable from the model through `var name = Type()`:
+**A comment on each size the viewer can change**, above it or at the end of its line. In a model with a `build(draft:)`, the struct must be reachable from it through `var name = Type()`:
 
 ```swift
 struct Body {
@@ -283,7 +309,7 @@ Numbers in the code get the same preview as sliders. Change `.rounded(3)` to `.r
 - **Close**: curves of an `Outline` are drawn as short lines, a `Loft` goes straight from outline to outline, without the ones and the points that change it less than 0.02 mm, a `Cable` has tight corners; `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.
 - **Not drawn**: threads; chamfers, drafts, other edge rules and several radii in one step show sharp or upright; an `onFace:` step is left out, with a note, when the preview can't tell which face it is: after a step it doesn't show exactly (a chamfer, a draft, a thread…), on a `Cable`, a `Swept` or an `Imported` part, or when two faces are equally large; `Swept`, `Imported`, a `Loft` through sketches and an `extruded(upTo:)` that ends on a curved face or on several keep their mesh from the last build; `.applying` steps are skipped, and a part containing a raw OCCTSwift `Shape` keeps its mesh from the last build. Edges are outlined where two faces meet at an angle, but not where a fillet starts. On a high-resolution screen the preview draws fewer pixels while it can't keep up.
 
-`Examples/cube` is the smallest model, a cube with rounded edges: start there. `Examples/lsh20` is a round case for a D cell: each part is a `Solid` with its own sizes and a `var body`, the sizes the parts agree on are in one `Enclosure` struct, and the `Model` hands them out and puts the parts in place, so any part also builds on its own. Its `Requirements.swift` asks for a thinnest wall and room around the cell: drag *Lip wall* below 1 mm or above 1.4 mm to see one fail. `Examples/pen-cup` is a twisted cup made from one sketch. `Examples/wrench` is drawn flat first, by joining, rounding, growing and cutting sketches, then made thick both ways from the middle. `Examples/phone-stand` draws a shelf on a sloped face and ends its posts where they meet the back. `Examples/plug` and `Examples/cam-cover` are covers for flat-pack furniture, a push-in plug for a screw hole and a snap-in cover for a cam lock. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `c2c Examples/bottle`.
+`Examples/cube` is the smallest model, a cube with rounded edges: start there. `Examples/lsh20` is a round case for a D cell: each part is a `Solid` with its own sizes and a `var body`, and `Assembly.swift` holds the sizes the parts agree on, hands them out and puts the parts in place, so any part also builds on its own. Its `Requirements.swift` asks for a thinnest wall and room around the cell: drag *Lip wall* below 1 mm or above 1.4 mm to see one fail. `Examples/pen-cup` is a twisted cup made from one sketch. `Examples/wrench` is drawn flat first, by joining, rounding, growing and cutting sketches, then made thick both ways from the middle. `Examples/phone-stand` draws a shelf on a sloped face and ends its posts where they meet the back. `Examples/plug` and `Examples/cam-cover` are covers for flat-pack furniture, a push-in plug for a screw hole and a snap-in cover for a cam lock. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `c2c Examples/bottle`.
 
 ## How it works
 

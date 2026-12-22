@@ -1,6 +1,0 @@
-{
-  "title": "Rounded cube",
-  "layers": [
-    { "label": "Cube", "color": "#f2b500", "code": ["Cube.swift", "struct Cube"], "parts": ["cube"] }
-  ]
-}

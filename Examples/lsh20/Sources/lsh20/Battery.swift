@@ -7,10 +7,8 @@ struct Battery: Solid {
     let buttonDiameter = 8
     let buttonHeight = 2.1
 
-    // 20...40
-    var diameter = 33.3
-    // 40...80
-    var height = 61.5
+    var diameter = 33.3  // 20...40
+    var height = 61.5    // 40...80
 
     var radius: Double { diameter / 2 }
 

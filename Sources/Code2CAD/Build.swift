@@ -66,13 +66,12 @@ func progress(_ step: String, _ done: Int, _ total: Int, since: Date) {
     fflush(stdout)
 }
 
-public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], constants: [ConstantMark] = [], colors: [ColorMark] = [], into out: URL, draft: Bool, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
+public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], constants: [ConstantMark] = [], colors: [ColorMark] = [], structs: [String: String] = [:], into out: URL, draft: Bool, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
     let started = launched
     var steps: [String: Double] = [:]
     var stepStart = Date()
     func finish(_ step: String) { steps[step] = Date().timeIntervalSince(stepStart); stepStart = Date() }
     var report = Report(id: UUID().uuidString, draft: draft)
-    report.title = config.title ?? "code2CAD"
     report.views = config.views?.map { View(label: $0.label, direction: $0.from) }
         ?? [View(label: "Angle", direction: [1, -1.3, 0.8]), View(label: "Front", direction: [0, -1, 0.001]),
             View(label: "Side", direction: [1, 0, 0.001]), View(label: "Top", direction: [0, -0.001, 1])]
@@ -93,6 +92,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     }
     let paints = model.paints(only: only)
     finish("shapes")
+    report.title = config.title ?? a.title ?? "code2CAD"
     report.anchors = a.anchors
     var layers = (config.layers ?? []).map {
         Layer(label: $0.label, color: color($0.color) ?? 0x999999, printed: $0.printed ?? true, visible: $0.visible ?? true, file: $0.code?.first, find: $0.code?.dropFirst().first)
@@ -100,6 +100,14 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     // parts that no layer in code2cad.json lists
     func layer(_ name: String, printed: Bool) -> String {
         if let rule = config.layers?.first(where: { $0.parts.contains { matches($0, name) } }) { return rule.label }
+        if let owner = a.owners?[name] {  // a layer for each part, whose code is its struct
+            let label = words(name.replacingOccurrences(of: "-", with: " "))
+            if !layers.contains(where: { $0.label == label }) {
+                layers.append(Layer(label: label, color: paints[name]?.rgb ?? (printed ? 0x5b8ec4 : 0xd9c65a), printed: printed, visible: true,
+                                    file: structs[owner], find: structs[owner].map { _ in "struct \(owner)" }))
+            }
+            return label
+        }
         let label = printed ? "Parts" : "Not printed"
         if !layers.contains(where: { $0.label == label }) {
             layers.append(Layer(label: label, color: printed ? 0x5b8ec4 : 0xd9c65a, printed: printed, visible: true, file: nil, find: nil))
