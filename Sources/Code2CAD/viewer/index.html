@@ -56,14 +56,14 @@
   <div id="isolated" hidden><span></span><small title="While isolated, a change builds only what is shown and skips the checks; showing all builds the rest again if anything changed">changes build only this</small><button>Show all</button></div>
   <div id="instant-badge" role="status" hidden><b>Instant preview</b><span></span><small></small></div>
   <div id="file-menu" class="menu" role="menu" hidden><strong></strong><button role="menuitem" id="reveal">Show in Finder</button><button role="menuitem" id="copy-path">Copy path</button></div>
-  <div id="menu" class="menu" role="menu" hidden><strong></strong><button role="menuitem" id="isolate">Isolate</button><button role="menuitem" id="export-stl">Export STL</button><button role="menuitem" id="export-step">Export STEP</button><small></small></div>
+  <div id="menu" class="menu" role="menu" hidden><strong></strong><button role="menuitem" id="isolate">Isolate</button><button role="menuitem" id="export-3mf">Export 3MF</button><button role="menuitem" id="export-stl">Export STL</button><button role="menuitem" id="export-step">Export STEP</button><small></small></div>
 </main>
 <section id="code" aria-label="Code">
   <div id="code-grip" role="separator" aria-label="Drag to resize the code" title="Drag to resize, double-click to reset"></div>
   <div id="files" role="group" aria-label="Files"></div>
   <div id="code-bar" hidden><span></span><button id="discard-code">Discard</button><button id="save-code">Save <kbd>⌘S</kbd></button></div>
   <pre id="source" tabindex="0"></pre>
-  <p>Click a part or a size to see its code (hover the eye beside a size to see in pink what it changes), right-click a part to export it as STL or STEP. Type in the code as in Xcode (completion, ⌘/ to comment, ⌘[ ⌘] to indent), saved when you click away or with ⌘S. Click a number to change it with its slider (⌘Z to undo). With the caret in a <code>.rounded</code> or <code>.chamfered</code>, ⌥-click an edge or a face of the model to write the rule that takes it, ⇧⌥-click to add more. Your own editor works too.</p>
+  <p>Click a part or a size to see its code (hover the eye beside a size to see in pink what it changes), right-click a part to export it as 3MF, STL or STEP. Type in the code as in Xcode (completion, ⌘/ to comment, ⌘[ ⌘] to indent), saved when you click away or with ⌘S. Click a number to change it with its slider (⌘Z to undo). With the caret in a <code>.rounded</code> or <code>.chamfered</code>, ⌥-click an edge or a face of the model to write the rule that takes it, ⇧⌥-click to add more. Your own editor works too.</p>
 </section>
 <script type="module" src="viewer.js"></script>
 </html>

@@ -3,7 +3,7 @@ import Foundation
 
 let usage = """
     c2c [view] [project] [port] [--no-open]   shows the project in the browser; outside a project, a page to choose one
-    c2c build [project] [folder] [--params file] [--draft]   writes STL and STEP files to folder, project/out by default
+    c2c build [project] [folder] [--params file] [--draft]   writes 3MF, STL and STEP files to folder, project/out by default
     A project is a folder or file inside a Swift package with a Model struct. A package can hold several:
     each in its own target folder with its own code2cad.json, sharing the package's other targets.
     """

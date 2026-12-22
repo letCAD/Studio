@@ -32,7 +32,7 @@ private struct TwoBoxes: Design {
         defer { try? FileManager.default.removeItem(at: out) }
         #expect(report.parts.map(\.file) == ["stl/lid.stl", "stl/base.stl"])
         #expect(report.references.map(\.file) == ["stl/reference/board.stl"])
-        for file in ["stl/lid.stl", "stl/base.stl", "step/lid.step", "step/base.step", "stl/reference/board.stl", "step/reference/board.step", "assembly.step", "report.json"] {
+        for file in ["stl/lid.stl", "stl/base.stl", "step/lid.step", "step/base.step", "stl/reference/board.stl", "step/reference/board.step", "3mf/lid.3mf", "3mf/base.3mf", "plate.3mf", "assembly.step", "report.json"] {
             #expect(exists(out, file), "\(file) is missing")
         }
         for file in ["lid.stl", "lid.step", "reference"] { #expect(!exists(out, file), "\(file) is in the old place") }
@@ -44,6 +44,31 @@ private struct TwoBoxes: Design {
         #expect(exists(out, "stl/lid.stl"))
         #expect(!exists(out, "step"))
         #expect(!exists(out, "assembly.step"))
+        #expect(!exists(out, "3mf"))
+        #expect(!exists(out, "plate.3mf"))
+    }
+
+    // the plate has what is printed, in the viewer's colours: the lid's from the code, the base's from code2cad.json
+    @Test func thePlateHoldsThePrintedPartsNamedAndColoured() throws {
+        let json = ##"{"title": "Two boxes", "layers": [{"label": "Case", "color": "#ff0000", "parts": ["lid", "base"]}], "parts": [{"match": "base", "color": "#00ff00"}]}"##
+        let lid = ColorMark(key: "Lid.color", owner: "Lid", field: "color", file: "Model.swift", value: "#0000ff", parts: ["lid"], line: 0, column: 0)
+        let (out, report) = try built(draft: false, config: json, colors: [lid])
+        defer { try? FileManager.default.removeItem(at: out) }
+        #expect(report.partColors([lid]) == ["lid": 0x0000ff, "base": 0x00ff00, "board": 0xd9c65a])
+        func model(_ file: String) throws -> String {
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+            process.arguments = ["-p", out.appendingPathComponent(file).path, "3D/3dmodel.model"]
+            process.standardOutput = pipe
+            try process.run()
+            return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        }
+        func all(_ text: String, _ find: Regex<(Substring, Substring)>) -> [String] { text.matches(of: find).map { String($0.1) } }
+        let plate = try model("plate.3mf")
+        #expect(all(plate, /<object [^>]*name="([^"]*)"/) == ["lid", "base"])
+        #expect(all(plate, /displaycolor="([^"]*)"/) == ["#0000FF", "#00FF00"])
+        #expect(plate.matches(of: #/<vertex /#).count == 16 && plate.matches(of: #/<triangle /#).count == 24)
+        #expect(all(try model("3mf/base.3mf"), /displaycolor="([^"]*)"/) == ["#00FF00"])
     }
 
     // the lid takes the colour marked in the code, the base code2cad.json's, the board its layer's
@@ -134,6 +159,8 @@ private struct TwoBoxes: Design {
         let (out, _) = try built(draft: false, only: ["lid"])
         defer { try? FileManager.default.removeItem(at: out) }
         #expect(exists(out, "step/lid.step"))
+        #expect(exists(out, "3mf/lid.3mf"))
         #expect(!exists(out, "assembly.step"))
+        #expect(!exists(out, "plate.3mf"))
     }
 }

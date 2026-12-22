@@ -54,10 +54,28 @@ public struct Report: Codable {
     func write(to folder: URL) throws {
         try JSONEncoder().encode(self).write(to: folder.appendingPathComponent("report.json"), options: .atomic)
     }
+
+    // the colour the viewers paint each part, 0xRRGGBB by name, for the files that carry it
+    func partColors(_ marks: [ColorMark]) -> [String: Int] {
+        let all = parts + references
+        let paints = Dictionary(all.compactMap { part in part.paint.map { (part.name, $0) } }, uniquingKeysWith: { a, _ in a })
+        let assignment = ColorAssignment(marks: marks, parts: all.map { (name: $0.name, json: $0.color, layer: $0.layer) },
+                                         layers: layers.map { (label: $0.label, file: $0.file, find: $0.find) }, sizes: [], paints: paints)
+        return Dictionary(all.map { part in
+            (part.name, assignment.color(ofPart: part.name, json: part.color, layer: part.layer, marks: marks, layers: layers.map { (label: $0.label, color: $0.color) }))
+        }, uniquingKeysWith: { a, _ in a })
+    }
 }
 
 // every part of an exact build of the whole model in one STEP, next to the stl/ and step/ folders
 let assemblyFile = "assembly.step"
+// every printed part side by side in one 3MF, for a slicer
+let plateFile = "plate.3mf"
+
+// a printed part with its colour, from the STL in the build's folder, so the 3MF has the same triangles
+func plateItem(_ part: Report.Part, in folder: URL, color: Int) throws -> ThreeMF.Item {
+    ThreeMF.Item(name: part.name, positions: STL.read(try Data(contentsOf: folder.appendingPathComponent(part.file))), color: color)
+}
 
 // a line the server reads from the log while building: the step, how much of it is done, and of how much
 func progress(_ step: String, _ done: Int, _ total: Int, since: Date) {
@@ -109,7 +127,9 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     let files = FileManager.default
     try? files.removeItem(at: out.appendingPathComponent("report.json"))
     try? files.removeItem(at: out.appendingPathComponent(assemblyFile))
-    // STL for the slicer and STEP for CAD, each in its own folder: stl/, step/, with the references in a reference/ folder in each
+    try? files.removeItem(at: out.appendingPathComponent(plateFile))
+    // STL and 3MF for the slicer and STEP for CAD, each in its own folder: stl/, 3mf/, step/, with the references in a reference/
+    // folder in stl/ and step/. They aren't printed, so they have no 3MF
     try files.createDirectory(at: out.appendingPathComponent("stl/reference"), withIntermediateDirectories: true)
     if !draft { try files.createDirectory(at: out.appendingPathComponent("step/reference"), withIntermediateDirectories: true) }
     try files.createDirectory(at: out.appendingPathComponent("edges/reference"), withIntermediateDirectories: true)  // for the viewers
@@ -145,19 +165,30 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         if !draft { try cache.file("step", into: out.appendingPathComponent("step/reference/\(name).step")) { try writePartSTEP(shape, name: name, to: $0) } }
     }
     finish("references")
+    report.layers = layers
+    let partColors = report.partColors(colors)
+    if !draft {
+        progress("3mf", 0, report.parts.count, since: stepStart)
+        try files.createDirectory(at: out.appendingPathComponent("3mf"), withIntermediateDirectories: true)
+        var plate: [ThreeMF.Item] = []
+        for (n, part) in report.parts.enumerated() {
+            let item = try plateItem(part, in: out, color: partColors[part.name]!)
+            try ThreeMF.write(title: part.name, [item]).write(to: out.appendingPathComponent("3mf/\(part.name).3mf"))
+            plate.append(item)
+            progress("3mf", n + 1, report.parts.count, since: stepStart)
+        }
+        // a focused build has only some parts, so it writes no plate
+        if only == nil && !plate.isEmpty { try ThreeMF.write(title: report.title, plate).write(to: out.appendingPathComponent(plateFile)) }
+        finish("3mf")
+    }
     // the whole model in one STEP, for CAD; a focused build has only some parts, so it writes none
     if !draft && only == nil {
         progress("assembly", 0, 1, since: stepStart)
-        let assignment = ColorAssignment(marks: colors, parts: (report.parts + report.references).map { (name: $0.name, json: $0.color, layer: $0.layer) },
-                                         layers: layers.map { (label: $0.label, file: $0.file, find: $0.find) }, sizes: [], paints: paints)
-        func items(_ shapes: [(String, Shape)], _ entries: [Report.Part]) -> [AssemblyItem] {
-            zip(shapes, entries).map { shape, entry in
-                AssemblyItem(name: shape.0, shape: shape.1, color: assignment.color(ofPart: entry.name, json: entry.color, layer: entry.layer, marks: colors,
-                                                                                    layers: layers.map { (label: $0.label, color: $0.color) }))
-            }
+        func items(_ shapes: [(String, Shape)]) -> [AssemblyItem] {
+            shapes.map { AssemblyItem(name: $0.0, shape: $0.1, color: partColors[$0.0]!) }
         }
         do {
-            try writeAssemblySTEP(title: report.title, parts: items(a.parts, report.parts), references: items(a.references, report.references),
+            try writeAssemblySTEP(title: report.title, parts: items(a.parts), references: items(a.references),
                                   to: out.appendingPathComponent(assemblyFile))
         } catch {
             report.problems.append("the assembly STEP was not written: \(error)")
@@ -181,7 +212,6 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         }
     }
     report.steps = steps
-    report.layers = layers
     report.notes = a.notes
     report.info = a.info
     report.started = started.timeIntervalSince1970

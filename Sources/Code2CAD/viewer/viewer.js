@@ -496,14 +496,15 @@ function openMenu(name, e) {
   menu.hidden = false;
   menu.style.left = `${Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)}px`;
   menu.style.top = `${Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)}px`;
-  $('export-stl').focus();
+  $($('export-3mf').hidden ? 'export-stl' : 'export-3mf').focus();
 }
 
 // a draft has no threads, so only the exact model can be exported
 function drawMenu() {
   const { report, building } = shown;
   const ready = report && !report.draft && building !== 'code' && building !== 'draft';
-  $('export-stl').disabled = $('export-step').disabled = !ready;
+  $('export-3mf').disabled = $('export-stl').disabled = $('export-step').disabled = !ready;
+  $('export-3mf').hidden = !report?.parts.some(p => p.name === exportName);  // for slicers, so only what is printed
   $('menu').lastChild.textContent = !ready ? (building ? 'Ready when the exact model is built' : 'Press Rebuild first, this is only a draft')
     : report.problems.length ? 'Some checks failed, see the list on the left' : '';
 }
@@ -514,11 +515,12 @@ const inURL = file => file.split('/').map(encodeURIComponent).join('/');
 function download(kind) {
   const { report, base } = shown;
   const part = [...report.parts, ...report.references].find(p => p.name === exportName);
-  const file = kind === 'stl' ? part.file : part.file.replace(/^stl\//, 'step/').replace(/\.stl$/, '.step')  // stl/x.stl is step/x.step;
+  const file = part.file.replace(/^stl\//, `${kind}/`).replace(/\.stl$/, `.${kind}`);  // stl/x.stl is step/x.step and 3mf/x.3mf
   Object.assign(document.createElement('a'), { href: base + inURL(file), download: `${part.name}.${kind}` }).click();
   $('menu').hidden = true;
 }
 $('isolate').onclick = () => { $('menu').hidden = true; isolate({ part: exportName }); };
+$('export-3mf').onclick = () => download('3mf');
 $('export-stl').onclick = () => download('stl');
 $('export-step').onclick = () => download('step');
 addEventListener('pointerdown', e => {

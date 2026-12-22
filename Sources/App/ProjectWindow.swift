@@ -86,7 +86,7 @@ private struct ModelScreen: View {
         .toolbar {
             ToolbarItemGroup {
                 Button { workspace.exportAll() } label: { Label("Export", systemImage: "square.and.arrow.up") }
-                    .help("Export every part as STL and STEP, and the whole model as one assembly STEP (⌘E)")
+                    .help("Export every part as 3MF, STL and STEP, all of them on one plate as 3MF, and the whole model as one assembly STEP (⌘E)")
                     .disabled(workspace.exporting)
                 Button { workspace.openInBrowser() } label: { Label("Browser", systemImage: "safari") }
                     .help("Open this model in the browser viewer too")
@@ -330,8 +330,12 @@ private struct PartMenu: View {
         Button(workspace.isolatedPart == part.name ? "Show All" : "Isolate") { workspace.isolate(part: part.name) }
         Button("Show Its Code") { workspace.revealCode(of: part.name) }
         Divider()
-        Button("Export STL…") { workspace.export(part, step: false) }.disabled(report.draft)
-        Button("Export STEP…") { workspace.export(part, step: true) }.disabled(report.draft)
+        // for slicers, so only what is printed
+        if report.parts.contains(where: { $0.name == part.name }) {
+            Button("Export 3MF…") { workspace.export(part, as: "3mf") }.disabled(report.draft)
+        }
+        Button("Export STL…") { workspace.export(part, as: "stl") }.disabled(report.draft)
+        Button("Export STEP…") { workspace.export(part, as: "step") }.disabled(report.draft)
     }
 }
 
@@ -643,7 +647,7 @@ private struct Header: View {
 
     private var statusText: String {
         let state = engine.state
-        if workspace.exporting { return "Exporting STL and STEP files…" }
+        if workspace.exporting { return "Exporting 3MF, STL and STEP files…" }
         switch state?.building {
         case "code"?: return "Compiling your code…"
         case "draft"?: return "Building draft…"
