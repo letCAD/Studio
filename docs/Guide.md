@@ -95,7 +95,7 @@ struct BatteryCase: Assembly {
 }
 ```
 
-Each solid in the body is a part and a layer, named after its struct and in its colour. Sliders work wherever the struct is made, so a part made inside a `body` keeps its own. They set the number written in the code: a size passed in, `Cube(side: 30)`, stays what was passed. When a package has several assemblies, `"model": "BatteryCase"` in `code2cad.json` says which to show.
+Each solid in the body is a part and a layer, named after its struct and in its colour. Sliders work wherever the struct is made, so a part made inside a `body` keeps its own. They set the number written in the code: a size passed in, `Cube(side: 30)`, stays what was passed. A draft leaves out threads, the slowest step, and **Build only this** builds only the parts shown. When a package has several assemblies, `"model": "BatteryCase"` in `code2cad.json` says which to show.
 
 **With OCCTSwift directly, or for a build of your own**, a Swift package that depends on OCCTSwift, with a model type, `Model` by default, holding every size, with a `build(draft:)` that returns the parts:
 

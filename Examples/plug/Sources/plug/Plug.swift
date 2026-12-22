@@ -3,6 +3,7 @@ import LetCAD
 // Covers a screw hole in flat-pack furniture. The panel's face is z = 0.
 struct Plug: Solid {
 
+    let color = "#e8e4dc"
     let headHeight = 2
     let dome = 0.7
     let tip = 1  // a chamfer that finds the hole

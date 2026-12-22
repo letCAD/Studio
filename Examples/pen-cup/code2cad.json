@@ -1,6 +1,0 @@
-{
-  "title": "Pen cup",
-  "layers": [
-    { "label": "Cup", "color": "#5b8ec4", "code": ["PenCup.swift", "struct PenCup"], "parts": ["cup"] }
-  ]
-}
