@@ -590,6 +590,7 @@ async function show(state) {
   fitShapes = new Map(overlaps.map((f, i) => [f, overlapShapes[i]]));
   fit = report.clearance && { ...report.clearance, title: report.title };
   needs = report.requirements ?? [];
+  drawConstants(report.constants ?? []);
   arrange();
   drawFit();
   loadFits();
@@ -734,6 +735,23 @@ function drawRequirements() {
     return li;
   }));
   redraw();
+}
+
+// ---- constants: the numbers the code keeps in a `let`, shown and changed in the code
+
+function drawConstants(constants) {
+  $('constants').hidden = !constants.length;
+  $('constants').querySelector('small').textContent = constants.length;
+  $('constants').querySelector('ul').replaceChildren(...constants.map(c => {
+    const li = Object.assign(document.createElement('li'), { title: 'Click to see it in the code, where it is changed' });
+    li.append(Object.assign(document.createElement('b'), { textContent: c.group ? `${c.group}: ${c.label}` : c.label }),
+      Object.assign(document.createElement('span'), { textContent: String(+c.value.toFixed(6)) }));
+    li.onclick = () => {
+      const line = code.get(c.file)?.split('\n')[c.line]?.trim();
+      if (line) showCode(c.file, line);
+    };
+    return li;
+  }));
 }
 
 // ---- sizes
@@ -2048,7 +2066,7 @@ function stay() {
   poll();
 }
 function freeze(on) {
-  for (const part of [$('sizes'), document.querySelector('aside footer'), $('code')]) part.inert = on;
+  for (const part of [$('lists'), document.querySelector('aside footer'), $('code')]) part.inert = on;
 }
 // waits for the start page to become a viewer, of another model than `from`; gives the error if the model doesn't compile
 async function opened(from) {
@@ -2095,6 +2113,7 @@ function forget() {
   inputs.clear();
   openAdvanced.clear();
   $('sizes').replaceChildren();
+  drawConstants([]);
   definitions = lastSeen = shownId = undefined;
   edited = waiting = holding = false;
   shown = {};

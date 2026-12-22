@@ -154,6 +154,8 @@ That's `// requirement: <Label>`, followed by a `let` or `var` with a number, no
 
 The wall is measured with rays sent straight into each part from points all over its surface, about half the wall apart: how far each goes before it comes out on the other side. A place counts only when it is thin over a few mm², so the tip of a sharp corner, such as where two strokes of an engraved letter meet, is left out. Long sharp edges still count, such as a knife edge, a thread's crest or a narrow ridge between engraved letters, so list the parts to check rather than every one when a part has those. In a model's own tests, `built.walls(of: "cup", thinnerThan: 1.2)` from letCAD gives the same answer.
 
+**Constants need no comment.** A number your code keeps in a `let`, such as `let side = 34.0` or `let ribs = 6`, is listed under **Constants**, after the sliders, with the type it is in and a label made from its name. It is read-only: click it to see its line in the code. Those directly in a type or in the file count, `static` ones too, not those inside a `body` or a function. A `let` marked `// requirement` is listed as a requirement only, and formulas such as `let inside = 40.0 - 2 * 3` are left out.
+
 **Optionally, colours in the code.** A model written with letCAD gives a part's struct a `color`:
 
 ```swift

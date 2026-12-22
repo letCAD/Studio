@@ -493,6 +493,7 @@ private struct Sidebar: View {
     @ObservedObject var engine: Engine
     @State private var closed: Set<String> = []  // groups folded away
     @State private var advancedOpen: Set<String> = []
+    @State private var constantsOpen = true
 
     var body: some View {
         let report = engine.report
@@ -516,6 +517,7 @@ private struct Sidebar: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(groups((report?.values ?? []).filter { workspace.listed($0.key) }), id: \.name) { group($0) }
+                    if let constants = report?.constants, !constants.isEmpty { self.constants(constants) }
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 4)
@@ -566,6 +568,44 @@ private struct Sidebar: View {
                     .padding(.top, 12)
                     if shown { ForEach(advanced) { sizeRow($0) } }
                 }
+            }
+        }
+        .padding(.vertical, 12)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+
+    // the numbers the code keeps in a `let`, after the sliders so that many of them never push those down
+    private func constants(_ constants: [Report.Constant]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { constantsOpen.toggle() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.dim)
+                        .rotationEffect(.degrees(constantsOpen ? 90 : 0))
+                    Text("Constants").font(.system(size: 13, weight: .semibold))
+                    Text("\(constants.count)").font(Theme.small).foregroundStyle(Theme.dim)
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("The numbers your code keeps in a let")
+            if constantsOpen {
+                VStack(spacing: 4) {
+                    ForEach(constants) { constant in
+                        HStack {
+                            Text(constant.group.isEmpty ? constant.label : "\(constant.group): \(constant.label)").foregroundStyle(Theme.label).lineLimit(1)
+                            Spacer()
+                            Text(numberText(constant.value)).monospacedDigit()
+                        }
+                        .font(Theme.small)
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(Theme.muted, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                        .onTapGesture { workspace.revealCode(constant.file, line: constant.line) }
+                        .help("Show it in the code, where it is changed")
+                    }
+                }
+                .padding(.top, 8)
             }
         }
         .padding(.vertical, 12)

@@ -25,7 +25,10 @@
     </section>
   </header>
   <p id="size-filter" hidden><span></span><button>Show all sizes</button></p>
-  <section id="sizes" aria-label="Sizes in mm"></section>
+  <div id="lists">
+    <section id="sizes" aria-label="Sizes in mm"></section>
+    <details id="constants" open hidden><summary title="The numbers your code keeps in a let">Constants <small></small></summary><ul></ul></details>
+  </div>
   <footer>
     <label class="check"><input type="checkbox" id="live" checked> Rebuild after each change</label>
     <label class="check" title="Draws the model on the GPU from its LetCAD code while a slider moves or a number in the code changes, before the exact model is built"><input type="checkbox" id="instant" checked> Instant preview of sizes and numbers</label>

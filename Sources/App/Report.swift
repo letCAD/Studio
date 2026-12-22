@@ -54,6 +54,13 @@ struct Report: Decodable, Equatable {
         var note: String?
         var id: String { key }
     }
+    // a number the code keeps in a `let`, only shown
+    struct Constant: Decodable, Equatable, Identifiable {
+        let key, group, label, file: String
+        let line: Int  // from 0
+        let value: Double
+        var id: String { key }
+    }
     struct Layer: Decodable, Equatable {
         let label: String
         let color: Int
@@ -77,6 +84,7 @@ struct Report: Decodable, Equatable {
     var values: [Value] = []
     var layers: [Layer] = []
     var requirements: [Requirement]?
+    var constants: [Constant]?
     var clearance: Clearance?
     var views: [View]?
 }
