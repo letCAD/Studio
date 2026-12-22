@@ -1346,18 +1346,76 @@ async function loadView() {
 }
 
 const escape = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-const token = /(\/\/.*$)|("(?:\\.|[^"\\])*")|\b(import|struct|class|enum|extension|protocol|func|init|let|var|return|if|else|guard|for|in|where|while|switch|case|default|try|throw|throws|do|catch|self|Self|nil|true|false|private|static|typealias|inout|continue|break|some|any)\b|(?<![$.\w])(\d+(?:\.\d+)?)(?![\w]|\.\d)|((?<=\b(?:struct|class|enum|extension|protocol|typealias)\s+)[A-Za-z_]\w*)|((?<=\b(?:var|let|func|case)\s+)[A-Za-z_]\w*)|((?<!\bimport\s+)\b[A-Z]\w*)/g; // not $0.1 or pair.0; then declared types, declared names, type names
-function paint(line) {
-  let html = '', at = 0;
-  for (const m of line.matchAll(token)) {
-    const tag = m[1] ? 'i' : m[2] ? 'q' : m[3] ? 'b' : m[4] ? 'var' : m[5] ? 'em' : m[6] ? 's' : 'u';
-    if (m[2] && /^"#[0-9A-Fa-f]{6}"$/.test(m[2])) {  // a colour: its opening quote is drawn as a swatch, same width, click to pick
-      html += `${escape(line.slice(at, m.index))}<q class="color" data-column="${m.index + 1}" data-value="${m[2].slice(1, -1)}"><b style="background:${m[2].slice(1, -1)}">"</b>${m[2].slice(1)}</q>`;
-      at = m.index + m[0].length;
-      continue;
+// Xcode's colours: what each name is comes from the server (Code2CADCore's SwiftColors), as the Mac app works it out.
+// It answers in a few ms; until then the lines that didn't change keep their spans, and a changed one is read here,
+// with the kinds its words had
+let colored = { file: undefined, text: undefined, rows: [], lines: new Map(), words: new Map() };
+let coloring = false;
+const rough = /(\/\/.*$)|("(?:\\.|[^"\\])*"?)|(?<![$.\w])(\d+(?:\.\d+)?)(?![\w]|\.\d)|([A-Za-z_]\w*)/g;  // not $0.1 or pair.0
+function roughSpans(line) {
+  return [...line.matchAll(rough)].flatMap(m => {
+    const kind = m[1] ? 'comment' : m[2] ? 'string' : m[3] ? 'number' : colored.words.get(m[4]);
+    return kind ? [{ at: m.index, length: m[0].length, kind }] : [];
+  });
+}
+
+// [line, its spans from its start] of each line; a comment or a string over several lines is one in each
+function byLine(text, spans) {
+  const rows = [];
+  let start = 0, next = 0;
+  for (const line of text.split('\n')) {
+    const end = start + line.length, mine = [];
+    while (next < spans.length && spans[next].at < end) {
+      const { at, length, kind } = spans[next];
+      const from = Math.max(at, start), to = Math.min(at + length, end);
+      if (to > from) mine.push({ at: from - start, length: to - from, kind });
+      if (at + length > end) break;  // goes on in the next line
+      next++;
     }
-    html += `${escape(line.slice(at, m.index))}<${tag}${m[4] ? ` data-column="${m.index}"` : ''}>${escape(m[0])}</${tag}>`;
-    at = m.index + m[0].length;
+    rows.push([line, mine]);
+    start = end + 1;
+  }
+  return rows;
+}
+
+// asks for the shown code's colours when they aren't known yet, one question at a time, and paints it again with them
+async function colorCode() {
+  const now = () => [shownFile, drafts.get(shownFile)?.text ?? code.get(shownFile) ?? others.get(shownFile)?.text];
+  const known = ([file, text]) => text === undefined || (colored.file === file && colored.text === text);
+  if (coloring) return;
+  coloring = true;
+  try {
+    for (let asked = now(); !known(asked); asked = now()) {
+      const [file, text] = asked;
+      const reply = await post('/colors', { file, text });
+      if (!reply.ok) break;
+      const spans = await reply.json();
+      const words = new Map(spans.filter(s => !['string', 'comment', 'number'].includes(s.kind)).map(s => [text.slice(s.at, s.at + s.length), s.kind]));
+      const rows = byLine(text, spans);
+      colored = { file, text, rows, lines: new Map(rows), words };
+      if (!known(now())) continue;
+      if (drafts.has(file)) repaint(); else drawCode();
+    }
+  } catch {}  // the builder isn't running, the page says so
+  coloring = false;
+}
+
+// row: its place in the file; a line that moved is found by its text
+function paint(line, row) {
+  let html = '', at = 0;
+  const [known, spans] = colored.rows[row] ?? [];
+  for (const span of known === line ? spans : colored.lines.get(line) ?? roughSpans(line)) {
+    const text = line.slice(span.at, span.at + span.length);
+    html += escape(line.slice(at, span.at));
+    at = span.at + span.length;
+    if (span.kind === 'string' && /^"#[0-9A-Fa-f]{6}"$/.test(text)) {  // a colour: its opening quote is drawn as a swatch, same width, click to pick
+      html += `<q class="color" data-column="${span.at + 1}" data-value="${text.slice(1, -1)}"><b style="background:${text.slice(1, -1)}">"</b>${text.slice(1)}</q>`;
+    } else if (span.kind === 'number' && /^\d+(\.\d+)?$/.test(text)) {  // click to change it
+      html += `<var data-column="${span.at}">${text}</var>`;
+    } else {
+      const tag = { comment: 'i', string: 'q', keyword: 'b' }[span.kind];
+      html += tag ? `<${tag}>${escape(text)}</${tag}>` : `<span class="${span.kind}">${escape(text)}</span>`;
+    }
   }
   return html + escape(line.slice(at)) || ' ';
 }
@@ -1397,7 +1455,7 @@ function drawCode(scroll) {
   const git = draft ? null : gitLines.get(shownFile);  // its lines are the saved file's
   const rows = lines.map((text, i) => {
     const row = document.createElement('div');
-    row.innerHTML = paint(text);
+    row.innerHTML = paint(text, i);
     row.classList.toggle('on', i === on);
     if (i === on) row.querySelectorAll('var').forEach(v => { v.tabIndex = 0; });
     row.classList.toggle('wrong', wrong?.[0] === shownFile && wrong[1] === i + 1);
@@ -1423,6 +1481,7 @@ function drawCode(scroll) {
   placeEditor();
   if (!draft) showTrials();
   else drawnTrials = JSON.stringify(current());  // the slider values aren't painted over typed text
+  colorCode();
   if (!scroll) return;
   const target = $('source').querySelector(scroll);
   $('source').scrollTo({ left: 0, top: target ? target.offsetTop - $('source').offsetTop - $('source').clientHeight / 3 : 0 });
@@ -1499,9 +1558,9 @@ function sizeEditor() {
 }
 // only the lines are painted again, so the textarea keeps its caret
 function repaint() {
-  const rows = editor.value.trimEnd().split('\n').map(text => {
+  const rows = editor.value.trimEnd().split('\n').map((text, i) => {
     const row = document.createElement('div');
-    row.innerHTML = paint(text);
+    row.innerHTML = paint(text, i);
     return row;
   });
   for (const old of $('source').querySelectorAll(':scope > div')) old.remove();
@@ -1513,6 +1572,7 @@ editor.addEventListener('input', () => {
   const file = editor.dataset.file, base = drafts.get(file)?.base ?? code.get(file);
   if (editor.value === base) drafts.delete(file); else drafts.set(file, { base, text: editor.value });
   repaint();
+  colorCode();
   const tab = [...$('files').children].find(b => b.dataset.file === file);
   tab?.classList.toggle('unsaved', drafts.has(file));
   showBar();

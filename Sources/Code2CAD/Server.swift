@@ -96,6 +96,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private var liveCompiler: Process?
     private var picker: (turn: Int, process: Process, connection: NWConnection, output: Data)?  // a click on the model, see `pick`
     private var pickers = 0
+    private var libraryNames: SwiftColors.Names?  // for the code's colours, read on the first ask
     private var shapeSymbolCache: Completion.Symbols?  // for completion, read on the first ask
 
     private let project: Project
@@ -716,12 +717,28 @@ final class Server<D: Design>: @unchecked Sendable {
                          requirements: .init(summary: RequirementText.summary(requirements.map { ($0.status, $0.check) }), details: details))
     }
 
+    // the Swift files of a folder of the LetCAD package
+    private func swiftTexts(_ folder: URL) -> [String] {
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".swift") }.sorted()
+        return names.compactMap { try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) }
+    }
+
+    // the names that colour a file's code: LetCAD's, its parts library's, and the model's other files'
+    private func colorNames(besides file: String) -> SwiftColors.Names {
+        let others = code.keys.filter { $0 != file && $0.hasSuffix(".swift") }.compactMap { try? String(contentsOf: sources.appendingPathComponent($0), encoding: .utf8) }
+        return libraryColorNames().adding(SwiftColors.model(others))
+    }
+
+    private func libraryColorNames() -> SwiftColors.Names {
+        let library = libraryNames ?? SwiftColors.library(swiftTexts(Picking.sources) + swiftTexts(Picking.sources.deletingLastPathComponent().appendingPathComponent("LetCADParts")))
+        libraryNames = library
+        return library
+    }
+
     // the LetCAD library's names, read once from its sources
     private func shapeSymbols() -> Completion.Symbols {
         if let known = shapeSymbolCache { return known }
-        let folder = Picking.sources
-        let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".swift") }.sorted()
-        let symbols = Completion.symbols(names.compactMap { try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) })
+        let symbols = Completion.symbols(swiftTexts(Picking.sources))
         shapeSymbolCache = symbols
         return symbols
     }
@@ -1035,6 +1052,14 @@ final class Server<D: Design>: @unchecked Sendable {
                 .compactMap { try? String(contentsOf: sources.appendingPathComponent($0), encoding: .utf8) }
             let answer = Completion.suggest(asked.text, caret: asked.caret, texts: [asked.text] + others, symbols: shapeSymbols())
             send(connection, 200, "application/json", answer.flatMap { try? JSONEncoder().encode($0) } ?? Data("null".utf8))
+        case ("POST", "/colors"):
+            // what each name of the code is, for its colour as in Xcode
+            guard let asked = try? JSONDecoder().decode(ColorsRequest.self, from: body) else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
+            let spans = SwiftColors.spans(asked.text, names: colorNames(besides: asked.file))
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(spans)) ?? Data())
+        case ("GET", "/colors/names"):
+            // letCAD's names for the Mac app, which colours the code itself
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(libraryColorNames())) ?? Data())
         case ("POST", "/rule/call"):
             // the rounding or chamfer the caret is in, for ⌥-click
             guard let asked = try? JSONDecoder().decode(RuleCallRequest.self, from: body) else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
@@ -1148,6 +1173,10 @@ enum Served {
 private struct CompleteRequest: Decodable {
     let file, text: String
     let caret: Int  // UTF-16, from 0
+}
+
+private struct ColorsRequest: Decodable {
+    let file, text: String
 }
 
 private struct RuleCallRequest: Decodable {

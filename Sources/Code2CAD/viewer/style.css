@@ -290,7 +290,7 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 body.no-code { grid-template-columns: 340px 1fr; }
 .no-code #code { display: none; }
 /* Xcode's Dusk, in light mode too: dark is how the panel always resolves */
-#code { color-scheme: dark; --bg: #292b34; --text: #ffffff; --dim: #8a8f9c; --line: #3a3e4a; --muted: #1f2129; --tint: #facc15; --accent: #facc15; --accent-soft: #4a4020; --key: #b24097; --number: #8a84ca; --string: #e5524a; --comment: #6dbd63; --type-name: #89dcfb; --name: #69aec8; --type: #4eacc7; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--bg); color: var(--text); }
+#code { color-scheme: dark; --bg: #292b34; --text: #ffffff; --dim: #8a8f9c; --line: #3a3e4a; --muted: #1f2129; --tint: #facc15; --accent: #facc15; --accent-soft: #4a4020; --key: #c2349b; --number: #8b84cf; --string: #e44347; --comment: #4dbf56; --attribute: #68878f; --directive: #d28f5a; --declared-type: #6bdfff; --declared-name: #4eb0cc; --project: #93c96a; --system: #00afca; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--bg); color: var(--text); }
 #files { display: flex; flex-wrap: wrap; gap: 2px; margin: 10px 12px; padding: 3px; border-radius: 8px; background: var(--muted); }
 #files button { height: 26px; padding: 0 10px; border-color: transparent; background: none; box-shadow: none; color: var(--dim); }
 #files button:hover:enabled { color: var(--text); background: none; }
@@ -313,9 +313,13 @@ body.no-code { grid-template-columns: 340px 1fr; }
 #source .trial::after { content: '  slider, file has ' attr(data-file); color: var(--warn); font-style: italic; }
 #source b { font-weight: 600; color: var(--key); }
 #source i { font-style: normal; color: var(--comment); }
-#source em { font-style: normal; color: var(--type-name); }
-#source s { text-decoration: none; color: var(--name); }
-#source u { text-decoration: none; color: var(--type); }
+#source .number { color: var(--number); }
+#source .attribute { color: var(--attribute); }
+#source .directive { color: var(--directive); }
+#source .declaredType { color: var(--declared-type); }
+#source .declaredName { color: var(--declared-name); }
+#source .project { color: var(--project); }
+#source .system { color: var(--system); }
 #source q { quotes: none; color: var(--string); }
 #source q.color b { display: inline-block; width: 1ch; height: 1.05em; vertical-align: -0.2em; border-radius: 3px; color: transparent; font-weight: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .35); }
 #source var { font-style: normal; color: var(--number); cursor: text; border-radius: 3px; }

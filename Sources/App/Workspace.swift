@@ -568,6 +568,17 @@ final class Workspace: ObservableObject {
         }
     }
 
+    // the names a file's code can use from letCAD and the model's other files, for its colours; kept while those don't change
+    func colorNames(besides file: String) -> SwiftColors.Names {
+        let library = engine?.libraryNames ?? .init()
+        let others = (engine?.files ?? []).filter { $0.name != file }.map { drafts[$0.name]?.text ?? $0.text }
+        if let last = lastColorNames, last.library == library, last.others == others { return last.names }
+        let names = library.adding(SwiftColors.model(others))
+        lastColorNames = (library, others, names)
+        return names
+    }
+    private var lastColorNames: (library: SwiftColors.Names, others: [String], names: SwiftColors.Names)?
+
     private static func wordStart(_ text: String, _ caret: Int) -> Int {
         let units = Array(text.utf16.prefix(caret))
         var start = units.count
