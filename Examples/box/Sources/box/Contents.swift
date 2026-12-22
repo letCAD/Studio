@@ -1,9 +1,14 @@
-import OCCTSwift
+import LetCAD
 
-// What goes in the box. Shown, never made.
-struct Contents {
+struct Contents: Solid {
 
-    func shape(for b: Box) throws -> Shape {
-        try box(Point(-b.width / 2 + 2, -b.depth / 2 + 2, 0), Point(b.width / 2 - 2, b.depth / 2 - 2, b.height * 0.6))
+    let color = "#d9c65a"
+
+    let width: Double
+    let depth: Double
+    let height: Double
+
+    var body: some Solid {
+        Box(width, depth, height)
     }
 }

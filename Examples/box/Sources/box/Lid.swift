@@ -1,22 +1,26 @@
-import OCCTSwift
+import LetCAD
 
-struct Lid {
+struct Lid: Solid {
 
     let color = "#e8994a"
 
-    var height = 3.0  // 1...20
-    var gap = 0.2     // 0...1 Gap around the lid
-    var label = 1.0   // toggle: Recess for a label
-    var plug = 3.0    // 1...10 Plug depth
+    let width: Double
+    let depth: Double
+    let wall: Double
+    var height = 3  // 1...20
+    var gap = 0.2   // 0...1 Gap around the lid
+    var label = 1   // toggle: Recess for a label
+    var plug = 3    // 1...10 Plug depth
 
-    // its underside is z = 0, the plug below it slides into the box
-    func shape(for b: Box) throws -> Shape {
-        let (w, d) = (b.outerWidth / 2, b.outerDepth / 2)
-        let top = try box(Point(-w, -d, 0), Point(w, d, height))
-        let inner = try box(Point(-b.width / 2 + gap, -b.depth / 2 + gap, -plug), Point(b.width / 2 - gap, b.depth / 2 - gap, 0))
-        let lid = try join(top, inner, "lid")
-        guard label > 0.5 else { return lid }
-        let recess = try box(Point(-b.width / 3, -b.depth / 4, height - 0.6), Point(b.width / 3, b.depth / 4, height + 1))
-        return try cut(lid, [recess], "label recess")
+    var body: some Solid {
+        Stack(.down) {
+            Box(width + 2 * wall, depth + 2 * wall, height)
+            Box(width - 2 * gap, depth - 2 * gap, plug)  // slides into the case
+        }
+        .subtracting {
+            if label > 0.5 {
+                Box(width * 2 / 3, depth / 2, 1.6).offset(z: height - 0.6)
+            }
+        }
     }
 }
