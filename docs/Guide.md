@@ -256,7 +256,7 @@ targets: [
 
 ## Tests
 
-How far does a part give when something presses or bites on it, and does it reach what is inside? Right-click a part and choose "Test how far it bends", or open Tests on the left.
+How far does a part give when something presses or bites on it, and does it reach what is inside? Right-click a part and choose "Test how far it bends", or open Tests on the left. This is in the browser viewer only, the Mac app doesn't have it yet.
 
 - **Pressed:** "Bite" takes one click and finds the other side by itself, "Spot" is one round spot, "Face" a whole face. Each has its force in newtons.
 - **Held still:** the faces that can't move. A bite needs none, its two sides hold the part.
