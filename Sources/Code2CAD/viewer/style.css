@@ -124,6 +124,7 @@ button { cursor: pointer; font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .0
 button:hover:enabled { background: var(--hover); }
 button:active:enabled { transform: translateY(.5px); }
 button:disabled { opacity: .45; cursor: default; }
+[inert] { opacity: .5; }
 #build, #start .primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 #build:hover:enabled, #start .primary:hover:enabled { background: light-dark(#27272a, #e4e4e7); }
 :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
