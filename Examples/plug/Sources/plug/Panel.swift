@@ -1,14 +1,16 @@
 import LetCADParts
 
-// The chipboard the plug goes in. Shown, never printed.
+// The chipboard the plug goes in. Its face is z = 0.
 struct Panel: Solid {
 
+    let color = "#c9a77c"
     let thickness = 16
-    var hole = 5  // the plug's, set by the Model
-    var depth = 12
+
+    let hole: Double
+    let depth: Double
 
     var body: some Solid {
-        Box(30, 30, thickness)
-            .subtracting { Hole.drilled(d: hole, depth: depth).offset(z: thickness) }
+        Box(30, 30, thickness).down(thickness)
+            .subtracting { Hole.drilled(d: hole, depth: depth) }
     }
 }

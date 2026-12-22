@@ -4,10 +4,9 @@ struct Lid: Solid {
 
     let color = "#e8994a"
 
-    // 2...8
-    var thickness = 4
+    var thickness = 4  // 2...8
 
-    var housing = Housing()  // set by the Model
+    let housing: Housing
 
     var body: some Solid {
         Box(housing.outerWidth, housing.outerDepth, thickness)

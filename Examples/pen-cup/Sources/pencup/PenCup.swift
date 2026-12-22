@@ -8,12 +8,9 @@ struct PenCup: Solid {
     let foot = 3
     let floor = 3
 
-    // 50...100
-    var width = 72
-    // 60...130
-    var height = 95
-    // -180...180
-    var twist = 60
+    var width = 72   // 50...100
+    var height = 95  // 60...130
+    var twist = 60   // -180...180
 
     var body: some Solid {
         let outline = Outline.regular(6, acrossFlats: width).rounded(corner)

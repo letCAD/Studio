@@ -1,6 +1,0 @@
-{
-  "title": "Wrench",
-  "layers": [
-    { "label": "Wrench", "color": "#c8553d", "code": ["Wrench.swift", "struct Wrench"], "parts": ["wrench"] }
-  ]
-}

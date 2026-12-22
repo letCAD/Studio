@@ -403,7 +403,7 @@ private func solidsMain(_ project: Project, _ root: String, _ config: Config, co
             return code2cadRoot()
         }
 
-        func assemble(draft: Bool, only: Set<String>?) throws -> Code2CAD.Assembly { Code2CAD.Assembly(told(), title: \(literal(words(root)))) }\(previewCode("told().assembled()", scan))
+        func assemble(draft: Bool, only: Set<String>?) throws -> Code2CAD.Assembly { Code2CAD.Assembly(told(), title: \(literal(words(root))), draft: draft, only: only) }\(previewCode("told().assembled()", scan))
     }
 
     code2cadSizes = []

@@ -8,13 +8,10 @@ struct Cap: Solid {
     let wall = 2
     let top = 2.4
 
-    // 0.1...0.8
-    var fit = 0.3
-    // 12, 18, 24, 36
-    var ribs = 24
+    var fit = 0.3  // 0.1...0.8
+    var ribs = 24  // 12, 18, 24, 36
 
-    var bottle = Bottle()  // set by the Model
-    var smooth = false  // without the groove, for a quick draft
+    let bottle: Bottle
 
     var hole: Double { bottle.neckRadius + fit }
     var outerRadius: Double { hole + bottle.threadDepth + wall }
@@ -30,7 +27,7 @@ struct Cap: Solid {
                 }
             }
             .chamfered(0.8, edges: .top)
-            .offset(z: bottom)
+            .up(bottom)
             .subtracting { groove }
             // a lead-in on the rim the cut just made, to find the thread
             .chamfered(0.6, edges: .new.and(.bottom).and(.circles))
@@ -38,14 +35,12 @@ struct Cap: Solid {
         loop
     }
 
-    @SolidBuilder private var groove: some Solid {
-        let inside = Cylinder(r: hole, h: bottle.height - bottom + 1).offset(z: bottom - 1)
-        if smooth {
-            inside
-        } else {
-            inside.rotated(75).threaded(core: hole, depth: bottle.threadDepth, pitch: bottle.pitch,
-                                        from: bottle.threadFrom - 0.5, to: bottle.threadTo + 0.5)
-        }
+    private var groove: some Solid {
+        Cylinder(r: hole, h: bottle.height - bottom + 1)
+            .up(bottom - 1)
+            .rotated(75)
+            .threaded(core: hole, depth: bottle.threadDepth, pitch: bottle.pitch,
+                      from: bottle.threadFrom - 0.5, to: bottle.threadTo + 0.5)
     }
 
     // An arch to clip it to a bag, its feet sunk into the top. Straight pieces, as a .smooth path doesn't mesh closed yet

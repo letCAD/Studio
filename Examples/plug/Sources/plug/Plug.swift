@@ -3,20 +3,16 @@ import LetCAD
 // Covers a screw hole in flat-pack furniture. The panel's face is z = 0.
 struct Plug: Solid {
 
+    let color = "#e8e4dc"
     let headHeight = 2
     let dome = 0.7
     let tip = 1  // a chamfer that finds the hole
 
-    // 3...12
-    var hole = 5
-    // 4...20
-    var depth = 12
-    // 6...25
-    var headDiameter = 12
-    // 3...15
-    var length = 8
-    // 0...0.6
-    var grip = 0.25
+    var hole = 5           // 3...12
+    var depth = 12         // 4...20
+    var headDiameter = 12  // 6...25
+    var length = 8         // 3...15
+    var grip = 0.25        // 0...0.6
 
     var stem: Double { hole - 0.2 }  // slides in, the ribs do the gripping
 
