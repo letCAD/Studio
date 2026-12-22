@@ -26,7 +26,7 @@ public struct SizeMark: Sendable, Equatable {
 //     // color: lid, lid_*
 //     var color = "#e8994a"
 // it colours the parts named, `*` matches anything; without names, the layer whose code is in its struct.
-// letCAD's own colours are marks too, without the comment: a struct's `var color: Color = "#e8994a"`, and `.color("#e8994a")`,
+// letCAD's own colours are marks too, without the comment: a struct's `let color = "#e8994a"`, and `.color("#e8994a")`,
 // with `call` set. A build says which parts they paint, see PartPaint
 public struct ColorMark: Sendable, Equatable, Codable {
     public var key, owner, field, file: String
@@ -113,7 +113,7 @@ private func sizeLine(_ line: String, wholeIsDouble: Bool) -> (name: String, num
 nonisolated(unsafe) private let colorSpec = /^colou?r(?:\s+(.+))?$/
 nonisolated(unsafe) private let colorLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?(?:var|let)\s+(\w+)(?:\s*:\s*(?:String|Color))?\s*=\s*"(#[0-9A-Fa-f]{6})"/
 nonisolated(unsafe) private let colorCall = /\.color\(\s*"(#[0-9A-Fa-f]{6})"\s*\)/
-// the `color` of a solid, `var color: Color = "#e8994a"` or `var color: Color { "#e8994a" }`; also as a String, which only the text says
+// the `color` of a solid, `let color = "#e8994a"`, `var color: Color = "#e8994a"` or `var color: Color { "#e8994a" }`
 nonisolated(unsafe) private let colorProperty = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?(?:var|let)\s+(color)(?:\s*:\s*(?:Color|String))?\s*(?:=|\{)\s*(?:Color\(\s*)?"(#[0-9A-Fa-f]{6})"\s*\)?\s*\}?\s*(?:\/\/.*)?$/
 nonisolated(unsafe) private let requirementSpec = /^requirement(?:\s+(wall|gap)(?:\s*\(([^)]*)\)|(?=\s)))?(?:\s+(?:([^:]+?):\s+)?(.+))?$/
 // in the short form `wall` and `gap` need their parentheses, so `// requirement: wall thickness` is only a label

@@ -1,12 +1,11 @@
 import LetCAD
 
-// The open cup the battery stands in, standing on its floor at z = 0.
 struct Cup: Solid {
-    // 1...5
-    var floor: Double = 2
-    var color: Color = "#5b8ec4"
 
-    var enclosure = Enclosure()  // the sizes it shares with the cap, set by the Model
+    let color = "#5b8ec4"
+    let floor = 2
+
+    var enclosure = Enclosure()  // set by the Model
 
     var body: some Solid {
         Cylinder(r: enclosure.outerRadius, h: floor + enclosure.splitHeight)

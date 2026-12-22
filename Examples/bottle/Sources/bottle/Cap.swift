@@ -1,67 +1,59 @@
 import Foundation
 import LetCAD
 
-// The screw cap: a knurled cylinder with the thread's groove inside, the name engraved on top and a loop to
-// clip it to a bag. The threads are fixed to z = 0, so the cap is drawn where it sits on the bottle, and its groove
-// fits the bottle's thread.
+// The screw cap, drawn where it sits on the bottle, so its groove fits the thread.
 struct Cap: Solid {
-    // 1...4
-    var wall: Double = 2
-    // 1...4
-    var top: Double = 2.4
-    // 0.1...0.8 Fit on the thread
-    var fit: Double = 0.3
-    // 0, 12, 18, 24, 36 Grip ribs
-    var ribs: Double = 24
-    // toggle
-    var loop: Double = 1
-    var color: Color = "#000000"
 
-    var bottle = Bottle()  // the neck it screws on, set by the Model
+    let color = "#000000"
+    let wall = 2
+    let top = 2.4
+
+    // 0.1...0.8
+    var fit = 0.3
+    // 12, 18, 24, 36
+    var ribs = 24
+
+    var bottle = Bottle()  // set by the Model
     var smooth = false  // without the groove, for a quick draft
 
     var hole: Double { bottle.neckRadius + fit }
     var outerRadius: Double { hole + bottle.threadDepth + wall }
     var bottom: Double { bottle.neckStart + 1 }  // a little above the shoulder
+    var height: Double { bottle.height - bottom + top }
 
     var body: some Solid {
-        let b = bottle
-        let r = outerRadius
-        let height = b.height - bottom + top
-        let ribCount = Int(ribs.rounded())
-
-        Cylinder(r: r, h: height)
+        Cylinder(r: outerRadius, h: height)
             .adding {
                 // each box crosses the cap, so it makes two ribs
-                for i in 0..<ribCount / 2 {
-                    Box(2 * r + 1.2, 1.2, height - 1.5).rotated(360 / Double(ribCount) * Double(i))
+                for i in 0..<ribs / 2 {
+                    Box(2 * outerRadius + 1.2, 1.2, height - 1.5).rotated(360 / ribs * i)
                 }
             }
             .chamfered(0.8, edges: .top)
             .offset(z: bottom)
-            .subtracting {
-                let groove = Cylinder(r: hole, h: b.height - bottom + 1).offset(z: bottom - 1)
-                if smooth {
-                    groove
-                } else {
-                    groove.rotated(75).threaded(core: hole, depth: b.threadDepth, pitch: b.pitch,
-                                                from: b.threadFrom - 0.5, to: b.threadTo + 0.5)
-                }
-            }
+            .subtracting { groove }
             // a lead-in on the rim the cut just made, to find the thread
             .chamfered(0.6, edges: .new.and(.bottom).and(.circles))
-            .cut(on: .top, depth: 0.5) {
-                Text("c2c", size: r * 0.6)
-            }
-        if loop > 0.5 {
-            let base = b.height + top - 1
-            // an arch over the lettering, its feet sunk into the top. Short straight pieces rather than a .smooth
-            // path, whose sweep doesn't mesh closed yet and would fail the open-edge check
-            let arch = (0...16).map { i -> SIMD3<Double> in
-                let t = Double(i) / 16
-                return [r * 0.75 * (2 * t - 1), 0, base + 12 * sin(.pi * t).squareRoot()]
-            }
-            Swept(Circle(d: 3), along: .lines(arch))
+            .cut(on: .top, depth: 0.5) { Text("c2c", size: outerRadius * 0.6) }
+        loop
+    }
+
+    @SolidBuilder private var groove: some Solid {
+        let inside = Cylinder(r: hole, h: bottle.height - bottom + 1).offset(z: bottom - 1)
+        if smooth {
+            inside
+        } else {
+            inside.rotated(75).threaded(core: hole, depth: bottle.threadDepth, pitch: bottle.pitch,
+                                        from: bottle.threadFrom - 0.5, to: bottle.threadTo + 0.5)
         }
+    }
+
+    // An arch to clip it to a bag, its feet sunk into the top. Straight pieces, as a .smooth path doesn't mesh closed yet
+    private var loop: some Solid {
+        let arch = (0...16).map { i -> SIMD3<Double> in
+            let t = Double(i) / 16
+            return [outerRadius * 0.75 * (2 * t - 1), 0, bottle.height + top - 1 + 12 * sin(.pi * t).squareRoot()]
+        }
+        return Swept(Circle(d: 3), along: .lines(arch))
     }
 }

@@ -21,9 +21,9 @@ A comment turns a size into a slider:
 ```swift
 struct Cover: Solid {
     // 12, 15, 20, 25 Hole diameter
-    var hole: Double = 12
+    var hole = 12
     // 0.8...3
-    var height: Double = 2.1
+    var height = 2.1
 
     var body: some Solid {
         Cylinder(d: hole + 7, h: height)

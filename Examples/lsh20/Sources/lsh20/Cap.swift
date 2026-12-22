@@ -1,18 +1,17 @@
 import LetCAD
 
-// The cap, with a lip below it that slides into the cup. It stands on the bottom of its lip at z = 0.
+// The cap, with a lip below it that slides into the cup.
 struct Cap: Solid {
-    // 1...5
-    var top: Double = 2
-    // 2...15
-    var lipDepth: Double = 6
-    // 0.8...3
-    var lipWall: Double = 1.2
-    // toggle: Engraved label
-    var label: Double = 1
-    var color: Color = "#e8994a"
 
-    var enclosure = Enclosure()  // the sizes it shares with the cup, set by the Model
+    let color = "#e8994a"
+    let top = 2
+
+    // 2...15
+    var lipDepth = 6
+    // 0.8...3
+    var lipWall = 1.2
+
+    var enclosure = Enclosure()  // set by the Model
 
     var lip: Double { enclosure.innerRadius - enclosure.fit }
     var shell: Double { enclosure.innerHeight + top - enclosure.splitHeight }  // above the lip
@@ -23,16 +22,14 @@ struct Cap: Solid {
             Cylinder(r: enclosure.outerRadius, h: shell)
         }
         .subtracting {
-            // open at the bottom, closed by the top
             Cylinder(r: lip - lipWall, h: lipDepth + shell - top + 1).offset(z: -1)
         }
         .chamfered(0.8, edges: .top)
         .cut(on: .top, depth: .mm(labelDepth)) {
-            if label > 0.5 { Text("LSH20", size: enclosure.innerRadius * 0.45) }
+            Text("LSH20", size: enclosure.innerRadius * 0.45)
         }
     }
 
-    // the lip must not touch the battery
     var notes: [String] {
         let room = lip - lipWall - enclosure.battery.radius
         return room < 0 ? ["The cap's lip is \(mm(-room)) mm into the battery: more clearance or a thinner lip"] : []

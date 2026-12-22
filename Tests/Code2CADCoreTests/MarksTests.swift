@@ -398,4 +398,30 @@ import Testing
         let start = line.utf16.index(line.startIndex, offsetBy: edit.column)
         #expect(line.replacingCharacters(in: start..<line.index(start, offsetBy: edit.old.count), with: edit.new) == "    var edgeRounding: Double = 6.5    // 2...8")
     }
+
+    // Examples/cube at its shortest: no types, no tags, one slider
+    @Test func theSimplestModelHasItsColorConstantAndSlider() {
+        let scan = scanSizes(["Cube.swift": """
+            import LetCAD
+
+            struct Cube: Solid {
+                
+                let color = "#f2b500"
+                let side = 60 
+                
+                // 2...20
+                var edgeRounding = 8.0
+
+                var body: some Solid {
+                    Box(side)
+                    .rounded(edgeRounding)
+                }
+            }
+            """])
+        #expect(scan.problems.isEmpty)
+        #expect(scan.colors.map(\.key) == ["Cube.color"])
+        #expect(scan.colors.map(\.value) == ["#f2b500"])
+        #expect(scan.constants.map(\.label) == ["Side"])
+        #expect(scan.marks.map(\.label) == ["Edge rounding"])
+    }
 }

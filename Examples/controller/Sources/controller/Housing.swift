@@ -1,18 +1,16 @@
 import LetCADParts
-import LetCAD
 
-// The open box, standing on its floor at z = 0: a post with an insert in each corner, USB-C at the front,
-// a 4-pin JST XH at the back, and two M5 holes in the floor to bolt it to the rail's top slot.
 struct Housing: Solid {
-    // 40...150 Inside width
-    var width: Double = 70
-    // 30...120 Inside depth
-    var depth: Double = 50
-    // 15...80 Inside height
-    var height: Double = 28
-    // 1.2...4
-    var wall: Double = 2
-    var color: Color = "#5b8ec4"
+
+    let color = "#5b8ec4"
+    let wall = 2
+
+    // 40...150
+    var width = 70
+    // 30...120
+    var depth = 50
+    // 15...80
+    var height = 28
 
     var screws = Screws()  // set by the Model
 
@@ -20,13 +18,13 @@ struct Housing: Solid {
     var outerDepth: Double { depth + 2 * wall }
     var top: Double { height + wall }
 
-    // the posts sit in the inside corners, reaching a little into both walls so they join them
+    // in the inside corners, reaching a little into both walls
     var posts: [SIMD2<Double>] {
         let inset = screws.postDiameter / 2 - 0.5
         return Pattern.corners(width - 2 * inset, depth - 2 * inset)
     }
 
-    // where the floor is bolted to the rail, along its top slot
+    // where the floor is bolted to the rail
     var mountHoles: [SIMD2<Double>] { Pattern.row(2, spacing: width * 0.6) }
 
     var body: some Solid {

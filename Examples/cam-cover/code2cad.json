@@ -1,6 +1,5 @@
 {
   "title": "Cam lock cover",
-  "groups": ["Cam", "Cover", "Clip"],
   "layers": [
     { "label": "Cover", "color": "#f2efe8", "code": ["CamCover.swift", "struct CamCover"], "parts": ["cover"] },
     { "label": "Panel", "color": "#c8a878", "printed": false, "parts": ["panel"] }
