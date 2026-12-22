@@ -13,17 +13,17 @@ struct ControllerBox: Assembly {
         let top = housing.top, rail = housing.outerWidth + 40
 
         housing
-        lid.up(top)
+        lid.offset(z: top)
 
         // bought
         ButtonHeadScrew(screws.thread, length: screwLength)
-            .at(housing.posts).up(top + lid.thickness - screws.head.height)
+            .at(housing.posts).offset(z: top + lid.thickness - screws.head.height)
             .ghost("screws")
         screws.insert
-            .at(housing.posts).up(top)
+            .at(housing.posts).offset(z: top)
             .ghost("inserts")
         ButtonHeadScrew(Extrusion.bolt, length: 8)
-            .at(housing.mountHoles).up(housing.wall)
+            .at(housing.mountHoles).offset(z: housing.wall)
             .ghost("mount screws")
         Extrusion(.p2020, length: rail)
             .rotated(90, around: .y).offset(x: -rail / 2, z: -Extrusion.grid / 2)

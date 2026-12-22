@@ -12,6 +12,6 @@ struct Container: Solid {
     var body: some Solid {
         Box(content.size + 2 * (gap + wall))
             .hollow(wall: wall, open: .top)
-        content.up(wall)
+        content.offset(z: wall)
     }
 }

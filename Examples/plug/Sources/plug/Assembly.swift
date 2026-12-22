@@ -9,7 +9,7 @@ struct PlugInPanel: Assembly {
         let panel = Panel(hole: plug.hole, depth: plug.depth)
 
         plug
-        panel.down(panel.thickness).ghost()  // the head sits on its face
+        panel.offset(z: -panel.thickness).ghost()  // the head sits on its face
     }
 
     var notes: [String] {

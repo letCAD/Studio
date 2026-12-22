@@ -91,9 +91,9 @@ struct BatteryCase: Assembly {
     var radius: Double { battery.radius + clearance }
 
     var body: some Assembly {
-        battery.up(wall).ghost()  // bought, not printed
+        battery.offset(z: wall).ghost()  // bought, not printed
         Cup(radius: radius, height: battery.height, wall: wall)
-        Cap(radius: radius, wall: wall).up(wall + battery.height)
+        Cap(radius: radius, wall: wall).offset(z: wall + battery.height)
     }
 }
 ```

@@ -26,7 +26,7 @@ struct Cover: Solid {
     var body: some Solid {
         Cylinder(d: hole + 7, h: height)
             .rounded(0.6, edges: .top)
-            .adding { Cylinder(d: hole - 0.2, h: 4).down(4) }
+            .adding { Cylinder(d: hole - 0.2, h: 4).offset(z: -4) }
     }
 }
 ```

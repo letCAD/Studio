@@ -11,6 +11,6 @@ struct Panel: Solid {
 
     var body: some Solid {
         Box(30, 30, thickness)
-            .subtracting { Hole.drilled(d: hole, depth: depth).up(thickness) }
+            .subtracting { Hole.drilled(d: hole, depth: depth).offset(z: thickness) }
     }
 }

@@ -9,7 +9,7 @@ struct CoverOnPanel: Assembly {
         let panel = Panel(hole: cover.hole, depth: cover.depth)
 
         cover
-        panel.down(panel.thickness).ghost()  // the head sits on its face
+        panel.offset(z: -panel.thickness).ghost()  // the head sits on its face
     }
 
     var notes: [String] {

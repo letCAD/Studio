@@ -20,9 +20,9 @@ struct Cap: Solid {
             Cylinder(r: lip, h: lipDepth)
             Cylinder(r: radius + wall, h: height + wall)
         }
-        .down(lipDepth)
+        .offset(z: -lipDepth)
         .subtracting {
-            Cylinder(r: lip - lipWall, h: lipDepth + height + 1).down(lipDepth + 1)
+            Cylinder(r: lip - lipWall, h: lipDepth + height + 1).offset(z: -lipDepth - 1)
         }
         .chamfered(0.8, edges: .top)
         .cut(on: .top, depth: .mm(labelDepth)) {

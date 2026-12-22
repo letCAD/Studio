@@ -44,8 +44,8 @@ struct Bottle: Solid {
     var body: some Solid {
         // turned so the revolved seam is away from where the thread starts
         shell.rotated(75)
-            .down(neckStart)  // the thread turns the same way at any height, so the cap fits
+            .offset(z: -neckStart)  // the thread turns the same way at any height, so the cap fits
             .threaded(core: neckRadius, depth: threadDepth, pitch: pitch, from: threadFrom, to: threadTo)
-            .up(neckStart)
+            .offset(z: neckStart)
     }
 }
