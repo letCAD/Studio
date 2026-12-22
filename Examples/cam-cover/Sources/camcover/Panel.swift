@@ -11,10 +11,10 @@ struct Panel: Solid {
 
     var body: some Solid {
         Box(40, 40, thickness)
-            .subtracting { Hole.drilled(d: hole, depth: 12).up(thickness) }
+            .subtracting { Hole.drilled(d: hole, depth: 12).offset(z: thickness) }
         // the cam, with its slot
         Cylinder(d: hole - 0.5, h: 12 - depth)
-            .subtracting { Box(hole * 0.6, 1.2, 2).up(10.5 - depth) }
-            .up(thickness - 12)
+            .subtracting { Box(hole * 0.6, 1.2, 2).offset(z: 10.5 - depth) }
+            .offset(z: thickness - 12)
     }
 }

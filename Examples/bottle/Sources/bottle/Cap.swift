@@ -40,7 +40,7 @@ struct Cap: Solid {
             .rotated(75)
             .threaded(core: hole, depth: bottle.threadDepth, pitch: bottle.pitch,
                       from: bottle.threadFrom - 0.5, to: bottle.threadTo + 0.5)
-            .down(gap)
+            .offset(z: -gap)
     }
 
     // An arch to clip it to a bag, its feet sunk into the top. Straight pieces, as a .smooth path doesn't mesh closed yet

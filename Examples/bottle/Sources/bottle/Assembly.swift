@@ -8,7 +8,7 @@ struct BottleWithCap: Assembly {
         let cap = Cap(bottle: bottle)
 
         bottle
-        cap.up(bottle.neckStart + cap.gap)
+        cap.offset(z: bottle.neckStart + cap.gap)
     }
 
     var info: [String] { ["Holds about \(Int(bottle.room / 1000)) ml"] }
