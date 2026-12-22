@@ -27,6 +27,11 @@ public struct NumberEdit: Codable, Sendable, Equatable {
     public init(file: String, line: Int, column: Int, old: String, new: String) {
         (self.file, self.line, self.column, self.old, self.new) = (file, line, column, old, new)
     }
+
+    // a number for a number, either may be negative, so nothing else can be written into the code this way
+    public var swapsNumbers: Bool {
+        old.wholeMatch(of: /-?\d+(\.\d+)?/) != nil && new.wholeMatch(of: /-?\d{1,6}(\.\d{1,6})?/) != nil
+    }
 }
 
 public enum SizePlaces {

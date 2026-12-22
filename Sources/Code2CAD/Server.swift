@@ -24,11 +24,6 @@ final class Server<D: Design>: @unchecked Sendable {
         var elapsed: Double?
         var expected: Double?  // how long it took last time
     }
-    private struct NumberEdit: Decodable {
-        let file: String
-        let line, column: Int  // from 0
-        let old, new: String
-    }
     // a draft with one size changed a little, to show on the page which surfaces it moves
     private struct Nudge {
         let connection: NWConnection
@@ -336,9 +331,8 @@ final class Server<D: Design>: @unchecked Sendable {
         var before: [String: String] = [:]
         var after: [String: [String]] = [:]
         for edit in edits {
-            let number = edit.old.wholeMatch(of: /\d+(\.\d+)?/) != nil && edit.new.wholeMatch(of: /\d{1,6}(\.\d{1,6})?/) != nil
             let color = edit.old.wholeMatch(of: /#[0-9A-Fa-f]{6}/) != nil && edit.new.wholeMatch(of: /#[0-9A-Fa-f]{6}/) != nil
-            guard code[edit.file] != nil, number || color else { return false }
+            guard code[edit.file] != nil, edit.swapsNumbers || color else { return false }
             if after[edit.file] == nil {
                 guard let text = try? String(contentsOf: sources.appendingPathComponent(edit.file), encoding: .utf8) else { return false }
                 before[edit.file] = text
