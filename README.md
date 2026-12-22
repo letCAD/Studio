@@ -35,7 +35,7 @@ Move the slider and the code changes. Change the code and the slider moves:
 
 <img src="docs/two-way.gif" width="900" alt="A slider moves and the number in the Swift code changes, then the number is changed in the code and the model follows">
 
-That file is a whole model. Several parts go together in an `Assembly`, written the same way:
+The cover above is a whole model. Several parts go together in an `Assembly`, written the same way:
 
 ```swift
 struct CubeInBox: Assembly {
