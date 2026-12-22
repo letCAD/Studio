@@ -1,10 +1,4 @@
 {
   "title": "Saft LSH20 case",
-  "groups": ["Battery", "Enclosure", "Cup", "Cap"],
-  "layers": [
-    { "label": "Cup", "color": "#5b8ec4", "code": ["Cup.swift", "struct Cup"], "parts": ["cup"] },
-    { "label": "Cap", "color": "#e8994a", "code": ["Cap.swift", "struct Cap"], "parts": ["cap"] },
-    { "label": "Battery", "color": "#d9c65a", "code": ["Battery.swift", "struct Battery"], "printed": false, "parts": ["battery"] }
-  ],
   "parts": [{ "match": "cap", "explode": [0, 0, 30] }]
 }

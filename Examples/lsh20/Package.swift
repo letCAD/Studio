@@ -4,14 +4,6 @@ import PackageDescription
 let package = Package(
     name: "lsh20",
     platforms: [.macOS(.v13)],
-    dependencies: [
-        .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", exact: "4.0.2"),
-        .package(url: "https://github.com/letCAD/letCAD.git", branch: "main"),
-    ],
-    targets: [
-        .executableTarget(name: "lsh20", dependencies: [
-            .product(name: "OCCTSwift", package: "OCCTSwift"),
-            .product(name: "LetCAD", package: "letCAD"),
-        ])
-    ]
+    dependencies: [.package(url: "https://github.com/letCAD/letCAD.git", branch: "main")],
+    targets: [.target(name: "lsh20", dependencies: [.product(name: "LetCAD", package: "letCAD")])]
 )

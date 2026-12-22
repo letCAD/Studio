@@ -168,7 +168,7 @@ private func trailingComment(_ line: String) -> String? {
 }
 
 // a name in code as a label: "Wall thickness" for wallThickness, "Inner ID" for innerID
-private func words(_ name: String) -> String {
+public func words(_ name: String) -> String {
     let parts = name.replacing(/([a-z0-9])([A-Z])/) { "\($0.1) \($0.2)" }.replacing(/([A-Z])([A-Z][a-z])/) { "\($0.1) \($0.2)" }
         .split(whereSeparator: { $0 == " " || $0 == "_" })
         .map { $0.count > 1 && $0 == $0.uppercased() ? String($0) : $0.lowercased() }

@@ -3,14 +3,15 @@ import LetCAD
 struct Cup: Solid {
 
     let color = "#5b8ec4"
-    let floor = 2
 
-    var enclosure = Enclosure()  // set by the Model
+    // the room inside
+    let radius: Double
+    let height: Double
+    let wall: Double
 
     var body: some Solid {
-        Cylinder(r: enclosure.outerRadius, h: floor + enclosure.splitHeight)
-            .subtracting {
-                Cylinder(r: enclosure.innerRadius, h: enclosure.splitHeight + 1).offset(z: floor)
-            }
+        Cylinder(r: radius + wall, h: height + wall)
+            .down(wall)
+            .subtracting { Cylinder(r: radius, h: height + 1) }
     }
 }

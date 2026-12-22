@@ -31,6 +31,8 @@ public struct Assembly {
     public var references: [(String, Shape)]  // bought or existing, only shown
     public var clashes: [(String, Shape, Shape)]  // must not overlap, checked in exact builds
     public var notes, info: [String]
+    public var title: String? = nil  // when code2cad.json has none
+    public var owners: [String: String]? = nil  // the struct each part is made by, for a layer of its own where code2cad.json has none
     public var anchors: [String: [Double]]?  // positions by axis, to line up parts that only moved when a size changes
 
     public init(parts: [(String, Shape)], references: [(String, Shape)], clashes: [(String, Shape, Shape)], notes: [String], info: [String], anchors: [String: [Double]]?) {
