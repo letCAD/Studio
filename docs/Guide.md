@@ -122,6 +122,8 @@ struct Body {
 
 That's `// <min>...<max> <Label>`, `// toggle: <Label>` for a 0 or 1 checkbox, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. The struct name is the group, unless you name another in front of the label: `// 3, 4, 5 Screw: Diameter`. Write `// advanced: 0...0.5 Slip fit` for a tuning size: it is folded away under **Advanced** at the end of its group until you open it. Only the properties marked like this become sliders.
 
+`: Double` can be left out too: `var width = 40` works as well, and stays a size when a slider writes 40.5 into it. In a file that doesn't import LetCAD, write `40.0` or keep the type, because Swift makes a bare `40` an `Int` there.
+
 The label can be left out, and the name in the code is used: `// 10...100` above `var wallWidth` is called "Wall width", and so are `// toggle` and `// requirement` with nothing after them.
 
 The comment must be on the line directly above its `var` or `let`, which holds a plain number (or a `"#rrggbb"` for a colour). When it isn't, or when the comment doesn't read like one of these, it is an ordinary comment and nothing is said about it. So if a slider or a requirement doesn't show up, check those two lines.
