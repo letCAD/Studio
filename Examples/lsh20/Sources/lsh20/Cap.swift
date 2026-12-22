@@ -2,13 +2,13 @@ import LetCAD
 
 // The cap, with a lip below it that slides into the cup. It stands on the bottom of its lip at z = 0.
 struct Cap: Solid {
-    // code2cad: 1...5 Cap: Top
+    // size: 1...5 Top
     var top: Double = 2
-    // code2cad: 2...15 Cap: Lip depth
+    // size: 2...15 Lip depth
     var lipDepth: Double = 6
-    // code2cad: 0.8...3 Cap: Lip wall
+    // size: 0.8...3 Lip wall
     var lipWall: Double = 1.2
-    // code2cad: toggle Cap: Engraved label
+    // toggle: Engraved label
     var label: Double = 1
     var color: Color = "#e8994a"
 

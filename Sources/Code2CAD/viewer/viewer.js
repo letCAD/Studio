@@ -805,7 +805,7 @@ function makeSizes(values) {
     for (const event of ['focusin', 'pointerdown']) row.addEventListener(event, e => { if (!e.target.closest('.eye')) showSizeCode(v.key); });
     if (v.advanced && !advanced.has(v.group)) {
       const fold = Object.assign(document.createElement('details'), { className: 'advanced', open: openAdvanced.has(v.group) });
-      fold.append(Object.assign(document.createElement('summary'), { textContent: 'Advanced', title: 'Tuning sizes, marked `code2cad: advanced` in the code' }));
+      fold.append(Object.assign(document.createElement('summary'), { textContent: 'Advanced', title: 'Tuning sizes, marked `advanced` in the code' }));
       fold.addEventListener('toggle', () => { if (fold.open) openAdvanced.add(v.group); else openAdvanced.delete(v.group); });
       advanced.set(v.group, fold);
     }

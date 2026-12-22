@@ -3,23 +3,23 @@ import LetCAD
 // The bottle: a half section turned around the Z axis, rounded at the foot, hollowed and threaded at the neck.
 // It stands on z = 0.
 struct Bottle: Solid {
-    // code2cad: 30...90 Bottle: Diameter
+    // size: 30...90 Diameter
     var diameter: Double = 56
-    // code2cad: 60...220 Bottle: Height
+    // size: 60...220 Height
     var height: Double = 140
-    // code2cad: 5...40 Bottle: Shoulder
+    // size: 5...40 Shoulder
     var shoulder: Double = 22
-    // code2cad: 0.8...3 Bottle: Wall
+    // size: 0.8...3 Wall
     var wall: Double = 1.6
-    // code2cad: 0...12 Bottle: Foot rounding
+    // size: 0...12 Foot rounding
     var foot: Double = 6
     var color: Color = "#d6d6d6"
 
-    // code2cad: 20, 24, 28, 33, 38 Neck: Diameter
+    // size: 20, 24, 28, 33, 38 Neck: Diameter
     var neckDiameter: Double = 28
-    // code2cad: 10...25 Neck: Height
+    // size: 10...25 Neck: Height
     var neckHeight: Double = 16
-    // code2cad: 2, 2.5, 3, 4 Neck: Thread pitch
+    // size: 2, 2.5, 3, 4 Neck: Thread pitch
     var pitch: Double = 3
 
     var smooth = false  // without the thread, for a quick draft; set by the Model

@@ -4,17 +4,17 @@ import LetCAD
 // A leaning back on a foot, held up by two posts that end where they meet it. The shelf and its lip are drawn on the back's
 // own sloped face, so they lean with it.
 struct PhoneStand: Solid {
-    // code2cad: 50...100 Stand: Width
+    // size: 50...100 Stand: Width
     var width: Double = 70
-    // code2cad: 70...120 Stand: Height of the back
+    // size: 70...120 Stand: Height of the back
     var height: Double = 95
-    // code2cad: 15...35 Stand: Lean, in degrees
+    // size: 15...35 Stand: Lean, in degrees
     var lean: Double = 25
-    // code2cad: 8...16 Phone: Thickness, with its case
+    // size: 8...16 Phone: Thickness, with its case
     var phone: Double = 11
-    // code2cad: 8...20 Phone: Room for the plug
+    // size: 8...20 Phone: Room for the plug
     var plug: Double = 14
-    // code2cad: 80...120 Foot: Depth
+    // size: 80...120 Foot: Depth
     var depth: Double = 80
     var color: Color = "#4f9d84"
 

@@ -4,13 +4,13 @@ import LetCAD
 // The open box, standing on its floor at z = 0: a post with an insert in each corner, USB-C at the front,
 // a 4-pin JST XH at the back, and two M5 holes in the floor to bolt it to the rail's top slot.
 struct Housing: Solid {
-    // code2cad: 40...150 Housing: Inside width
+    // size: 40...150 Inside width
     var width: Double = 70
-    // code2cad: 30...120 Housing: Inside depth
+    // size: 30...120 Inside depth
     var depth: Double = 50
-    // code2cad: 15...80 Housing: Inside height
+    // size: 15...80 Inside height
     var height: Double = 28
-    // code2cad: 1.2...4 Housing: Wall
+    // size: 1.2...4 Wall
     var wall: Double = 2
     var color: Color = "#5b8ec4"
 

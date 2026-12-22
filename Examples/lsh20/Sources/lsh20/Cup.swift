@@ -2,7 +2,7 @@ import LetCAD
 
 // The open cup the battery stands in, standing on its floor at z = 0.
 struct Cup: Solid {
-    // code2cad: 1...5 Cup: Floor
+    // size: 1...5 Floor
     var floor: Double = 2
     var color: Color = "#5b8ec4"
 

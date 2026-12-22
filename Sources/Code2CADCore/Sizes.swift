@@ -1,11 +1,16 @@
 import Foundation
 
+// Every mark is a comment above a `var` or `let`, long as `// code2cad: requirement Cube: Side` or short as
+// `// requirement: Side`. The short one is read only on the line directly above, and only when that line and the rest of
+// the comment are what the mark needs; anything else is an ordinary comment. See shortTag
+
 // a size marked in the code:
-//     // code2cad: 0.8...6 Box: Wall
+//     // size: 0.8...6 Wall
 //     var wall: Double = 2.0
-// or `// code2cad: toggle Lid: Label recess` for 0 or 1,
-// or `// code2cad: 3, 4, 5, 6, 8 Screw: Diameter` for one of a few values. Without a group, the struct name is the group.
-// `advanced` in front, `// code2cad: advanced 0.1...0.5 Fit: Slip`, folds it away with the tuning sizes
+// or `// toggle: Label recess` for 0 or 1,
+// or `// size: 3, 4, 5, 6, 8 Diameter` for one of a few values. The struct name is the group, unless `Group: ` is in
+// front of the label. `// advanced: 0.1...0.5 Slip` folds it away with the tuning sizes.
+// The long forms are `// code2cad: 0.8...6 Box: Wall`, `// code2cad: toggle …` and `// code2cad: advanced 0.1...0.5 …`
 public struct SizeMark: Sendable, Equatable {
     public var key, owner, field, file, group, label: String
     public var min, max, value: Double
@@ -16,7 +21,7 @@ public struct SizeMark: Sendable, Equatable {
 }
 
 // a colour marked in the code, read from the text only, so changing it needs no build:
-//     // code2cad: color lid, lid_*
+//     // color: lid, lid_*
 //     var color = "#e8994a"
 // it colours the parts named, `*` matches anything; without names, the layer whose code is in its struct.
 // letCAD's own colours are marks too, without the comment: a struct's `var color: Color = "#e8994a"`, and `.color("#e8994a")`,
@@ -37,7 +42,7 @@ public struct ColorMark: Sendable, Equatable, Codable {
 }
 
 // a requirement marked in the code: what the design must meet, not a size to try. Read from the text only, never a slider:
-//     // code2cad: requirement wall(cup, cap) Print: Minimum wall
+//     // requirement: wall(cup, cap) Print: Minimum wall
 //     let minimumWall = 1.2
 // `wall(parts)` checks that the parts are nowhere thinner, `gap(a / b, c)` that the pairs, or every pair a part is in,
 // are at least that far apart. Without either it drives the geometry, like a strap width, and is only shown
@@ -73,9 +78,11 @@ public struct SizeScan: Sendable {
     }
 }
 
-nonisolated(unsafe) private let typeLine = /^\s*(?:(?:public|private|fileprivate|internal|final)\s+)*(?:struct|extension)\s+(\w+)/
+nonisolated(unsafe) private let typeLine = /^\s*(?:(?:public|private|fileprivate|internal|final|indirect|nonisolated|@\w+)\s+)*(?:struct|extension|enum|actor|class(?!\s+(?:func|var|let|subscript)\b))\s+(\w+)/
 nonisolated(unsafe) private let childLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+)\s*=\s*(\w+)\(\)/
 nonisolated(unsafe) private let markLine = /^\s*\/\/\s*code2cad:\s*(.*?)\s*$/
+nonisolated(unsafe) private let shortLine = /^\s*\/\/\s*(?:(size|toggle|advanced|requirement|colou?r):\s+(.*?)|(colou?r))\s*$/
+nonisolated(unsafe) private let partList = /^[^\s,]+(?:\s*,\s*[^\s,]+)*$/
 nonisolated(unsafe) private let sizeLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+):\s*Double\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)/
 nonisolated(unsafe) private let colorSpec = /^colou?r(?:\s+(.+))?$/
 nonisolated(unsafe) private let colorLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?(?:var|let)\s+(\w+)(?:\s*:\s*(?:String|Color))?\s*=\s*"(#[0-9A-Fa-f]{6})"/
@@ -83,21 +90,86 @@ nonisolated(unsafe) private let colorCall = /\.color\(\s*"(#[0-9A-Fa-f]{6})"\s*\
 // the `color` of a solid, `var color: Color = "#e8994a"` or `var color: Color { "#e8994a" }`; also as a String, which only the text says
 nonisolated(unsafe) private let colorProperty = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?(?:var|let)\s+(color)(?:\s*:\s*(?:Color|String))?\s*(?:=|\{)\s*(?:Color\(\s*)?"(#[0-9A-Fa-f]{6})"\s*\)?\s*\}?\s*(?:\/\/.*)?$/
 nonisolated(unsafe) private let requirementSpec = /^requirement(?:\s+(wall|gap)(?:\s*\(([^)]*)\)|(?=\s)))?(?:\s+(?:([^:]+?):\s+)?(.+))?$/
+// in the short form `wall` and `gap` need their parentheses, so `// requirement: wall thickness` is only a label
+nonisolated(unsafe) private let shortRequirementSpec = /^requirement(?:\s+(wall|gap)\s*\(([^)]*)\))?(?:\s+(?:([^:]+?):\s+)?(.+))?$/
 nonisolated(unsafe) private let requirementLine = /^\s*(?:(?:public|private|fileprivate|internal|static|nonisolated)\s+)*(?:let|var)\s+(\w+)(?:\s*:\s*(?:Double|Int|Float|CGFloat))?\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)\s*(?:\/\/.*)?$/
 nonisolated(unsafe) private let specText = /^(?:toggle|(-?[0-9.]+)\s*\.\.\.\s*(-?[0-9.]+)|(-?[0-9.]+(?:\s*,\s*-?[0-9.]+)+))\s+(?:([^:]+?):\s+)?(.+)$/
+
+// what a short comment says in the words of the long one, `requirement Side` for `// requirement: Side`, or nil when it is
+// an ordinary comment: a problem in the marks stops the build, so prose that happens to start like one must not be one
+private func shortTag(_ line: String, above next: String?) -> String? {
+    guard let next, let found = line.firstMatch(of: shortLine) else { return nil }
+    guard let kind = found.1, let rest = found.2.map(String.init) else { return next.contains(colorLine) ? "color" : nil }
+    switch kind {
+    case "requirement":
+        return !rest.isEmpty && next.contains(requirementLine) ? "requirement \(rest)" : nil
+    case "size", "toggle", "advanced":
+        let spec = kind == "toggle" ? "toggle \(rest)" : rest
+        guard next.contains(sizeLine), spec.contains(specText) else { return nil }
+        return kind == "advanced" ? "advanced \(spec)" : spec
+    default:
+        return next.contains(colorLine) && rest.contains(partList) ? "color \(rest)" : nil
+    }
+}
+
+// which type each line is in, by counting braces outside strings and comments
+private struct Nesting {
+    private var open: [String?] = []  // for each open brace, the type it is the body of
+    private var waiting: String?  // a type whose brace hasn't come yet
+    private var comments = 0, inText = false  // a block comment, a \"\"\" string
+
+    var owner: String { waiting ?? open.last { $0 != nil }.flatMap { $0 } ?? "" }
+
+    mutating func declares(_ line: String) {
+        if comments == 0, !inText, let found = line.firstMatch(of: typeLine) { waiting = String(found.1) }
+    }
+
+    mutating func read(_ line: String) {
+        var rest = Substring(line), quoted = false
+        while let c = rest.first {
+            if inText {
+                if rest.hasPrefix("\"\"\"") { inText = false; rest = rest.dropFirst(3) } else { rest = rest.dropFirst(c == "\\" ? 2 : 1) }
+            } else if comments > 0 {
+                if rest.hasPrefix("*/") { comments -= 1; rest = rest.dropFirst(2) } else if rest.hasPrefix("/*") { comments += 1; rest = rest.dropFirst(2) } else { rest = rest.dropFirst() }
+            } else if quoted {
+                if c == "\"" { quoted = false }
+                rest = rest.dropFirst(c == "\\" ? 2 : 1)
+            } else if rest.hasPrefix("//") {
+                return
+            } else if rest.hasPrefix("/*") {
+                comments = 1
+                rest = rest.dropFirst(2)
+            } else if rest.hasPrefix("\"\"\"") {
+                inText = true
+                rest = rest.dropFirst(3)
+            } else {
+                if c == "\"" { quoted = true }
+                if c == "{" { open.append(waiting); waiting = nil }
+                if c == "}" { _ = open.popLast() }
+                rest = rest.dropFirst()
+            }
+        }
+    }
+}
 
 public func scanSizes(_ files: [String: String]) -> SizeScan {
     var scan = SizeScan()
     for (file, text) in files.sorted(by: { $0.key < $1.key }) {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var owner = ""
-        var pending: (spec: String, line: Int)?
+        var nesting = Nesting()
+        var pending: (spec: String, line: Int, short: Bool)?
         for (i, line) in lines.enumerated() {
-            if let found = line.firstMatch(of: typeLine) { owner = String(found.1) }
+            nesting.declares(line)
+            let owner = nesting.owner
+            defer { nesting.read(line) }
             if let found = line.firstMatch(of: childLine) { scan.children[owner, default: []].append((String(found.1), String(found.2))) }
             scan.colors += colorCalls(in: line, at: i, file: file, owner: owner)
             if let found = line.firstMatch(of: markLine) {
-                pending = (String(found.1), i)
+                pending = (String(found.1), i, false)
+                continue
+            }
+            if pending == nil, let spec = shortTag(line, above: i + 1 < lines.count ? lines[i + 1] : nil) {
+                pending = (spec, i, true)
                 continue
             }
             if !(pending?.spec.contains(colorSpec) ?? false), !scan.colors.contains(where: { $0.isProperty(of: owner) }),
@@ -120,8 +192,8 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
                 continue
             }
             if mark.spec == "requirement" || mark.spec.hasPrefix("requirement ") {
-                guard let spec = mark.spec.firstMatch(of: requirementSpec), let label = spec.4 else {
-                    scan.problems.append("\(at): write `// code2cad: requirement Group: Label`, `// code2cad: requirement wall(part, part) Group: Label` or `// code2cad: requirement gap(part / part) Group: Label`")
+                guard let spec = mark.spec.firstMatch(of: mark.short ? shortRequirementSpec : requirementSpec), let label = spec.4 else {
+                    scan.problems.append("\(at): write `// requirement: Label`, `// requirement: wall(part, part) Label` or `// requirement: gap(part / part) Label`")
                     continue
                 }
                 guard let value = line.firstMatch(of: requirementLine) else {
@@ -147,7 +219,7 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
                 continue
             }
             guard let spec = spec.firstMatch(of: specText) else {
-                scan.problems.append("\(at): write `// code2cad: 0.5...4 Group: Label`, `// code2cad: 3, 4, 6 Group: Label`, `// code2cad: toggle Group: Label`, `// code2cad: color part` or `// code2cad: requirement Group: Label`, with `advanced` in front of a size to fold it away")
+                scan.problems.append("\(at): write `// size: 0.5...4 Label`, `// size: 3, 4, 6 Label`, `// toggle: Label`, `// color: part` or `// requirement: Label`, or `// advanced: 0.5...4 Label` to fold a size away")
                 continue
             }
             var choices: [Double]?

@@ -111,29 +111,44 @@ func build(draft: Bool, only: Set<String>? = nil) throws -> Assembly {
 
 ```swift
 struct Body {
-    // code2cad: 10...100 Body: Width
+    // size: 10...100 Width
     var width: Double = 40
-    // code2cad: toggle Body: Rounded corners
+    // toggle: Rounded corners
     var rounded: Double = 1
-    // code2cad: 3, 4, 5, 6, 8 Body: Screw size
+    // size: 3, 4, 5, 6, 8 Screw size
     var screw: Double = 4
 }
 ```
 
-That's `// code2cad: <min>...<max> <Group>: <Label>`, `toggle` instead of a range for a 0 or 1 checkbox, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. Without `Group:`, the struct name is the group. Put `advanced` in front, `// code2cad: advanced 0...0.5 Case: Slip fit`, for a tuning size: it is folded away under **Advanced** at the end of its group until you open it. Only the properties marked like this become sliders.
+That's `// size: <min>...<max> <Label>`, `// toggle: <Label>` for a 0 or 1 checkbox, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. The struct name is the group, unless you name another in front of the label: `// size: 3, 4, 5 Screw: Diameter`. Write `// advanced: 0...0.5 Slip fit` for a tuning size: it is folded away under **Advanced** at the end of its group until you open it. Only the properties marked like this become sliders.
+
+The comment must be on the line directly above its `var` or `let`, which holds a plain number (or a `"#rrggbb"` for a colour). When it isn't, or when the comment doesn't read like one of these, it is an ordinary comment and nothing is said about it. So if a slider or a requirement doesn't show up, check those two lines.
+
+The longer forms keep working, and do report what is wrong with them:
+
+| Short | Long |
+| --- | --- |
+| `// size: 10...100 Width` | `// code2cad: 10...100 Body: Width` |
+| `// toggle: Rounded corners` | `// code2cad: toggle Body: Rounded corners` |
+| `// advanced: 0...0.5 Slip fit` | `// code2cad: advanced 0...0.5 Body: Slip fit` |
+| `// requirement: Side` | `// code2cad: requirement Cube: Side` |
+| `// requirement: wall(cup) Thinnest wall` | `// code2cad: requirement wall(cup) Cup: Thinnest wall` |
+| `// color: lid, lid_*` | `// code2cad: color lid, lid_*` |
 
 **Optionally, requirements in the code**: what the design must meet rather than a size to try, such as a strap width, the thinnest wall you can print, or the room kept around a battery:
 
 ```swift
-// code2cad: requirement Strap: Width
-let strapWidth = 25.0
-// code2cad: requirement wall(cup, cap) Print: Thinnest wall
+struct Strap {
+    // requirement: Width
+    let width = 25.0
+}
+// requirement: wall(cup, cap) Print: Thinnest wall
 let thinnestWall = 1.0
-// code2cad: requirement gap(battery / cap) Battery: Room around the cell
+// requirement: gap(battery / cap) Battery: Room around the cell
 let batteryRoom = 0.4
 ```
 
-That's `// code2cad: requirement <Group>: <Label>`, followed by a `let` or `var` with a number, at the top level or in any struct. A plain one drives the geometry, like the strap width your code reads, and is only shown. `wall(parts)` checks that the parts are nowhere thinner, `wall` alone every printed part. `gap(a / b)` checks that the two are at least that far apart, a single name every pair it's in, several separated by commas, `*` matches anything. The viewer lists them in a **Requirements** panel above the sliders, read-only: changing one is done in the code, on purpose. After each exact build a checked one gets ✓ with the thinnest wall or the nearest gap found, or ✗ with where it fails, drawn on the model; click it to look there and to see its line in the code. A requirement not met is a problem, so `c2c build` exits with 1 and CI fails. Drafts and focused builds don't check them.
+That's `// requirement: <Label>`, followed by a `let` or `var` with a number, not a formula, at the top level or in any type. Its group is the type it is in, `Strap` here, or the one written in front of the label, like `Print:`. A plain one drives the geometry, like the strap width your code reads, and is only shown. `wall(parts)` checks that the parts are nowhere thinner, `wall()` every printed part. `gap(a / b)` checks that the two are at least that far apart, a single name every pair it's in, several separated by commas, `*` matches anything. The viewer lists them in a **Requirements** panel above the sliders, read-only: changing one is done in the code, on purpose. After each exact build a checked one gets ✓ with the thinnest wall or the nearest gap found, or ✗ with where it fails, drawn on the model; click it to look there and to see its line in the code. A requirement not met is a problem, so `c2c build` exits with 1 and CI fails. Drafts and focused builds don't check them.
 
 The wall is measured with rays sent straight into each part from points all over its surface, about half the wall apart: how far each goes before it comes out on the other side. A place counts only when it is thin over a few mm², so the tip of a sharp corner, such as where two strokes of an engraved letter meet, is left out. Long sharp edges still count, such as a knife edge, a thread's crest or a narrow ridge between engraved letters, so list the parts to check rather than every one when a part has those. In a model's own tests, `built.walls(of: "cup", thinnerThan: 1.2)` from letCAD gives the same answer.
 
@@ -152,14 +167,14 @@ A comment does it by part name, over the struct's own, and for models written wi
 
 ```swift
 struct Lid {
-    // code2cad: color lid, lid_*
+    // color: lid, lid_*
     var color = "#e8994a"
 }
 ```
 
-That's `// code2cad: color <parts>`, followed by a `var` or `let` with a `"#rrggbb"` literal, read from the text. It colours the parts named (`*` matches anything). Without part names, or without the comment on a `color`, it colours the parts that have no other colour in the layer whose `code` in `code2cad.json` points at its struct.
+That's `// color: <parts>`, the names separated by commas, followed by a `var` or `let` with a `"#rrggbb"` literal, read from the text. It colours the parts named (`*` matches anything). Without part names, or without the comment on a `color`, it colours the parts that have no other colour in the layer whose `code` in `code2cad.json` points at its struct.
 
-A part gets the colour of a `// code2cad: color` that names it first, then letCAD's, then its colour in `code2cad.json`, then its layer's in the code, then in `code2cad.json`.
+A part gets the colour of a `// color:` that names it first, then letCAD's, then its colour in `code2cad.json`, then its layer's in the code, then in `code2cad.json`.
 
 **Optionally a `code2cad.json`** next to `Package.swift`, for what isn't geometry:
 
@@ -231,7 +246,7 @@ struct Battery: Solid {
 }
 ```
 
-`LetCADParts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `// code2cad: 3, 4, 5 Screws: Size` over `var size: Double = 3`, then `Metric(size)`.
+`LetCADParts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `// size: 3, 4, 5 Size` over `var size: Double = 3`, then `Metric(size)`.
 
 A project depends on it with `.package(url: "https://github.com/letCAD/letCAD.git", branch: "main")` and `.product(name: "LetCAD", package: "letCAD")`. `c2c` compiles the model with the letCAD commit in this repository's `Package.resolved`, whatever the project's own says; `swift package update letCAD` here takes the newest. To change letCAD and see it in the viewer, set `LETCAD_HOME` to your checkout of it, in a folder called `letCAD`, for both `swift build` and `c2c`.
 
