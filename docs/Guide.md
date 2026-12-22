@@ -5,7 +5,7 @@ Back to the [README](../README.md).
 ## What you get
 
 - A slider for every size you mark, a draft in a few seconds, then the exact model
-- Colours in the code too, `var color: Color = "#e8994a"`, changed with a colour picker without a rebuild
+- Colours in the code too, `let color = "#e8994a"`, changed with a colour picker without a rebuild
 - Click an edge or a face to get its rule: with the caret in a `.rounded` or `.chamfered`, ⌥-click the model and the call gets the shortest rule that takes those edges, such as `.of("hole").at(.top)`, written by what the edges are so it still takes them when the sizes change
 - The code next to the model: click a part to see its code, click a number to change it. Moving a slider writes its value into your Swift file when you let go, so git shows the file as changed (⌘Z undoes)
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page
@@ -161,7 +161,7 @@ The wall is measured with rays sent straight into each part from points all over
 
 ```swift
 struct Lid: Solid {
-    var color: Color = "#e8994a"
+    let color = "#e8994a"
     var body: some Solid { Box(60, 40, 3) }
 }
 ```
@@ -251,7 +251,7 @@ struct Battery: Solid {
 }
 ```
 
-`LetCADParts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `// 3, 4, 5` over `var size: Double = 3`, then `Metric(size)`.
+`LetCADParts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `// 3, 4, 5` over `var size = 3`, then `Metric(size)`.
 
 A project depends on it with `.package(url: "https://github.com/letCAD/letCAD.git", branch: "main")` and `.product(name: "LetCAD", package: "letCAD")`. `c2c` compiles the model with the letCAD commit in this repository's `Package.resolved`, whatever the project's own says; `swift package update letCAD` here takes the newest. To change letCAD and see it in the viewer, set `LETCAD_HOME` to your checkout of it, in a folder called `letCAD`, for both `swift build` and `c2c`.
 

@@ -1,9 +1,8 @@
-// What the case must meet, whatever the sliders say. The viewer lists them above the sliders and checks the walls and
-// gaps after each exact build; `c2c build` fails when one isn't met, so CI does too. They are changed here, on purpose.
+// What the case must meet, whatever the sliders say. `c2c build` fails when one isn't met.
 
-// requirement: wall(cup, cap) Print: Thinnest wall
+// requirement: wall(cup, cap)
 let thinnestWall = 1.0
-// requirement: gap(battery / cap) Battery: Room around the cell
+// requirement: gap(battery / cap)
 let batteryRoom = 0.4
-// requirement: Print: Label depth
+// requirement
 let labelDepth = 0.6

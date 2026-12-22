@@ -1,31 +1,25 @@
 import LetCAD
 
-// A snap-in cover for the cam lock of flat-pack furniture, the kind that came loose in the bag: a flat domed head on
-// the panel, and a split skirt below it whose barb clicks under the rim of the cam's hole. The panel's face is z = 0.
+// Snaps over a cam lock in flat-pack furniture. The panel's face is z = 0.
 struct CamCover: Solid {
-    // 12, 15, 20, 25 Cam: Hole diameter
-    var hole: Double = 12
-    // 2...6 Cam: Depth down to the cam
-    var depth: Double = 4.9
 
-    // 14...32 Cover: Diameter
-    var diameter: Double = 19.25
-    // 0.8...3 Cover: Height
-    var height: Double = 2.1
+    let color = "#f2efe8"
+    let height = 2.1
+    let wall = 1.2
 
-    // 0...0.6 Clip: Barb
-    var barb: Double = 0.25
-    // 0.6...2 Clip: Wall
-    var wall: Double = 1.2
-    // 2, 4, 6 Clip: Slots
-    var slots: Double = 4
-
-    var color: Color = "#f2efe8"
+    // 12, 15, 20, 25
+    var hole = 12
+    // 2...6
+    var depth = 4.9
+    // 14...32
+    var diameter = 19.25
+    // 0...0.6
+    var barb = 0.25
 
     var skirt: Double { hole / 2 - 0.1 }  // slides in, the barb does the holding
     var length: Double { depth - 0.3 }  // stops short of the cam
 
-    // half a section, x from the axis and y up: the skirt, the barb with a slope to find the hole, and the domed head
+    // x from the axis, y up
     var halfSection: Outline {
         let inside = skirt - wall, r = diameter / 2
         return Outline(from: [inside, -length],
@@ -43,10 +37,10 @@ struct CamCover: Solid {
     var body: some Solid {
         Revolved(halfSection)
             .subtracting {
-                // each box crosses the skirt, so it makes two slots: the skirt squeezes in, then springs back
+                // each box crosses the skirt, so it makes two slots
                 Box(diameter, 1.2, length * 0.8)
                     .offset(z: -length - 0.01)
-                    .repeated(Int(slots.rounded()) / 2, over: 180)
+                    .repeated(2, over: 180)
             }
     }
 }

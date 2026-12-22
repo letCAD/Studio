@@ -212,7 +212,7 @@ function paintColors() {
     g.swatch.classList.toggle('editable', !!g.mark);
     g.picker.hidden = !g.mark;
     if (g.mark && !choosing) g.picker.value = g.mark.value.toLowerCase();
-    g.swatch.title = g.mark ? `Colour, saved to ${g.mark.file}` : 'Give it a colour in the code to change it here: var color: Color = "#5b8ec4"';
+    g.swatch.title = g.mark ? `Colour, saved to ${g.mark.file}` : 'Give it a colour in the code to change it here: let color = "#5b8ec4"';
   }
   drawSelection();
   tintSizes();

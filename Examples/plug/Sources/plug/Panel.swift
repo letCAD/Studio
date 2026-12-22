@@ -1,11 +1,11 @@
 import LetCADParts
-import LetCAD
 
-// 16 mm chipboard with the hole the plug goes in, standing on its back. Shown, never printed.
+// The chipboard the plug goes in. Shown, never printed.
 struct Panel: Solid {
-    var hole: Double = 5  // the plug's, set by the Model
-    var depth: Double = 12
-    let thickness: Double = 16
+
+    let thickness = 16
+    var hole = 5  // the plug's, set by the Model
+    var depth = 12
 
     var body: some Solid {
         Box(30, 30, thickness)
