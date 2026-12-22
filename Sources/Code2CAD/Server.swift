@@ -1065,6 +1065,10 @@ final class Server<D: Design>: @unchecked Sendable {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
         guard simulation == nil else { return refuse("Another test is running") }
         guard let command = ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] else { return refuse("Start the viewer with c2c to run tests") }
+        // the viewer is compiled from the current files with each project, c2c only by `make install`: after a `git pull` it can be older
+        guard ProcessInfo.processInfo.environment["CODE2CAD_SIMULATES"] != nil else {
+            return refuse("The c2c command is older than Studio and can't run tests. Run make install in \(code2cad.path), then start Studio again")
+        }
         guard let file = try? SimulationFile.load(project.folder), let test = file.tests.first(where: { $0.id == id }) else { return refuse("The test isn't in simulation.json") }
         guard let exact = exactFiles(), let report = shownReport() else { return refuse("Wait for the exact model, then run it again") }
         guard let material = file.materials[test.part] else { return refuse("Choose what \(test.part) is made of") }
