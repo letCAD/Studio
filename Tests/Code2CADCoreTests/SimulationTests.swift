@@ -37,12 +37,13 @@ import Testing
         return try SimulationMesh(Data("$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$Nodes\n\(nodes.count)\n\(nodes.joined(separator: "\n"))\n$EndNodes\n$Elements\n\(elements.count)\n\(elements.joined(separator: "\n"))\n$EndElements\n".utf8))
     }
 
+    private let nylon = SimulationMaterial("Nylon", stiffness: 1650, strength: 45, poisson: 0.4)
     private let bar = [[0.0, 0, 0], [100.0, 10, 4]]
     private func place(_ point: [Double], _ normal: [Double], radius: Double? = nil, box: [[Double]]? = nil, area: Double? = nil) -> SimulationPlace {
         SimulationPlace(point: point, normal: normal, box: box ?? bar, radius: radius, area: area)
     }
     private func problem(_ mesh: SimulationMesh, held: [SimulationPlace] = [], _ presses: [SimulationPress]) throws -> SimulationProblem {
-        try SimulationProblem(mesh, test: SimulationTest(id: "a", name: "A", part: "bar", held: held, presses: presses), material: SimulationMaterial.presets[0], box: Box3(mesh.points))
+        try SimulationProblem(mesh, test: SimulationTest(id: "a", name: "A", part: "bar", held: held, presses: presses), material: nylon, box: Box3(mesh.points))
     }
 
     @Test func theSurfaceIsClosedAndFacesOut() throws {
@@ -142,7 +143,7 @@ import Testing
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         #expect(try SimulationFile.load(folder) == SimulationFile())
-        let file = SimulationFile(materials: ["bar": SimulationMaterial.presets[1]], tests: [SimulationTest(id: "a", name: "Pinch", part: "bar", held: [], presses: [SimulationPress(at: place([1, 2.1234, 3], [0, 0, 1], radius: 3), force: 500)], clear: "inside")])
+        let file = SimulationFile(materials: ["bar": nylon], tests: [SimulationTest(id: "a", name: "Pinch", part: "bar", held: [], presses: [SimulationPress(at: place([1, 2.1234, 3], [0, 0, 1], radius: 3), force: 500)], clear: "inside")])
         try file.save(folder)
         #expect(try SimulationFile.load(folder) == file)
         try "{ not json".write(to: SimulationFile.file(in: folder), atomically: true, encoding: .utf8)
@@ -169,8 +170,91 @@ import Testing
         #expect(abs(moved - formula) < 0.04 * formula)
     }
 
+    // two bars, one under the other, the upper one held at an end and pressed in the middle
+    private func pair(gap: Double, stiffness: Double = 200_000, glued: Bool = false, force: Double = 10) throws -> SimulationGroup {
+        let upper = try mesh(V3(100, 10, 4), 25, 4, 2), press = SimulationPress(at: place([50, 5, 4], [0, 0, 1], radius: 3), opposite: nil, force: force)
+        var lower = try mesh(V3(60, 10, 4), 15, 4, 2)
+        lower.points = lower.points.map { $0 + V3(20, 0, -4 - gap) }
+        func body(_ name: String, _ mesh: SimulationMesh, _ material: SimulationMaterial) -> SimulationBody {
+            SimulationBody(name: name, mesh: mesh, material: material, shape: TriangleGrid(mesh.skin.indices.map(mesh.triangle)), glued: glued)
+        }
+        var group = SimulationGroup(try problem(upper, held: [place([0, 5, 2], [-1, 0, 0])], [press]), body("bar", upper, nylon), size: 2)
+        group.add(body("under", lower, SimulationMaterial("Hard", stiffness: stiffness, strength: nil, poisson: 0.3)), reach: 1)
+        return group
+    }
+
+    @Test func partsAreLinkedAcrossTheirGap() throws {
+        let group = try pair(gap: 0.3)
+        // all of the upper one's middles above the lower one, and nothing on its sides
+        #expect(!group.links.isEmpty && group.links.allSatisfy { abs($0.gap - 0.3) < 1e-9 && $0.way.dot(V3(0, 0, -1)) > 0.999 && !$0.glued })
+        let points = group.bodies.flatMap(\.mesh.points)
+        for link in group.links {
+            #expect(abs(link.others.reduce(0) { $0 + $1.share } - 1) < 1e-9)
+            let at = link.others.reduce(V3.zero) { $0 + points[$1.point] * $1.share }
+            #expect((at - points[link.point] - V3(0, 0, -0.3)).length < 1e-9)
+        }
+        // moved down by 0.5 it is 0.2 into the other
+        var moves = [V3](repeating: .zero, count: group.count)
+        for n in 0..<group.bodies[1].start { moves[n] = V3(0, 0, -0.5) }
+        #expect(group.links.allSatisfy { abs($0.depth(moves) - 0.2) < 1e-9 })
+        #expect(try pair(gap: 2).links.isEmpty)  // further than was asked for
+        #expect(try pair(gap: 0.3, glued: true).links.isEmpty && !pair(gap: 0.1, glued: true).links.isEmpty)
+    }
+
+    @Test func springsHaveAPointInTheirStiffness() throws {
+        let group = try pair(gap: 0.3, force: 600)
+        let lines = group.input(closed: group.links.map { _ in true }).components(separatedBy: "\n")
+        let stiffness = lines.indices.filter { lines[$0].hasPrefix("*SPRING") }.map { lines[$0 + 2] }
+        #expect(stiffness.contains("1.") && stiffness.allSatisfy { $0.contains(".") })
+    }
+
+    @Test func onlyWhatIsMovedIntoIsReached() throws {
+        let group = try pair(gap: 0.3), bar = SimulationGroup(group.main, group.bodies[0], size: 2), shapes = ["under": group.bodies[1].shape]
+        func down(_ mm: Double) -> [V3] { [V3](repeating: V3(0, 0, -mm), count: group.bodies[1].start) }
+        #expect(bar.reached(shapes, down(0.2)).isEmpty)
+        #expect(bar.reached(shapes, down(0.5)) == ["under"])
+        #expect(bar.reached(shapes, down(-0.5)).isEmpty)  // it moves away
+    }
+
+    @Test func aPointOnATriangleIsSharedByItsPoints() {
+        let t = Triangle(a: V3(0, 0, 0), b: V3(4, 0, 0), c: V3(0, 4, 0))
+        #expect(zip(SimulationGroup.shares(of: V3(4, 0, 0), in: t), [0, 1, 0, 0, 0, 0]).allSatisfy { abs($0 - $1) < 1e-9 })
+        #expect(zip(SimulationGroup.shares(of: V3(2, 2, 0), in: t), [0, 0, 0, 0, 1, 0]).allSatisfy { abs($0 - $1) < 1e-9 })
+    }
+
+    // with CalculiX itself: two halves glued over each other are far stiffer than one alone
+    @Test(.enabled(if: SimulationTools.find().ccx != nil)) func gluedHalvesBendAsOne() throws {
+        func solve(_ input: String, _ points: Int) throws -> [V3] {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            try input.write(to: folder.appendingPathComponent("bar.inp"), atomically: true, encoding: .utf8)
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: SimulationTools.find().ccx!)
+            (process.arguments, process.currentDirectoryURL, process.standardOutput) = (["bar"], folder, FileHandle.nullDevice)
+            try process.run()
+            process.waitUntilExit()
+            return try SimulationProblem.read(Data(contentsOf: folder.appendingPathComponent("bar.frd")), points: points).moves
+        }
+        let half = try mesh(V3(40, 10, 4), 20, 5, 2)
+        var under = half
+        under.points = under.points.map { $0 - V3(0, 0, 4) }
+        let box = [[0.0, 0, 0], [40, 10, 4]], end = place([0, 5, 2], [-1, 0, 0], box: box), tip = place([40, 5, 2], [1, 0, 0], box: box)
+        let press = SimulationPress(at: tip, force: 10, direction: [0, 0, -1])
+        func most(_ glued: Bool) throws -> Double {
+            func body(_ name: String, _ mesh: SimulationMesh) -> SimulationBody { SimulationBody(name: name, mesh: mesh, material: nylon, shape: TriangleGrid(mesh.skin.indices.map(mesh.triangle)), glued: glued) }
+            var group = SimulationGroup(try problem(half, held: [end], [press]), body("a", half), size: 2)
+            group.add(body("b", under), reach: 1)
+            #expect(group.links.count == 325)  // each middle on the side they share
+            return try solve(group.input(closed: group.links.map { _ in true }), group.count).prefix(half.points.count).map(\.length).max()!
+        }
+        let one = try problem(half, held: [end], [press]), alone = try solve(one.input(), half.points.count).map(\.length).max()!
+        let glued = try most(true)
+        #expect(glued < alone / 1.5)
+    }
+
     @Test func aLightMeshIsAsFineWhereItIsPressed() {
-        let spots = [(point: V3(0, 0, 0), radius: 3.0)]
+        let spots = [(point: V3(0, 0, 0), radius: 3.0, fine: 1.2)]
         let full = gmshScript(step: "a.step", size: 2.4, spots: spots), light = gmshScript(step: "a.step", size: 2.4, light: true, spots: spots)
         #expect(full.contains("Mesh.MeshSizeFromCurvature = 16;") && light.contains("Mesh.MeshSizeFromCurvature = 8;"))
         #expect([full, light].allSatisfy { $0.contains("Mesh.MeshSizeMax = 2.4;") && $0.contains("Field[1].VIn = 1.2;") })

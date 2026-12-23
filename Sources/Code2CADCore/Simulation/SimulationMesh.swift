@@ -3,7 +3,8 @@ import Foundation
 struct SimulationError: Error, CustomStringConvertible {
     let description: String
     var unclear: [String] = []  // places to pick again
-    init(_ text: String, unclear: [String] = []) { (description, self.unclear) = (text, unclear) }
+    var bare: [String] = []  // parts without a material
+    init(_ text: String, unclear: [String] = [], bare: [String] = []) { (description, self.unclear, self.bare) = (text, unclear, bare) }
 }
 
 // reads numbers out of the text files Gmsh and CalculiX write, which are too long for String
@@ -92,6 +93,25 @@ struct SimulationMesh {
         }
     }
 
+    // the points on the surface
+    var order: [Int] { Set(skin.joined()).sorted() }
+
+    // the surface for the viewer: each triangle with 6 points is drawn as 4
+    func drawn(_ moves: [V3], _ stress: [Double]) -> (points: [Double], triangles: [Int], moves: [Double], stress: [Double]) {
+        let order = order, at = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) }), small = [[0, 3, 5], [3, 1, 4], [5, 4, 2], [3, 4, 5]]
+        func round(_ v: Double, _ k: Double) -> Double { (v * k).rounded() / k }
+        return (order.flatMap { points[$0].array.map { round($0, 1e4) } }, skin.flatMap { t in small.flatMap { $0.map { at[t[$0]]! } } },
+                order.flatMap { moves[$0].array.map { round($0, 1e6) } }, order.map { round(stress[$0], 1e3) })
+    }
+
+    // what is inside, mm³
+    var volume: Double {
+        elements.reduce(0.0) { sum, e in
+            let p = e.prefix(4).map { points[$0] }
+            return sum + (p[1] - p[0]).dot((p[2] - p[0]).cross(p[3] - p[0])) / 6
+        }
+    }
+
     func triangle(_ i: Int) -> Triangle { Triangle(a: points[skin[i][0]], b: points[skin[i][1]], c: points[skin[i][2]]) }
 
     // Where a place clicked earlier is now. It has to face the same way and be about where it was, on the part as it was
@@ -145,16 +165,16 @@ struct SimulationMesh {
 
 // What Gmsh is asked to do. The points are where to make the mesh finer, for spots smaller than its triangles.
 // Straight sides: curved ones turn inside out round threads and small roundings
-// light: fewer pieces along small roundings, which matter little to how far a part bends
-func gmshScript(step: String, size: Double, light: Bool = false, spots: [(point: V3, radius: Double)]) -> String {
+// light: fewer pieces along small roundings, which matter little to how far a part bends. around: the pieces round a circle
+func gmshScript(step: String, size: Double, light: Bool = false, around: Int? = nil, spots: [(point: V3, radius: Double, fine: Double)]) -> String {
     var lines = ["Merge \"\(step)\";",
-                 "Mesh.MeshSizeMax = \(size);", "Mesh.MeshSizeMin = \(size / (light ? 3 : 12));", "Mesh.MeshSizeFromCurvature = \(light ? 8 : 16);",
+                 "Mesh.MeshSizeMax = \(size);", "Mesh.MeshSizeMin = \(size / (light ? 3 : 12));", "Mesh.MeshSizeFromCurvature = \(around ?? (light ? 8 : 16));",
                  "Mesh.ElementOrder = 2;", "Mesh.SecondOrderLinear = 1;", "Mesh.SaveAll = 1;", "Mesh.Algorithm = 6;", "Mesh.Optimize = 1;",
                  "General.NumThreads = \(simulationThreads);"]
     for (i, spot) in spots.enumerated() {
         lines += ["Field[\(i + 1)] = Ball;", "Field[\(i + 1)].XCenter = \(spot.point.x);", "Field[\(i + 1)].YCenter = \(spot.point.y);",
                   "Field[\(i + 1)].ZCenter = \(spot.point.z);", "Field[\(i + 1)].Radius = \(spot.radius * 1.3);", "Field[\(i + 1)].Thickness = \(spot.radius * 3);",
-                  "Field[\(i + 1)].VIn = \(min(size, spot.radius / 2.5));", "Field[\(i + 1)].VOut = \(size);"]
+                  "Field[\(i + 1)].VIn = \(min(size, spot.fine));", "Field[\(i + 1)].VOut = \(size);"]
     }
     if !spots.isEmpty {
         lines += ["Field[\(spots.count + 1)] = Min;", "Field[\(spots.count + 1)].FieldsList = {\((1...spots.count).map(String.init).joined(separator: ", "))};",

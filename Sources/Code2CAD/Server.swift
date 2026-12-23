@@ -1,6 +1,7 @@
 import Code2CADCore
 import Foundation
 import enum LetCAD.Picking
+import struct LetCAD.Material
 import Network
 
 // serves the viewer on this Mac only, compiles saved code and rebuilds the model in child processes
@@ -989,14 +990,14 @@ final class Server<D: Design>: @unchecked Sendable {
         let install: String  // the same by hand
         let installing: String?
         let installFailure: String?
-        let presets: [SimulationMaterial]
+        let presets: [PartMaterial]
     }
 
     private func simulationPage() -> SimulationPage {
         var file = SimulationFile(), problem: String?
         do { file = try SimulationFile.load(project.folder) } catch { problem = "\(error)" }
         return SimulationPage(file: file, error: problem, tools: .find(), folder: SimulationTools.folder.path,
-                              install: installCommand(), installing: installing(), installFailure: installFailure, presets: SimulationMaterial.presets)
+                              install: installCommand(), installing: installing(), installFailure: installFailure, presets: Material.presets.map(PartMaterial.init))
     }
 
     private func installCommand() -> String {
@@ -1071,11 +1072,13 @@ final class Server<D: Design>: @unchecked Sendable {
         }
         guard let file = try? SimulationFile.load(project.folder), let test = file.tests.first(where: { $0.id == id }) else { return refuse("The test isn't in simulation.json") }
         guard let exact = exactFiles(), let report = shownReport() else { return refuse("Wait for the exact model, then run it again") }
-        guard let material = file.materials[test.part] else { return refuse("Choose what \(test.part) is made of") }
         let built = report.parts + report.references
+        func material(_ part: Report.Part) -> SimulationMaterial? {
+            part.material.map { SimulationMaterial($0.name, stiffness: $0.stiffness, strength: $0.strength, poisson: $0.poisson) } ?? file.materials[part.name]
+        }
         guard let part = built.first(where: { $0.name == test.part }) else { return refuse("There is no part called \(test.part) in the model shown") }
-        let other = built.first { $0.name == test.clear }
-        guard test.clear == nil || other != nil else { return refuse("There is no part called \(test.clear!) in the model shown") }
+        guard let made = material(part) else { return refuse("Choose what \(test.part) is made of") }
+        guard test.clear == nil || built.contains(where: { $0.name == test.clear }) else { return refuse("There is no part called \(test.clear!) in the model shown") }
 
         simulations += 1
         let folder = previews.appendingPathComponent("simulate-\(simulations)"), log = folder.appendingPathComponent("steps.txt")
@@ -1083,16 +1086,18 @@ final class Server<D: Design>: @unchecked Sendable {
         do {
             let files = FileManager.default
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
-            let step = part.file.replacingOccurrences(of: "stl/", with: "step/", options: .anchored).replacingOccurrences(of: ".stl", with: ".step", options: [.anchored, .backwards])
-            try files.copyItem(at: exact.appendingPathComponent(step), to: folder.appendingPathComponent("given.step"))
-            try files.copyItem(at: exact.appendingPathComponent(part.file), to: folder.appendingPathComponent("given.stl"))
-            var others: [String: String] = [:]
-            if let other {
-                let copy = folder.appendingPathComponent("other.stl")
-                try files.copyItem(at: exact.appendingPathComponent(other.file), to: copy)
-                others[other.name] = copy.path
+            func copy(_ part: Report.Part, _ name: String) throws -> (step: String, stl: String) {
+                let step = part.file.replacingOccurrences(of: "stl/", with: "step/", options: .anchored).replacingOccurrences(of: ".stl", with: ".step", options: [.anchored, .backwards])
+                try files.copyItem(at: exact.appendingPathComponent(step), to: folder.appendingPathComponent("\(name).step"))
+                try files.copyItem(at: exact.appendingPathComponent(part.file), to: folder.appendingPathComponent("\(name).stl"))
+                return ("\(name).step", folder.appendingPathComponent("\(name).stl").path)
             }
-            let job = SimulationJob(step: "given.step", stl: folder.appendingPathComponent("given.stl").path, others: others, test: test, material: material)
+            let given = try copy(part, "given")
+            let others = try built.filter { $0.name != test.part }.enumerated().map { i, other in
+                let copied = try copy(other, "other-\(i)")
+                return SimulationJob.Other(name: other.name, step: copied.step, stl: copied.stl, material: material(other))
+            }
+            let job = SimulationJob(step: given.step, stl: given.stl, others: others, test: test, material: made)
             try JSONEncoder().encode(job).write(to: folder.appendingPathComponent("job.json"))
             files.createFile(atPath: log.path, contents: nil)
             let output = try FileHandle(forWritingTo: log)
@@ -1108,6 +1113,26 @@ final class Server<D: Design>: @unchecked Sendable {
             try? FileManager.default.removeItem(at: folder)
             refuse("The test couldn't start: \(error.localizedDescription)")
         }
+    }
+
+    // Writes what a part is made of in its code, a ready material by its name or one with figures of its own. Answers
+    // with the edit, for undo; 404 when the code has no place for it, and the page keeps it in simulation.json instead
+    private func setMaterial(_ asked: MaterialRequest, _ connection: NWConnection) {
+        func refuse(_ status: Int, _ text: String) { send(connection, status, "text/plain; charset=utf-8", Data(text.utf8)) }
+        var wanted = asked.preset.flatMap { name in Material.presets.first { $0.code == name } }
+        if let own = asked.custom {
+            guard own.stiffness > 0, own.stiffness.isFinite, own.strength ?? 1 > 0, (0..<0.5).contains(own.poisson), !own.name.contains(where: \.isNewline) else { return refuse(400, "These figures can't be right") }
+            wanted = .custom(own.name, stiffness: own.stiffness, strength: own.strength, poisson: own.poisson)
+        }
+        guard let wanted else { return refuse(400, "bad request") }
+        guard shownCurrent, codeError == nil, let report = shownReport(), let part = (report.parts + report.references).first(where: { $0.name == asked.part }) else {
+            return refuse(409, "Wait until the model is built, then choose it again")
+        }
+        guard let edit = MaterialCode.edit(texts(), owner: part.owner, now: part.material, to: wanted.code) else {
+            return refuse(part.material == nil ? 404 : 409, "Studio can't change it where it is written. Change it in the code")
+        }
+        guard change(LinesEdit(file: edit.file, at: edit.at, remove: edit.remove, insert: edit.insert)) else { return refuse(409, "The code changed in the meantime") }
+        send(connection, 200, "application/json", (try? JSONEncoder().encode(edit)) ?? Data())
     }
 
     // only the answer is kept, for the page to load; the mesh and the solver's files are large
@@ -1306,6 +1331,11 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 409, "text/plain", Data("simulation.json was changed elsewhere".utf8))
             }
             send(connection, 200, "application/json", Data("{}".utf8))
+        case ("POST", "/material"):
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(MaterialRequest.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            setMaterial(asked, connection)
         case ("POST", "/simulate"):
             guard headers["content-type"] == "application/json", let id = try? JSONDecoder().decode([String: String].self, from: body)["id"] else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
@@ -1372,6 +1402,12 @@ enum Served {
 private struct CompleteRequest: Decodable {
     let file, text: String
     let caret: Int  // UTF-16, from 0
+}
+
+private struct MaterialRequest: Decodable {
+    let part: String
+    let preset: String?
+    let custom: SimulationMaterial?
 }
 
 private struct SimulationEdit: Decodable {

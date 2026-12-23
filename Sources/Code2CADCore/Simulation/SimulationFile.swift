@@ -3,7 +3,7 @@ import Foundation
 // simulation.json next to code2cad.json: the tests asked of the parts, set in the viewer. The Swift code knows nothing of them.
 // Lengths are in mm, forces in N, stresses in MPa
 public struct SimulationFile: Codable, Equatable, Sendable {
-    public var materials: [String: SimulationMaterial]  // by part
+    public var materials: [String: SimulationMaterial]  // by part, for ones whose code says nothing, such as what isn't written with letCAD
     public var tests: [SimulationTest]
 
     public init(materials: [String: SimulationMaterial] = [:], tests: [SimulationTest] = []) { (self.materials, self.tests) = (materials, tests) }
@@ -27,24 +27,12 @@ public struct SimulationFile: Codable, Equatable, Sendable {
 public struct SimulationMaterial: Codable, Equatable, Sendable {
     public var name: String
     public var stiffness: Double  // MPa, Young's modulus
-    public var strength: Double  // MPa, where it breaks or stays bent
+    public var strength: Double?  // MPa, where it breaks or stays bent; none when that isn't known
     public var poisson: Double
 
-    public init(_ name: String, stiffness: Double, strength: Double, poisson: Double) {
+    public init(_ name: String, stiffness: Double, strength: Double?, poisson: Double) {
         (self.name, self.stiffness, self.strength, self.poisson) = (name, stiffness, strength, poisson)
     }
-
-    // round, typical figures for a solid part. A printed one is weaker across its layers, and one with infill gives more
-    public static let presets = [
-        SimulationMaterial("PLA", stiffness: 3000, strength: 50, poisson: 0.35),
-        SimulationMaterial("PETG", stiffness: 1900, strength: 45, poisson: 0.38),
-        SimulationMaterial("ABS", stiffness: 2000, strength: 35, poisson: 0.37),
-        SimulationMaterial("ASA", stiffness: 2000, strength: 40, poisson: 0.37),
-        SimulationMaterial("Nylon PA12, laser sintered", stiffness: 1650, strength: 45, poisson: 0.4),
-        SimulationMaterial("Polycarbonate", stiffness: 2200, strength: 60, poisson: 0.38),
-        SimulationMaterial("Aluminium 6061-T6", stiffness: 69000, strength: 275, poisson: 0.33),
-        SimulationMaterial("Stainless steel 304", stiffness: 193000, strength: 205, poisson: 0.29),
-    ]
 }
 
 // one question about one part: what holds it, what presses on it, and what counts as passing
@@ -57,10 +45,17 @@ public struct SimulationTest: Codable, Equatable, Sendable {
     public var limit: Double?  // mm: passes when no point of the part moves further
     public var clear: String?  // a part that this one must not reach
     public var fine: Bool?  // a mesh of half the size: slower and closer
+    public var supports: [String: SimulationSupport]?  // the parts in the way that aren't simply loose, by name
 
     public init(id: String, name: String, part: String, held: [SimulationPlace], presses: [SimulationPress], limit: Double? = nil, clear: String? = nil, fine: Bool? = nil) {
         (self.id, self.name, self.part, self.held, self.presses, self.limit, self.clear, self.fine) = (id, name, part, held, presses, limit, clear, fine)
     }
+}
+
+// How a part that the tested one bends into holds it up. Loose is the usual, and not written: the two only push on each other
+public enum SimulationSupport: String, Codable, Equatable, Sendable {
+    case glued  // to all it touches
+    case out  // as if it weren't there
 }
 
 // A place clicked on a part, kept as where it is and which way it faces. The faces' own numbers aren't kept: they
@@ -93,11 +88,18 @@ public struct SimulationPress: Codable, Equatable, Sendable {
 // what `c2c simulate` is given, in job.json of a folder of its own; it leaves result.json there
 public struct SimulationJob: Codable, Sendable {
     public var step, stl: String  // the part's files
-    public var others: [String: String]  // the STL of the part to stay clear of, by name
+    public var others: [Other]  // the rest of the model
     public var test: SimulationTest
     public var material: SimulationMaterial
 
-    public init(step: String, stl: String, others: [String: String], test: SimulationTest, material: SimulationMaterial) {
+    public struct Other: Codable, Sendable {
+        public var name, step, stl: String
+        public var material: SimulationMaterial?
+
+        public init(name: String, step: String, stl: String, material: SimulationMaterial?) { (self.name, self.step, self.stl, self.material) = (name, step, stl, material) }
+    }
+
+    public init(step: String, stl: String, others: [Other], test: SimulationTest, material: SimulationMaterial) {
         (self.step, self.stl, self.others, self.test, self.material) = (step, stl, others, test, material)
     }
 }
@@ -118,7 +120,19 @@ public struct SimulationResult: Codable, Sendable {
         public var left: Double?  // mm, below 0 when it's reached; none when nothing moves towards it
         public var point: [Double]?
     }
+    public struct Support: Codable, Sendable {  // a part that holds the tested one up
+        public var part: String
+        public var force: Double  // N, that it is pushed or squeezed with
+        public var squash: Double  // mm that its pushed sides come closer
+        public var worst: Spot?
+        public var strength: Double?  // MPa, that its material takes
+        public var points: [Double] = [], triangles: [Int] = [], moves: [Double] = [], stress: [Double] = []
+
+        init(part: String, force: Double, squash: Double) { (self.part, self.force, self.squash) = (part, force, squash) }
+    }
     public var error: String?
+    public var bare: [String]?  // parts in the way that have no material yet
+    public var supports: [Support] = []
     public var unclear: [String]?  // places to pick again: "held 0", "press 1", "opposite 1"
     public var points: [Double] = []  // the surface: x, y, z of each point, before the load
     public var triangles: [Int] = []

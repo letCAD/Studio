@@ -23,7 +23,7 @@ const rampAt = (t, into) => {
   return into.copy(ramp[i]).lerp(ramp[i + 1], x - i);
 };
 
-// ctx: { renderer, scene, plane, redraw, post, pieces(), bounds(), arrange(), deselect() }
+// ctx: { renderer, scene, plane, redraw, post, pieces(), bounds(), arrange(), deselect(), wrote(edit), look(edit) }
 export function testing(ctx) {
   const panel = document.querySelector('#tests'), body = panel.querySelector('div'), card = document.querySelector('#result');
   const note = element('div', { id: 'test-note', role: 'status', hidden: true });
@@ -45,10 +45,65 @@ export function testing(ctx) {
   let installing;  // the step it is at
   const results = new Map();  // id: { result, version, settings, before }
   let drawing;  // { id, by: 'moves' or 'stress', scale }
+  const chosen = new Map();  // part: the material just written in its code, until the model is built with it
 
   const file = () => page.file;
   const test = () => page && file().tests.find(t => t.id === open);
   const pieceOf = name => ctx.pieces().find(p => p.name === name);
+
+  // ---- what the parts are made of: in their code, or in simulation.json where the code has no place for it
+
+  const inReport = name => [...(report?.parts ?? []), ...(report?.references ?? [])].find(p => p.name === name);
+  const madeOf = name => chosen.get(name) ?? inReport(name)?.material ?? page?.file.materials[name];
+
+  async function make(part, wanted) {  // { code } of a ready one, or figures
+    const own = { name: wanted.name, stiffness: wanted.stiffness, poisson: wanted.poisson, ...(wanted.strength && { strength: wanted.strength }) };
+    const ready = page.presets.some(p => p.code === wanted.code);
+    problem = '';
+    const reply = await ctx.post('/material', { part, ...(ready ? { preset: wanted.code } : { custom: own }) }).catch(() => undefined);
+    if (reply?.ok) {
+      chosen.set(part, wanted);
+      const edit = await reply.json();
+      ctx.wrote(edit);
+      if (file().materials[part]) { delete file().materials[part]; save(); }
+      materials();
+      draw();
+      return edit;
+    }
+    if (reply?.status === 404) { file().materials[part] = own; save(); } else problem = reply ? await reply.text() : "The builder isn't running";
+    materials();
+    draw();
+  }
+
+  // the ready ones, and one's own, which starts from the figures it has
+  function materialChoice(part, own) {
+    const now = madeOf(part), ready = now && page.presets.find(p => p.name === now.name && p.stiffness === now.stiffness);
+    const select = element('select', { ariaLabel: `What the ${words(part)} is made of` },
+      !now && element('option', { value: '', textContent: 'Choose…' }), ...page.presets.map(p => element('option', { value: p.code, textContent: p.name })),
+      element('option', { value: 'own', textContent: now && !ready ? now.name === 'Custom' ? `${digits(now.stiffness)} MPa` : now.name : 'Other…' }));
+    select.value = ready?.code ?? (now ? 'own' : '');
+    select.onchange = async () => {
+      if (select.value !== 'own') return make(part, page.presets.find(p => p.code === select.value));
+      const edit = await make(part, { name: 'Custom', stiffness: now?.stiffness ?? 2000, strength: now?.strength, poisson: now?.poisson ?? 0.35 });
+      if (edit) own?.(edit);
+    };
+    return select;
+  }
+
+  // in the list of parts, for each row that is one part
+  function materials() {
+    if (!page || !report) return;
+    for (const row of document.querySelectorAll('#layers .layer')) {
+      row.querySelector('.material')?.remove();
+      const parts = [...report.parts, ...report.references].filter(p => p.layer === row.dataset.label);
+      if (parts.length !== 1) continue;
+      const select = materialChoice(parts[0].name, edit => ctx.look(edit));
+      select.classList.add('material');
+      select.classList.toggle('unknown', !madeOf(parts[0].name));
+      select.title = 'What it is made of, for tests of how far it bends';
+      row.append(select);
+    }
+  }
 
   // ---- simulation.json
 
@@ -59,6 +114,7 @@ export function testing(ctx) {
     installing = page.installing;
     saved = structuredClone(page.file);
     panel.hidden = false;
+    materials();
     draw();
   }
 
@@ -139,7 +195,6 @@ export function testing(ctx) {
     if (blank) { if (blank.part !== part) { blank.part = part; delete blank.clear; } } else {
       file().tests.push({ id: `test-${Date.now().toString(36)}`, name: `Test ${file().tests.length + 1}`, part, held: [], presses: [] });
     }
-    file().materials[part] ??= page.presets[0];
     open = (blank ?? file().tests.at(-1)).id;
     panel.open = true;
     hideResult();
@@ -148,7 +203,7 @@ export function testing(ctx) {
   }
 
   // what a test needs before it can run
-  const lacks = t => !t.presses.length ? 'Nothing presses on it yet' : !t.held.length && !t.presses.every(p => p.opposite) ? 'Needs a face that is held' : '';
+  const lacks = t => !madeOf(t.part) ? 'Choose what it is made of' : !t.presses.length ? 'Nothing presses on it yet' : !t.held.length && !t.presses.every(p => p.opposite) ? 'Needs a face that is held' : '';
 
   function hold() {
     const t = test();
@@ -233,7 +288,7 @@ export function testing(ctx) {
   }
 
   // asked of the settings alone: a new name doesn't make a result old, nor does the size of a face written after a run
-  const settings = t => says(JSON.parse(JSON.stringify([t.part, t.presses, t.held, t.limit, t.clear, t.fine, file().materials[t.part]], (k, v) => k === 'area' ? undefined : v)));
+  const settings = t => says(JSON.parse(JSON.stringify([t.part, t.presses, t.held, t.limit, t.clear, t.fine, t.supports, file().materials], (k, v) => k === 'area' ? undefined : v)));
   const old = (t, r) => r.version !== version || r.settings !== settings(t);
 
   async function run(ids) {
@@ -348,12 +403,23 @@ export function testing(ctx) {
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }));
     mesh.renderOrder = 100;
     bent.add(mesh);
+    // the parts that hold it, drawn with it
+    const all = [{ r, mesh }];
+    for (const s of r.supports) {
+      const shape = new THREE.BufferGeometry();
+      for (const name of ['position', 'color']) shape.setAttribute(name, new THREE.BufferAttribute(new Float32Array(s.points.length), 3));
+      shape.setIndex(s.triangles);
+      const other = new THREE.Mesh(shape, mesh.material.clone());
+      other.renderOrder = 100;
+      bent.add(other);
+      all.push({ r: s, mesh: other });
+    }
     const spot = new THREE.Mesh(new THREE.SphereGeometry(size * 0.006, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
     const ring = new THREE.Mesh(new THREE.SphereGeometry(size * 0.0085, 20, 14), new THREE.MeshBasicMaterial({ color: 0x111111, depthTest: false, transparent: true }));
     ring.renderOrder = 111;
     spot.renderOrder = 112;
     bent.add(ring, spot);
-    Object.assign(drawing, { mesh, spots: [ring, spot], lengths: lengths(r.moves) });
+    Object.assign(drawing, { mesh, spots: [ring, spot], all: all.map(a => ({ ...a, lengths: lengths(a.r.moves) })) });
     paint();
     bend();
     ctx.deselect();
@@ -363,20 +429,24 @@ export function testing(ctx) {
 
   function paint() {
     const r = results.get(drawing.id).result, color = new THREE.Color();
-    const values = drawing.by === 'moves' ? drawing.lengths : r.stress;
     drawing.top = drawing.by === 'moves' ? r.most.value : r.worst?.value ?? 1;  // pressed spots go past the scale's end
-    const colors = drawing.mesh.geometry.getAttribute('color');
-    for (let i = 0; i < values.length; i++) rampAt(values[i] / (drawing.top || 1), color).toArray(colors.array, 3 * i);
-    colors.needsUpdate = true;
+    for (const { r, mesh, lengths } of drawing.all) {
+      const colors = mesh.geometry.getAttribute('color'), values = drawing.by === 'moves' ? lengths : r.stress;
+      for (let i = 0; i < values.length; i++) rampAt(values[i] / (drawing.top || 1), color).toArray(colors.array, 3 * i);
+      colors.needsUpdate = true;
+    }
   }
 
   function bend() {
     const r = results.get(drawing.id).result, { mesh, scale } = drawing;
     const at = mesh.geometry.getAttribute('position');
-    for (let i = 0; i < r.points.length; i++) at.array[i] = r.points[i] + r.moves[i] * scale;
-    at.needsUpdate = true;
-    mesh.geometry.computeVertexNormals();
-    mesh.geometry.computeBoundingSphere();
+    for (const { r, mesh } of drawing.all) {
+      const at = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < r.points.length; i++) at.array[i] = r.points[i] + r.moves[i] * scale;
+      at.needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
+      mesh.geometry.computeBoundingSphere();
+    }
     // the mark follows the point it is on
     const spot = drawing.by === 'moves' ? r.most : r.worst;
     for (const s of drawing.spots) s.visible = !!spot;
@@ -399,11 +469,11 @@ export function testing(ctx) {
     ctx.arrange();
   }
 
-  // while a result is shown, only the part to stay clear of is drawn beside the bent one
+  // while a result is shown, only the part to stay clear of is drawn beside the bent ones
   function shows(name) {
     if (!drawing) return undefined;
     const t = file().tests.find(t => t.id === drawing.id);
-    return !!t && name === t.clear;
+    return !!t && name === t.clear && !results.get(t.id).result.supports.some(s => s.part === name);
   }
 
   // ---- the card over the model
@@ -412,15 +482,16 @@ export function testing(ctx) {
   function verdict(t, r) {
     if (r.error) return ['bad', r.error];
     const room = r.room && (r.room.left === undefined ? `stays clear of the ${words(r.room.part)}` : r.room.left > 0 ? `${mm(r.room.left)} left to the ${words(r.room.part)}` : `reaches the ${words(r.room.part)}`);
-    const cracks = r.worst?.value > file().materials[t.part]?.strength;
-    const text = `Moves ${mm(r.most.value)}${room ? `, ${room}` : ''}${cracks ? ', but would crack first' : ''}`;
+    const cracks = r.worst?.value > madeOf(t.part)?.strength;
+    const held = r.supports.length ? `, held by the ${r.supports.map(s => words(s.part)).join(' and the ')}` : '';
+    const text = `Moves ${mm(r.most.value)}${held}${room ? `, ${room}` : ''}${cracks ? ', but would crack first' : ''}`;
     const rule = t.limit !== undefined || t.clear !== undefined;
     return [r.passed === true ? 'met' : r.passed === false ? 'failed' : rule ? 'unsure' : 'plain', text];
   }
 
   function drawCard() {
     const { id, by, scale, full, top } = drawing, t = file().tests.find(t => t.id === id), entry = results.get(id), r = entry.result;
-    const material = file().materials[t.part];
+    const material = madeOf(t.part) ?? { name: 'It' };
     const [kind, text] = verdict(t, r);
     const row = (label, value, title = '') => element('li', { title }, element('span', { textContent: label }), element('b', { textContent: value }));
     const was = (now, before) => before === undefined ? '' : ` (was ${mm(before)})`;
@@ -441,7 +512,9 @@ export function testing(ctx) {
       say();
       bend();
     };
-    const share = r.worst && r.worst.value / material.strength;
+    const share = r.worst && material.strength ? r.worst.value / material.strength : 0;
+    const newtons = n => `${digits(n, n < 10 ? 1 : 0)} N, ${digits(n / 9.81, n < 98 ? 1 : 0)} kg`;
+    const of = (value, strength) => `${mpa(value)}${strength ? ` of ${digits(strength, 0)}` : ''} MPa`;
     card.replaceChildren(
       element('header', {}, element('b', { textContent: t.name }), old(t, entry) && element('small', { textContent: 'before the last change' }),
         element('button', { textContent: '×', ariaLabel: 'Close', onclick: () => { hideResult(); draw(); } })),
@@ -449,7 +522,10 @@ export function testing(ctx) {
       element('ul', {}, ...[
         r.squeeze !== undefined && row('Sides come closer by', mm(r.squeeze) + was(r.squeeze, entry.before?.squeeze)),
         row('Moves furthest', mm(r.most.value) + was(r.most.value, entry.before?.most?.value), 'At the white dot'),
-        r.worst && row('Highest stress', `${mpa(r.worst.value)} of ${digits(material.strength, 0)} MPa`, `Away from what is held or pressed. ${material.name} takes about ${material.strength} MPa`),
+        r.worst && row('Highest stress', of(r.worst.value, material.strength), `Away from what is held or pressed.${material.strength ? ` ${material.name} takes about ${material.strength} MPa` : ''}`),
+        ...r.supports.map(s => element('li', { className: 'part', title: 'What it takes of the load, how much closer its pushed sides come, and its highest stress' },
+          element('b', { textContent: words(s.part) }), element('b', { textContent: newtons(s.force) }),
+          element('small', { textContent: [`Squashed by ${mm(s.squash)}`, s.worst && `stress ${of(s.worst.value, s.strength)}`].filter(Boolean).join(', ') }))),
       ].filter(Boolean)),
       ...r.notes.map(n => element('p', { className: 'warn', textContent: n })),
       element('div', { className: 'segments' }, choose('moves', 'Movement'), choose('stress', 'Stress')),
@@ -483,12 +559,43 @@ export function testing(ctx) {
   const line = (label, ...rest) => element('label', { className: 'line' }, element('span', { textContent: label }), ...rest);
   const button = (text, onclick, props = {}) => element('button', { textContent: text, onclick, ...props });
 
+  // of a material of one's own
+  const figures = (part, m) => [
+    line('Stiffness', number(m.stiffness, v => { make(part, { ...m, code: undefined, stiffness: v }); }), element('em', { textContent: 'MPa' })),
+    line('Breaks at', number(m.strength, v => { make(part, { ...m, code: undefined, strength: v }); }, { optional: true, placeholder: 'not known' }), element('em', { textContent: 'MPa' })),
+  ];
+
+  // The other parts that hold the tested one. The ones it bends into are found by the run; here each can be glued or left out
+  function supporters(t, r) {
+    const found = [...(r?.supports ?? []).map(s => s.part), ...(r?.bare ?? [])];
+    const names = [...new Set([...found, ...Object.keys(t.supports ?? {})])];
+    const set = (name, how) => {
+      t.supports = { ...t.supports, [name]: how };
+      if (!how) delete t.supports[name];
+      if (!Object.keys(t.supports).length) delete t.supports;
+    };
+    const rest = ctx.pieces().map(p => p.name).filter(n => n !== t.part && !names.includes(n));
+    return [
+      ...names.map(name => {
+        const material = madeOf(name), out = t.supports?.[name] === 'out';
+        const own = material && !page.presets.some(p => p.name === material.name && p.stiffness === material.stiffness);
+        return element('div', { className: `place support${out ? ' out' : ''}` },
+          element('b', { textContent: pieceOf(name) ? words(name) : `${words(name)} (not in the model)` }),
+          choice([['', 'Loose'], ['glued', 'Glued'], ['out', 'Left out']], t.supports?.[name] ?? '', v => set(name, v), `How the ${words(name)} holds it`),
+          !out && line('Made of', materialChoice(name)), ...(!out && own ? figures(name, material) : []),
+          !out && !material && element('p', { className: 'bad', textContent: 'It is in the way: say what it is made of, or leave it out' }));
+      }),
+      !names.length && element('p', { textContent: r && !r.error ? "It doesn't bend into any other part" : 'Parts it bends into are found when the test runs' }),
+      rest.length > 0 && element('div', { className: 'buttons' }, choice([['', '+ Glued part'], ...rest.map(n => [n, words(n)])], '', v => { if (v) set(v, 'glued'); }, 'Add a part that is glued')),
+    ].filter(Boolean);
+  }
+
   function editor(t) {
     const r = results.get(t.id)?.result, unclear = new Set(r?.unclear ?? []);
     const parts = ctx.pieces().map(p => [p.name, words(p.name)]);
     if (!parts.some(([n]) => n === t.part)) parts.unshift([t.part, `${words(t.part)} (not in the model)`]);
     const others = parts.filter(([n]) => n !== t.part);
-    const material = file().materials[t.part], preset = page.presets.find(p => same(p, material));
+    const material = madeOf(t.part), preset = page.presets.find(p => p.name === material?.name && p.stiffness === material.stiffness);
     const name = element('input', { type: 'text', value: t.name, ariaLabel: 'Name', onchange: () => { t.name = name.value.trim() || t.name; save(); } });
     const again = key => unclear.has(key) && button('Pick again', () => repick(key), { className: 'again', title: "It can't be found on the part as it is now" });
     const remove = action => button('×', () => { action(); save(); }, { className: 'remove', ariaLabel: 'Remove' });
@@ -498,16 +605,11 @@ export function testing(ctx) {
       line('Part', choice(parts, t.part, v => {
         // the places were on the other part
         Object.assign(t, { part: v, held: [], presses: [] });
+        delete t.supports;
         if (t.clear === v) delete t.clear;
-        file().materials[v] ??= material ?? page.presets[0];
       }, 'Part')),
-      line('Made of', choice([...page.presets.map(p => [p.name, p.name]), ['', 'Other…']], preset?.name ?? '', v => {
-        file().materials[t.part] = v ? page.presets.find(p => p.name === v) : { ...(material ?? page.presets[0]), name: 'My material' };
-      }, 'Made of')),
-      ...(preset || !material ? [] : [
-        line('Stiffness', number(material.stiffness, v => { material.stiffness = v; }), element('em', { textContent: 'MPa' })),
-        line('Breaks at', number(material.strength, v => { material.strength = v; }), element('em', { textContent: 'MPa' })),
-      ]),
+      line('Made of', materialChoice(t.part)),
+      ...(preset || !material ? [] : figures(t.part, material)),
       element('h3', { textContent: 'Pressed' }),
       ...t.presses.map((p, i) => element('div', { className: 'place press' },
         element('b', { textContent: p.opposite ? 'Pinch, both sides' : p.at.radius ? 'Spot' : 'Whole face' }), again(`press ${i}`) || again(`opposite ${i}`), remove(() => t.presses.splice(i, 1)),
@@ -519,6 +621,8 @@ export function testing(ctx) {
       ...t.held.map((p, i) => element('div', { className: 'place held' }, element('b', { textContent: `Face ${i + 1}` }), again(`held ${i}`), remove(() => t.held.splice(i, 1)))),
       !t.held.length && element('p', { textContent: t.presses.length && t.presses.every(p => p.opposite) ? 'Nothing needed: the two sides of a pinch hold it' : 'A press from one side needs a face that is held' }),
       element('div', { className: 'buttons' }, button('+ Held face', hold)),
+      element('h3', { textContent: 'Held up by' }),
+      ...supporters(t, r),
       element('h3', { textContent: 'Passes when' }),
       line('Moves at most', number(t.limit, v => { if (v === undefined) delete t.limit; else t.limit = v; }, { optional: true, placeholder: 'any' }), element('em', { textContent: 'mm' })),
       line("Doesn't reach", choice([['', 'no rule'], ...others], t.clear ?? '', v => { if (v) t.clear = v; else delete t.clear; }, 'Part it must not reach')),
@@ -607,6 +711,8 @@ export function testing(ctx) {
   // a new model is on screen: results stay, marked as from before it
   function model(next) {
     report = next;
+    chosen.clear();
+    materials();
     if (!page) load();
     if (drawing) { ctx.arrange(); drawCard(); }
     draw();
@@ -634,10 +740,14 @@ export function testing(ctx) {
     cancel();
     hideResult();
     results.clear();
+    chosen.clear();
     [open, running, queue, problem, page] = [undefined, undefined, [], '', undefined];
     empty(marks);  // the new one's tests are read when its model is shown
   }
 
   load();
-  return { bent, shows, showing: () => !!drawing, picking: () => !!pick, click, cancel, add, model, state, reset };
+  // a material chosen a moment ago may have been undone
+  const undone = () => { chosen.clear(); materials(); draw(); };
+
+  return { bent, shows, undone, showing: () => !!drawing, picking: () => !!pick, click, cancel, add, model, state, reset };
 }

@@ -89,10 +89,22 @@ struct SimulationProblem {
         for n in used { let p = mesh.points[n]; text += "\(n + 1),\(short(p.x)),\(short(p.y)),\(short(p.z))\n" }
         text += "*ELEMENT,TYPE=C3D10,ELSET=PART\n"
         for (i, e) in mesh.elements.enumerated() { text += "\(i + 1),\(e.map { String($0 + 1) }.joined(separator: ","))\n" }
-        text += "*MATERIAL,NAME=M\n*ELASTIC\n\(material.stiffness),\(material.poisson)\n*SOLID SECTION,ELSET=PART,MATERIAL=M\n*BOUNDARY\n"
-        for f in fixed { text += "\(f.point + 1),\(f.axes.lowerBound),\(f.axes.upperBound)\n" }
+        text += "*MATERIAL,NAME=M\n*ELASTIC\n\(material.stiffness),\(material.poisson)\n*SOLID SECTION,ELSET=PART,MATERIAL=M\n"
+        return text + end(loads)
+    }
+
+    // N on each point
+    var loads: [Int: V3] {
         var loads: [Int: V3] = [:]
         for p in presses { for (n, share) in p.shares { loads[n, default: .zero] += p.force * share } }
+        return loads
+    }
+
+    // what holds and presses, and what is asked of CalculiX
+    func end(_ loads: [Int: V3]) -> String {
+        func short(_ v: Double) -> String { String(format: "%.10g", v) }
+        var text = "*BOUNDARY\n"
+        for f in fixed { text += "\(f.point + 1),\(f.axes.lowerBound),\(f.axes.upperBound)\n" }
         text += "*STEP\n*STATIC\n*CLOAD\n"
         for (n, f) in loads.sorted(by: { $0.key < $1.key }) {
             for (axis, value) in f.array.enumerated() where value != 0 { text += "\(n + 1),\(axis + 1),\(short(value))\n" }
@@ -101,8 +113,8 @@ struct SimulationProblem {
     }
 
     // how far each point moves and its von Mises stress, from CalculiX's .frd file
-    func read(_ data: Data) throws -> (moves: [V3], stress: [Double]) {
-        var moves = [V3](repeating: .zero, count: mesh.points.count), stress = [Double](repeating: 0, count: mesh.points.count)
+    static func read(_ data: Data, points: Int) throws -> (moves: [V3], stress: [Double]) {
+        var moves = [V3](repeating: .zero, count: points), stress = [Double](repeating: 0, count: points)
         var reader = TextReader(data), block = "", seen = Set<String>()
         while !reader.atEnd {
             let line = reader.line()
@@ -127,8 +139,12 @@ struct SimulationProblem {
         return (moves, stress)
     }
 
-    // a part that nothing holds also shifts and turns a little as a whole; only the change of shape is wanted
-    func withoutDrift(_ moves: [V3]) -> [V3] {
+    func read(_ data: Data) throws -> (moves: [V3], stress: [Double]) { try Self.read(data, points: mesh.points.count) }
+
+    // a part that nothing holds also shifts and turns a little as a whole; only the change of shape is wanted.
+    // The parts that hold it, whose points come after its own, go along
+    func withoutDrift(_ moves: [V3], places: [V3]? = nil) -> [V3] {
+        let places = places ?? mesh.points
         let used = Set(mesh.elements.joined()), k = 1 / Double(used.count)
         var center = V3.zero, mean = V3.zero
         for n in used { center += mesh.points[n] * k; mean += moves[n] * k }
@@ -141,24 +157,18 @@ struct SimulationProblem {
         let (a, b, c) = (V3(m[0]), V3(m[1]), V3(m[2])), det = a.dot(b.cross(c))
         guard abs(det) > 1e-9 else { return moves }
         let w = (b.cross(c) * turn.x + c.cross(a) * turn.y + a.cross(b) * turn.z) * (1 / det)
-        return moves.indices.map { moves[$0] - mean - w.cross(mesh.points[$0] - center) }
+        return moves.indices.map { moves[$0] - mean - w.cross(places[$0] - center) }
     }
 }
 
 // the part's surface with what was found, for the viewer
 extension SimulationProblem {
-    func result(_ solved: (moves: [V3], stress: [Double]), test: SimulationTest, others: [String: [Triangle]]) -> SimulationResult {
+    func result(_ solved: (moves: [V3], stress: [Double]), test: SimulationTest, others: [String: [Triangle]] = [:], room alone: SimulationResult.Room? = nil) -> SimulationResult {
         let moves = balanced ? withoutDrift(solved.moves) : solved.moves, stress = solved.stress
         var result = SimulationResult()
         result.elements = mesh.elements.count
-        // each triangle with 6 points is drawn as 4
-        let order = Set(mesh.skin.joined()).sorted(), at = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
-        func round(_ v: Double, _ k: Double) -> Double { (v * k).rounded() / k }
-        result.points = order.flatMap { mesh.points[$0].array.map { round($0, 1e4) } }
-        result.moves = order.flatMap { moves[$0].array.map { round($0, 1e6) } }
-        result.stress = order.map { round(stress[$0], 1e3) }
-        let small = [[0, 3, 5], [3, 1, 4], [5, 4, 2], [3, 4, 5]]
-        result.triangles = mesh.skin.flatMap { t in small.flatMap { $0.map { at[t[$0]]! } } }
+        let order = mesh.order
+        (result.points, result.triangles, result.moves, result.stress) = mesh.drawn(moves, stress)
 
         func spot(_ n: Int, _ value: Double) -> SimulationResult.Spot { .init(value: value, point: mesh.points[n].array) }
         func found(_ triangles: [Int], along way: V3?) -> SimulationResult.Found {
@@ -184,15 +194,16 @@ extension SimulationProblem {
         let away = order.filter { n in !near.contains(n) && !rim.contains { (mesh.points[$0] - mesh.points[n]).length < edge } }
         if let worst = away.max(by: { stress[$0] < stress[$1] }) { result.worst = spot(worst, stress[worst]) }
 
+        result.room = alone
         if let name = test.clear, let other = others[name] { result.room = room(to: name, other, order, moves) }
         var rules: [Bool] = []
         if let limit = test.limit { rules.append(moves[furthest].length <= limit) }
         if let room = result.room { rules.append((room.left ?? 1) > 0) }
-        let broken = (result.worst?.value ?? 0) > material.strength
+        let broken = material.strength.map { (result.worst?.value ?? 0) > $0 } ?? false
         // a part that breaks moves further than worked out, so it can fail but not pass
         if !rules.isEmpty { result.passed = rules.contains(false) ? false : broken ? nil : true }
         if broken {
-            result.notes.append("The stress is over the \(Int(material.strength)) MPa this material takes, so the part would crack or stay bent, and give more than shown")
+            result.notes.append("The stress is over the \(Int(material.strength ?? 0)) MPa this material takes, so the part would crack or stay bent, and give more than shown")
         }
         let thick = Self.thickness(volume: mesh.elements.reduce(0.0) { sum, e in
             let p = e.prefix(4).map { mesh.points[$0] }
