@@ -479,6 +479,11 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 #result .scale { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
 #result .scale i { height: 8px; border-radius: 4px; }
 #result small.enlarged.warn { color: var(--warn); }
+#result .settled { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; align-items: center; color: var(--dim); }
+#result .settled small { grid-area: 2 / 1; }
+#result .settled button { grid-area: 1 / 2 / 3 / 3; }
+#result .settled.met { color: light-dark(#16a34a, #4ade80); }
+#result .settled.unsure { color: var(--warn); }
 #result .bend { display: grid; gap: 6px; }
 #result .bend span { display: flex; justify-content: space-between; }
 #result .bend b { font-weight: 500; font-variant-numeric: tabular-nums; }

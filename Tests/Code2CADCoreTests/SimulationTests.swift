@@ -4,8 +4,9 @@ import Testing
 
 // what is worked out around Gmsh and CalculiX, on a bar cut into tetrahedra here, and with the programs when they are installed
 @Suite struct SimulationTests {
-    // a box of nx × ny × nz cubes, each cut into 6 tetrahedra, as Gmsh would write it with the box's six sides as faces 1 to 6
-    private func mesh(_ size: V3, _ nx: Int, _ ny: Int, _ nz: Int) throws -> SimulationMesh {
+    // a box of nx × ny × nz cubes, each cut into 6 tetrahedra, as Gmsh would write it with the box's six sides as faces 1 to 6.
+    // Without the cubes that are cut away, whose sides are faces 7 to 9
+    private func mesh(_ size: V3, _ nx: Int, _ ny: Int, _ nz: Int, cut: ([Int]) -> Bool = { _ in false }) throws -> SimulationMesh {
         var points: [[Int]: Int] = [:], list: [V3] = []
         func point(_ i: [Int]) -> Int {  // in half steps, so that the middles have whole numbers too
             if let n = points[i] { return n }
@@ -18,7 +19,7 @@ import Testing
             let middles = edges.map { a, b in (0..<3).map { (corners[a][$0] + corners[b][$0]) / 2 } }
             elements.append("\(elements.count + 1) \(type) 2 0 \(face) " + (corners + middles).map { String(point($0) + 1) }.joined(separator: " "))
         }
-        for x in 0..<nx { for y in 0..<ny { for z in 0..<nz {
+        for x in 0..<nx { for y in 0..<ny { for z in 0..<nz where !cut([x, y, z]) {
             for order in [[0, 1, 2], [1, 2, 0], [2, 0, 1], [0, 2, 1], [2, 1, 0], [1, 0, 2]] {
                 var at = [2 * x, 2 * y, 2 * z], corners = [at]
                 for axis in order { at[axis] += 2; corners.append(at) }
@@ -29,6 +30,12 @@ import Testing
                     for (axis, end) in [2 * nx, 2 * ny, 2 * nz].enumerated() {
                         if c.allSatisfy({ $0[axis] == 0 }) { write(9, 2 * axis + 1, c, [(0, 1), (1, 2), (2, 0)]) }
                         if c.allSatisfy({ $0[axis] == end }) { write(9, 2 * axis + 2, c, [(0, 1), (1, 2), (2, 0)]) }
+                        let here = [x, y, z][axis]
+                        if let side = [2 * here, 2 * here + 2].first(where: { at in c.allSatisfy { $0[axis] == at } }) {
+                            var next = [x, y, z]
+                            next[axis] += side == 2 * here ? -1 : 1
+                            if cut(next) { write(9, 7 + axis, c, [(0, 1), (1, 2), (2, 0)]) }
+                        }
                     }
                 }
             }
@@ -253,10 +260,30 @@ import Testing
         #expect(glued < alone / 1.5)
     }
 
-    @Test func aLightMeshIsAsFineWhereItIsPressed() {
-        let spots = [(point: V3(0, 0, 0), radius: 3.0, fine: 1.2)]
-        let full = gmshScript(step: "a.step", size: 2.4, spots: spots), light = gmshScript(step: "a.step", size: 2.4, light: true, spots: spots)
-        #expect(full.contains("Mesh.MeshSizeFromCurvature = 16;") && light.contains("Mesh.MeshSizeFromCurvature = 8;"))
-        #expect([full, light].allSatisfy { $0.contains("Mesh.MeshSizeMax = 2.4;") && $0.contains("Field[1].VIn = 1.2;") })
+    @Test func anEvenStressHasNoErrorAndASuddenOneHas() throws {
+        let mesh = try mesh(V3(10, 10, 10), 4, 4, 4), nu = nylon.poisson
+        let even = mesh.points.map { V3($0.x, -nu * $0.y, -nu * $0.z) * 0.001 }  // pulled along x
+        let calm = SimulationErrors(mesh, even[...], nylon)
+        #expect(abs(calm.energy - nylon.stiffness * 1e-6 * 1000) < 1e-9)
+        #expect(SimulationErrors.share([calm]) < 1e-6)
+        // the same, and pushed in at one corner
+        let pushed = zip(mesh.points, even).map { p, move in move + V3(0, 0, -0.01 * exp(-(p - V3(10, 10, 10)).length)) }
+        let errors = SimulationErrors(mesh, pushed[...], nylon)
+        #expect(SimulationErrors.share([errors]) > 0.05)
+
+        // the next mesh has the pieces asked for, small at that corner
+        let count = 3.0 * Double(mesh.elements.count)
+        let sizes = SimulationMesh.sizes([(mesh, errors, 0.1, 10)], count: count)[0]
+        func at(_ p: V3) -> Double { sizes[mesh.points.firstIndex { ($0 - p).length < 1e-9 }!] }
+        #expect(at(V3(10, 10, 10)) < at(V3(0, 0, 0)) / 2)
+        #expect(mesh.sizeView(sizes).components(separatedBy: "SS(").count == mesh.elements.count + 1)
+    }
+
+    @Test func onlyInsideCornersHaveNoEnd() throws {
+        // an L: the upper half is cut away beyond the middle
+        let mesh = try mesh(V3(20, 10, 20), 4, 2, 4) { $0[0] >= 2 && $0[0] < 4 && $0[2] >= 2 && $0[2] < 4 }
+        #expect(mesh.isInsideCorner(V3(10, 5, 10), within: 0.5))
+        #expect(!mesh.isInsideCorner(V3(20, 5, 10), within: 0.5))  // an outside one
+        #expect(!mesh.isInsideCorner(V3(0, 5, 5), within: 0.5))  // a flat side
     }
 }

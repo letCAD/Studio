@@ -23,6 +23,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private struct Simulating: Encodable {
         let id: String  // of the test
         let step: String
+        let answers: Int  // so far, the last of them in result.json; closer ones follow
     }
     // a step of the build under way, for the loader
     private struct Step: Encodable {
@@ -1148,7 +1149,7 @@ final class Server<D: Design>: @unchecked Sendable {
         simulation.map { run in
             let text = (try? String(contentsOf: run.folder.appendingPathComponent("steps.txt"), encoding: .utf8)) ?? ""
             let step = text.split(separator: "\n").last { $0.hasPrefix("PROGRESS\t") }?.dropFirst(9)
-            return Simulating(id: run.id, step: step.map(String.init) ?? "Starting")
+            return Simulating(id: run.id, step: step.map(String.init) ?? "Starting", answers: text.split(separator: "\n").count { $0.hasPrefix("ANSWER\t") })
         }
     }
 

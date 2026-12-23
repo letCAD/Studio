@@ -266,7 +266,11 @@ How far does a part give when something presses or pinches it, and does it reach
 - **Held up by:** the other parts it bends into. Studio finds them when the test runs, and asks what one is made of if that isn't said. Each is loose, so it only pushes back where they touch; "Glued" holds on to it, and "Left out" ignores it. "+ Glued part" adds one yourself.
 - **Passes when:** nothing moves further than you allow, or the part doesn't reach another one, such as one inside it.
 
-Run draws the part bent and coloured by how far it moves, or by its stress, with a white dot on the worst place. The slider goes from the part before the load to its full bend, with the real millimetres beside it. The bend is drawn at its real size; 2×, 4× and 8× enlarge it to show where the part gives. After a size change the test is marked as old: run it again and the last figure is shown beside the new one.
+Run draws the part bent and coloured by how far it moves, or by its stress, with a white dot on the worst place. The slider goes from the part before the load to its full bend, with the real millimetres beside it. The bend is drawn at its real size; 2×, 4× and 8× enlarge it to show where the part gives.
+
+The first answer comes from a coarse mesh, in seconds. Studio then makes the mesh finer only where the stress changes sharply, and runs again until the answer hardly moves: "Settled within 3%". The result is updated on the way, and "Stop here" keeps the answer there is. After about three minutes, or when a closer answer needs more memory than the Mac has free, it stops by itself and says that it hasn't settled. In a sharp inside corner the stress never settles. The result says so: round that corner to see what the part really takes.
+
+After a size change the test is marked as old: run it again and the last figure is shown beside the new one.
 
 With parts that hold it up, the result gives for each the force it takes, how much it is squashed and its highest stress, and draws them bent too. These tests take longer, often a minute, as Studio has to find where the parts touch. A part with nothing behind it is only pushed away: it is left out, and the result says so.
 

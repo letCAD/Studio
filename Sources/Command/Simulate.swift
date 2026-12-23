@@ -7,6 +7,11 @@ func simulate(_ folder: URL) -> Never {
         let run = try SimulationRun(folder, tools: .find()) { step in
             print("PROGRESS\t\(step)")
             fflush(stdout)
+        } tell: { answer in
+            // the page shows it while a closer one is worked out
+            guard (try? JSONEncoder().encode(answer).write(to: folder.appendingPathComponent("result.json"), options: .atomic)) != nil else { return }
+            print("ANSWER\t\(answer.step)")
+            fflush(stdout)
         }
         // stopped by the server: Gmsh or CalculiX is stopped too
         signal(SIGTERM, SIG_IGN)
