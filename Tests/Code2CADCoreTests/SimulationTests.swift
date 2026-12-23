@@ -168,4 +168,11 @@ import Testing
         let formula = 10 * 1e6 / (3 * p.material.stiffness * 10 * 64 / 12.0)
         #expect(abs(moved - formula) < 0.04 * formula)
     }
+
+    @Test func aLightMeshIsAsFineWhereItIsPressed() {
+        let spots = [(point: V3(0, 0, 0), radius: 3.0)]
+        let full = gmshScript(step: "a.step", size: 2.4, spots: spots), light = gmshScript(step: "a.step", size: 2.4, light: true, spots: spots)
+        #expect(full.contains("Mesh.MeshSizeFromCurvature = 16;") && light.contains("Mesh.MeshSizeFromCurvature = 8;"))
+        #expect([full, light].allSatisfy { $0.contains("Mesh.MeshSizeMax = 2.4;") && $0.contains("Field[1].VIn = 1.2;") })
+    }
 }

@@ -76,20 +76,33 @@ public final class SimulationRun: @unchecked Sendable {
             defer { size /= 1.5 }
             do {
                 progress(attempt == 1 ? "Making the mesh" : "Making a finer mesh, try \(attempt)")
-                try gmshScript(step: job.step, size: size, spots: spots).write(to: folder.appendingPathComponent("part.geo"), atomically: true, encoding: .utf8)
-                let meshFile = folder.appendingPathComponent("part.msh")
-                try? FileManager.default.removeItem(at: meshFile)
-                try start(gmsh, ["part.geo", "-3", "-format", "msh22", "-o", "part.msh"])
-                guard let data = try? Data(contentsOf: meshFile) else { throw SimulationError("Gmsh couldn't make a mesh of the part") }
-                let mesh = try SimulationMesh(data)
-                let filled = mesh.elements.reduce(0.0) { sum, e in
-                    let p = e.prefix(4).map { mesh.points[$0] }
-                    return sum + (p[1] - p[0]).dot((p[2] - p[0]).cross(p[3] - p[0])) / 6
+                func make(_ size: Double, light: Bool) throws -> SimulationMesh {
+                    try gmshScript(step: job.step, size: size, light: light, spots: spots).write(to: folder.appendingPathComponent("part.geo"), atomically: true, encoding: .utf8)
+                    let meshFile = folder.appendingPathComponent("part.msh")
+                    try? FileManager.default.removeItem(at: meshFile)
+                    try start(gmsh, ["part.geo", "-3", "-format", "msh22", "-o", "part.msh"])
+                    guard let data = try? Data(contentsOf: meshFile) else { throw SimulationError("Gmsh couldn't make a mesh of the part") }
+                    let mesh = try SimulationMesh(data)
+                    let filled = mesh.elements.reduce(0.0) { sum, e in
+                        let p = e.prefix(4).map { mesh.points[$0] }
+                        return sum + (p[1] - p[0]).dot((p[2] - p[0]).cross(p[3] - p[0])) / 6
+                    }
+                    guard abs(filled - volume) < 0.05 * volume else { throw SimulationError("Gmsh's mesh doesn't fill the part") }
+                    return mesh
                 }
-                guard abs(filled - volume) < 0.05 * volume else { throw SimulationError("Gmsh's mesh doesn't fill the part") }
+                var mesh = try make(size, light: false), coarser = false
+                if mesh.elements.count > Self.many {
+                    progress("Making a lighter mesh")
+                    // one that fails is no better than the heavy one
+                    if let lighter = try unlessStopped({ try make(size, light: true) }), lighter.elements.count < mesh.elements.count { mesh = lighter }
+                    // thicker than the walls, which these pieces with points in their middles can still bend with
+                    for more in [1.5, 2.25] where !Self.fits(mesh.elements.count) {
+                        if let lighter = try unlessStopped({ try make(size * more, light: true) }), lighter.elements.count < mesh.elements.count { (mesh, coarser) = (lighter, true) }
+                    }
+                }
                 let problem = try SimulationProblem(mesh, test: job.test, material: m, box: box)
 
-                guard Self.memory(for: mesh.elements.count) < Double(ProcessInfo.processInfo.physicalMemory) / 2 else {
+                guard Self.fits(mesh.elements.count) else {
                     throw SimulationError("This needs \(mesh.elements.count.formatted(.number.locale(Locale(identifier: "en_US")))) pieces, too many for this Mac's memory\(job.test.fine == true ? ". Turn off Finer mesh" : "")")
                 }
                 progress("Solving \(mesh.elements.count.formatted(.number.locale(Locale(identifier: "en_US")))) pieces")
@@ -98,7 +111,9 @@ public final class SimulationRun: @unchecked Sendable {
                 try? FileManager.default.removeItem(at: answer)
                 let said = try start(ccx, ["part"])
                 guard !said.contains("*ERROR"), let data = try? Data(contentsOf: answer) else { throw SimulationError("CalculiX couldn't solve it: \(Self.firstError(said))") }
-                return try problem.result(problem.read(data), test: job.test, others: others)
+                var result = try problem.result(problem.read(data), test: job.test, others: others)
+                if coarser { result.notes.append("The mesh is coarser than it should be, to fit this Mac's memory, so take these figures as rough") }
+                return result
             } catch let error as SimulationError where !error.unclear.isEmpty || isStopped {
                 throw error
             } catch { last = error }
@@ -110,6 +125,16 @@ public final class SimulationRun: @unchecked Sendable {
 
     // bytes CalculiX takes, from one run: 4.3 GB for 90,000 pieces, and growing faster than they do
     static func memory(for elements: Int) -> Double { 4.3e9 * pow(Double(elements) / 90_000, 1.35) }
+
+    private static func fits(_ elements: Int) -> Bool { memory(for: elements) < Double(ProcessInfo.processInfo.physicalMemory) / 2 }
+
+    // from here on a lighter mesh is tried: this many take about half a minute
+    private static let many = 80_000
+
+    // nil when it fails for another reason than being stopped
+    private func unlessStopped<T>(_ make: () throws -> T) throws -> T? {
+        do { return try make() } catch { if isStopped { throw error }; return nil }
+    }
 
     private var isStopped: Bool { lock.withLock { stopped } }
 
