@@ -11,6 +11,8 @@ public struct Report: Codable {
         public let explode: [Double]
         public var edges: String? = nil  // the file with the lines the viewers draw along its edges, see EdgeLines
         public var paint: PartPaint? = nil  // its colour in the letCAD code, and where
+        public var material: PartMaterial? = nil  // what the letCAD code says it's made of, and where
+        public var owner: String? = nil  // the struct that makes it
     }
     public struct Value: Codable {
         public let key, group, label, owner, field: String
@@ -90,7 +92,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         a.clashes = []
         report.focus = only.sorted()
     }
-    let paints = model.paints(only: only)
+    let paints = model.paints(only: only), materials = model.materials(only: only)
     finish("shapes")
     report.title = config.title ?? a.title ?? "code2CAD"
     report.anchors = a.anchors
@@ -126,7 +128,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         let rules = (config.parts ?? []).filter { matches($0.match, name) }
         return .init(name: name, file: file, layer: layer(name, printed: printed), volume: volume ?? (shape.volume ?? 0) / 1000,
                      color: paints[name]?.rgb ?? rules.first(where: { $0.color != nil })?.color.flatMap(color),
-                     explode: rules.first(where: { $0.explode != nil })?.explode ?? [0, 0, 0], edges: edges, paint: paints[name])
+                     explode: rules.first(where: { $0.explode != nil })?.explode ?? [0, 0, 0], edges: edges, paint: paints[name], material: materials[name], owner: a.owners?[name])
     }
     for (n, (name, shape)) in a.parts.enumerated() {
         progress("mesh", n, a.parts.count, since: stepStart)

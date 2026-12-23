@@ -261,14 +261,30 @@ targets: [
 How far does a part give when something presses or pinches it, and does it reach what is inside? Right-click a part and choose "Test how far it bends", or open Tests on the left. This is in the browser viewer only, the Mac app doesn't have it yet.
 
 - **Pressed:** "Pinch" takes one click and finds the other side by itself, "Spot" is one round spot, "Face" a whole face. Each has its force in newtons.
+- **Made of:** the part's material, see below.
 - **Held still:** the faces that can't move. A pinch needs none, its two sides hold the part.
+- **Held up by:** the other parts it bends into. Studio finds them when the test runs, and asks what one is made of if that isn't said. Each is loose, so it only pushes back where they touch; "Glued" holds on to it, and "Left out" ignores it. "+ Glued part" adds one yourself.
 - **Passes when:** nothing moves further than you allow, or the part doesn't reach another one, such as one inside it.
 
 Run draws the part bent and coloured by how far it moves, or by its stress, with a white dot on the worst place. The bend is drawn at its real size; the slider enlarges it to show where the part gives, and says so with the real figure. After a size change the test is marked as old: run it again and the last figure is shown beside the new one.
 
-The tests and what each part is made of are kept in `simulation.json` next to `code2cad.json`, so they go into git and your Swift code stays as it is. A place is kept as where it is and which way it faces, because the faces' numbers change with the sizes. If it can't be found again, Studio asks you to click it again rather than guess.
+With parts that hold it up, the result gives for each the force it takes, how much it is squashed and its highest stress, and draws them bent too. These tests take longer, often a minute, as Studio has to find where the parts touch. A part with nothing behind it is only pushed away: it is left out, and the result says so.
 
-Each test is about one part by itself, solid and even in all directions, with small bends: good for comparing sizes, rough for the force that breaks it. A printed part is weaker across its layers. Screws, the parts around it and sudden knocks aren't in it.
+**What parts are made of** is in the code, beside the colour:
+
+```swift
+struct Lid: Solid {
+    let color = "#e8994a"
+    let material = Material.petg
+    var body: some Solid { Box(60, 40, 3) }
+}
+```
+
+Choose it under the part's name in the list of parts and Studio writes that line, or changes the one that is there (⌘Z undoes). "Other…" is for a stiffness of your own, `Material.custom(stiffness: 2000)`, in MPa. It is optional, and only tests use it. For a shape without a struct, or something bought, write `.material(.petg)` after it in the code; after that the list can change it. What is ready is in [letCAD's reference](https://github.com/letCAD/letCAD/blob/main/docs/Reference.md).
+
+The tests are kept in `simulation.json` next to `code2cad.json`, so they go into git. So is the material of a part whose code has no place for it, such as one from a model written without letCAD. A place is kept as where it is and which way it faces, because the faces' numbers change with the sizes. If it can't be found again, Studio asks you to click it again rather than guess.
+
+Each test takes parts as solid and even in all directions, with small bends, and as sliding past each other without friction unless they are glued: good for comparing sizes, rough for the force that breaks it. A printed part is weaker across its layers. Screws and sudden knocks aren't in it. Something made of several materials, such as a battery, is taken as one even block, so its stiffness is an estimate.
 
 A part with many small roundings can need more pieces than your Mac has memory for. Studio then uses fewer along the roundings, and if that isn't enough, coarser ones everywhere, which the result says.
 

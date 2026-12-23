@@ -355,6 +355,7 @@ private func previewCode(_ body: String, _ scan: SizeScan) -> String {
         + "\n\n    public func paints(only: Set<String>?) -> [String: Code2CAD.PartPaint] {"
         + "\n        Code2CAD.PartPaint.byPart(\(body).partColors().map { ($0.name, .init(rgb: $0.rgb, owner: $0.owner, file: $0.at?.file, line: $0.at?.line, column: $0.at?.column)) }, written: [\(written)])"
         + "\n    }"
+        + "\n\n    public func materials(only: Set<String>?) -> [String: Code2CAD.PartMaterial] { Code2CAD.PartMaterial.byPart(\(body).partMaterials()) }"
 }
 
 private func runCode(_ project: Project, _ model: String, code2cad: URL, live: Bool) -> String {

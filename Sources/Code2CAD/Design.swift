@@ -1,6 +1,7 @@
 import Code2CADCore
 import Foundation
 import OCCTSwift
+import LetCAD
 
 // What the generated runner adds to the project's model type. The project itself never sees it
 public protocol Design: SendableMetatype {
@@ -14,15 +15,31 @@ public protocol Design: SendableMetatype {
     func pick(_ request: String, only: Set<String>?) -> String?
     // the parts with a colour in the letCAD code, by name
     func paints(only: Set<String>?) -> [String: PartPaint]
+    // the parts whose material is in the letCAD code, by name
+    func materials(only: Set<String>?) -> [String: PartMaterial]
 }
 
 // named here too, for the generated runner, which only imports Code2CAD
 public typealias PartPaint = Code2CADCore.PartPaint
+public typealias PartMaterial = Code2CADCore.PartMaterial
+
+extension PartMaterial {
+    init(_ m: LetCAD.Material) { self.init(name: m.name, stiffness: m.stiffness, strength: m.strength, poisson: m.poisson, code: m.code) }
+
+    public static func byPart(_ parts: [LetCAD.PartMaterial]) -> [String: PartMaterial] {
+        Dictionary(parts.map { part in
+            var m = PartMaterial(part.material)
+            (m.owner, m.file, m.line, m.column) = (part.owner, part.at?.file, part.at?.line, part.at?.column)
+            return (part.name, m)
+        }, uniquingKeysWith: { a, _ in a })
+    }
+}
 
 extension Design {
     public func preview(only: Set<String>?) -> String? { nil }
     public func pick(_ request: String, only: Set<String>?) -> String? { nil }
     public func paints(only: Set<String>?) -> [String: PartPaint] { [:] }
+    public func materials(only: Set<String>?) -> [String: PartMaterial] { [:] }
 }
 
 // everything one build of the model gives

@@ -470,6 +470,8 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { picker.clear(); pic
 const tester = testing({
   renderer, scene, plane, redraw, post: (...a) => post(...a), pieces: () => pieces, bounds: () => bounds,
   arrange: () => arrange(), deselect: () => select(),
+  // a material written in the code: one step of the undo history, and its line in the code
+  wrote: edit => keepHistory([...history.undo, edit], []), look: edit => showCode(edit.file, edit.insert.at(-1)),
 });
 
 // without dragging, a click shows the code of that part and a right-click its menu
@@ -1746,7 +1748,7 @@ async function stepHistory(back) {
   if (!saved) return back ? keepHistory(undo.slice(0, -1), redo) : keepHistory(undo, redo.slice(0, -1));
   if (back) keepHistory(undo.slice(0, -1), [...redo, edits]);
   else keepHistory([...undo, edits], redo.slice(0, -1));
-  if (edits.lines) { [shownFile, shownLine] = [edits.file, undefined]; return; }  // the code comes back changed
+  if (edits.lines) { tester.undone(); [shownFile, shownLine] = [edits.file, undefined]; return; }  // the code comes back changed
   const at = edits.find(e => e.file === shownFile) ?? edits[0];
   [shownFile, shownLine] = [at.file, code.get(at.file).split('\n')[at.line]];
   drawCode('.on');
@@ -2010,6 +2012,7 @@ function makeLayers(report) {
       g.alone.onclick = () => isolate({ layer: g.label });
       row.append(show, swatch, Object.assign(document.createElement('span'), { textContent: g.label }), g.alone, g.slider);
       g.row = row;
+      row.dataset.label = g.label;
       $('layers').append(row);
     }
   }
