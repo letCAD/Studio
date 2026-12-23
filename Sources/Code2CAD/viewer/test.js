@@ -23,9 +23,9 @@ const rampAt = (t, into) => {
   return into.copy(ramp[i]).lerp(ramp[i + 1], x - i);
 };
 
-// ctx: { renderer, scene, plane, redraw, post, pieces(), bounds(), arrange(), deselect(), wrote(edit), look(edit) }
+// ctx: { renderer, scene, plane, redraw, post, pieces(), bounds(), arrange(), deselect(), wrote(edit), look(edit), found(), show() }
 export function testing(ctx) {
-  const panel = document.querySelector('#tests'), body = panel.querySelector('div'), card = document.querySelector('#result');
+  const body = document.querySelector('#side-tests'), count = document.querySelector('#sides [data-side=tests] span'), card = document.querySelector('#result');
   const note = element('div', { id: 'test-note', role: 'status', hidden: true });
   ctx.renderer.domElement.parentElement.append(note);
   const root = new THREE.Group();  // drawn over the model: what holds and presses, and the bent part
@@ -36,6 +36,8 @@ export function testing(ctx) {
   let page;  // what the server says: { file, error, tools, folder, install, installing, installFailure, presets }
   let saved;  // simulation.json as the server has it
   let open;  // the id of the test being looked at
+  let editing = false;  // its settings are shown, not only its row
+  let options = false;  // and the ones that are rarely changed
   let pick;  // waiting for a click: { say, take(piece, hit) }
   let report;  // of the model shown
   let version;  // changes with the code and the sizes, unlike the report, which is another when only the checks are done
@@ -113,7 +115,7 @@ export function testing(ctx) {
     page = await reply.json();
     installing = page.installing;
     saved = structuredClone(page.file);
-    panel.hidden = false;
+    ctx.found();
     materials();
     draw();
   }
@@ -140,6 +142,7 @@ export function testing(ctx) {
     note.textContent = `${say}, Esc to stop`;
     note.hidden = false;
     ctx.renderer.domElement.style.cursor = 'crosshair';
+    draw();
   }
 
   function cancel() {
@@ -193,10 +196,10 @@ export function testing(ctx) {
     if (!page || !part) return;
     const blank = file().tests.find(t => !t.presses.length && !t.held.length);  // one begun and left is gone on with
     if (blank) { if (blank.part !== part) { blank.part = part; delete blank.clear; } } else {
-      file().tests.push({ id: `test-${Date.now().toString(36)}`, name: `Test ${file().tests.length + 1}`, part, held: [], presses: [] });
+      file().tests.push({ id: `test-${Date.now().toString(36)}`, name: free(), part, held: [], presses: [] });
     }
-    open = (blank ?? file().tests.at(-1)).id;
-    panel.open = true;
+    [open, editing, options] = [(blank ?? file().tests.at(-1)).id, true, false];
+    ctx.show();
     hideResult();
     save();
     body.querySelector('.editor')?.scrollIntoView({ block: 'start' });
@@ -207,7 +210,7 @@ export function testing(ctx) {
 
   function hold() {
     const t = test();
-    ask('Click a face that is held still', t.part, p => { t.held.push(p); save(); });
+    ask(t.held.length || t.presses.every(p => p.opposite) ? 'Click a face that is held still' : 'Now click a face that is held still', t.part, p => { t.held.push(p); save(); });
   }
 
   function press(kind) {
@@ -222,6 +225,7 @@ export function testing(ctx) {
         else problem = 'There is nothing on the other side of that point to press on';
       }
       save();
+      if (kind !== 'pinch' && !t.held.length) hold();  // pressed from one side, it needs something to push against
     });
   }
 
@@ -293,6 +297,7 @@ export function testing(ctx) {
 
   async function run(ids) {
     problem = '';
+    if (ids.includes(open)) editing = false;  // its row says how it goes
     await saving;
     if (!ready()) await load();  // they may have been installed since
     if (!ready()) { wanted = ids; page.installFailure = undefined; return draw(); }
@@ -324,8 +329,14 @@ export function testing(ctx) {
     const t = file().tests.find(t => t.id === asked.id);
     if (!result || !t || running !== asked) return;
     keep(t, asked, result);
-    if (!pick && (result.step === 1 ? open === t.id || !open : drawing?.id === t.id)) { open = t.id; showResult(t.id); }
+    if (!pick && (result.step === 1 ? open === t.id || !editing : drawing?.id === t.id)) { look(t); showResult(t.id); }
     draw();
+  }
+
+  // a test that ran, folded unless it was opened meanwhile or something of it must be answered first
+  function look(t, result) {
+    if (open !== t.id) [open, editing, options] = [t.id, false, false];
+    if (result?.unclear?.length || result?.bare?.length) editing = true;
   }
 
   // beside it stays the last result of the run before
@@ -353,8 +364,10 @@ export function testing(ctx) {
         // the size of each whole face, to notice when another one is found later
         t.held.forEach((p, i) => { if (!p.radius) p.area ??= +result.held[i].area.toFixed(3); });
         t.presses.forEach((p, i) => { if (!p.at.radius) p.at.area ??= +result.presses[i].area.toFixed(3); });
-        if (seen) open = t.id;
-        if (seen && !pick) showResult(t.id);
+      }
+      if (seen && !pick && (open === t.id || !editing)) {
+        look(t, result);
+        if (!result.error) showResult(t.id);
       }
     }
     save();
@@ -393,7 +406,7 @@ export function testing(ctx) {
 
   function drawMarks() {
     empty(marks);
-    const t = panel.open && test();
+    const t = !body.hidden && test();
     if (t && pieceOf(t.part)) {
       const length = ctx.bounds().getSize(new THREE.Vector3()).length() * 0.12;
       const dot = length * 0.12;
@@ -561,7 +574,7 @@ export function testing(ctx) {
     const newtons = n => `${digits(n, n < 10 ? 1 : 0)} N, ${digits(n / 9.81, n < 98 ? 1 : 0)} kg`;
     const of = (value, strength) => `${mpa(value)}${strength ? ` of ${digits(strength, 0)}` : ''} MPa`;
     card.replaceChildren(
-      element('header', {}, element('b', { textContent: t.name }), old(t, entry) && element('small', { textContent: 'before the last change' }),
+      element('header', {}, element('b', { textContent: title(t) }), old(t, entry) && element('small', { textContent: 'before the last change' }),
         element('button', { textContent: '×', ariaLabel: 'Close', onclick: () => { hideResult(); draw(); } })),
       element('p', { className: kind, textContent: text }),
       element('div', { className: 'settled' }),
@@ -637,37 +650,92 @@ export function testing(ctx) {
     ].filter(Boolean);
   }
 
+  // ---- a test in words: its own name, or what happens in it
+
+  const unnamed = t => !t.name || /^Test \d+$/.test(t.name);
+  function title(t) {
+    if (!unnamed(t)) return t.name;
+    const part = words(t.part), start = part[0].toUpperCase() + part.slice(1);
+    const loads = t.presses.map(p => `${p.opposite ? 'pinched' : 'pushed'} at ${digits(p.force, p.force < 10 ? 1 : 0)} N`);
+    return !loads.length ? start : `${start}, ${loads.length > 2 ? `pressed in ${loads.length} places` : loads.join(' and ')}`;
+  }
+
+  // the rarely changed settings that count in this test, said while they are folded away
+  function inEffect(t, r) {
+    const how = t.supports ?? {}, name = words, loose = (r?.supports ?? []).filter(s => !how[s.part]).map(s => words(s.part));
+    return [
+      ...t.presses.filter(p => p.at.radius && p.at.radius !== 3).map(p => `${digits(2 * p.at.radius)} mm wide`),
+      ...t.presses.filter(p => p.direction && !p.opposite).map(p => `pushed ${(directions.find(([v]) => v === p.direction.join(','))?.[1] ?? 'at an angle').replace(/^[TUD]/, c => c.toLowerCase())}`),
+      loose.length && `held up by the ${loose.join(' and the ')}`,
+      ...Object.entries(how).map(([n, v]) => v === 'out' ? `${name(n)} left out` : `${name(n)} glued`),
+      t.limit !== undefined && `moves at most ${digits(t.limit)} mm`,
+      t.clear && `must not reach the ${name(t.clear)}`,
+    ].filter(Boolean);
+  }
+
+  // Only what is needed, one question after the other: the part and what happens to it, where, what holds it, and what it
+  // is made of if the code doesn't say. The rest has a default, and is behind Options
   function editor(t) {
     const r = results.get(t.id)?.result, unclear = new Set(r?.unclear ?? []);
     const parts = ctx.pieces().map(p => [p.name, words(p.name)]);
     if (!parts.some(([n]) => n === t.part)) parts.unshift([t.part, `${words(t.part)} (not in the model)`]);
-    const others = parts.filter(([n]) => n !== t.part);
-    const material = madeOf(t.part), preset = page.presets.find(p => p.name === material?.name && p.stiffness === material.stiffness);
-    const name = element('input', { type: 'text', value: t.name, ariaLabel: 'Name', onchange: () => { t.name = name.value.trim() || t.name; save(); } });
+    const material = madeOf(t.part), own = material && !page.presets.some(p => p.name === material.name && p.stiffness === material.stiffness);
     const again = key => unclear.has(key) && button('Pick again', () => repick(key), { className: 'again', title: "It can't be found on the part as it is now" });
-    const remove = action => button('×', () => { action(); save(); }, { className: 'remove', ariaLabel: 'Remove' });
-    const setRadius = (p, v) => { p.at.radius = v; if (p.opposite) p.opposite.radius = v; };
+    const remove = (what, action) => button('×', () => { action(); save(); }, { className: 'remove', ariaLabel: `Remove ${what}`, title: 'Remove' });
+    const load = (kind, name, say) => element('button', { onclick: () => press(kind) }, element('b', { textContent: name }), element('small', { textContent: say }));
+    const waiting = pick && element('div', { className: 'waiting' }, element('p', { textContent: `${pick.say}.` }), button('Cancel', cancel));
+    const both = !!t.presses.length && t.presses.every(p => p.opposite);
+    // found by the run, and it can't go on without knowing what they are made of
+    const unknown = (r?.bare ?? []).filter(n => t.supports?.[n] !== 'out' && !madeOf(n));
     return element('div', { className: 'editor' },
-      line('Name', name),
       line('Part', choice(parts, t.part, v => {
         // the places were on the other part
         Object.assign(t, { part: v, held: [], presses: [] });
         delete t.supports;
         if (t.clear === v) delete t.clear;
       }, 'Part')),
-      line('Made of', materialChoice(t.part)),
-      ...(preset || !material ? [] : figures(t.part, material)),
-      element('h3', { textContent: 'Pressed' }),
       ...t.presses.map((p, i) => element('div', { className: 'place press' },
-        element('b', { textContent: p.opposite ? 'Pinch, both sides' : p.at.radius ? 'Spot' : 'Whole face' }), again(`press ${i}`) || again(`opposite ${i}`), remove(() => t.presses.splice(i, 1)),
-        line(p.opposite ? 'Each side' : 'Force', number(p.force, v => { p.force = v; }), element('em', { textContent: `N, ${digits(p.force / 9.81, p.force < 98 ? 1 : 0)} kg` })),
-        p.at.radius && line('Spot width', number(2 * p.at.radius, v => setRadius(p, v / 2)), element('em', { textContent: 'mm' })),
-        !p.opposite && line('Way', choice(directions, p.direction?.join(',') ?? '', v => { if (v) p.direction = v.split(',').map(Number); else delete p.direction; }, 'Direction')))),
-      element('div', { className: 'buttons' }, button('+ Pinch', () => press('pinch')), button('+ Spot', () => press('spot')), button('+ Face', () => press('face'))),
-      element('h3', { textContent: 'Held still' }),
-      ...t.held.map((p, i) => element('div', { className: 'place held' }, element('b', { textContent: `Face ${i + 1}` }), again(`held ${i}`), remove(() => t.held.splice(i, 1)))),
-      !t.held.length && element('p', { textContent: t.presses.length && t.presses.every(p => p.opposite) ? 'Nothing needed: the two sides of a pinch hold it' : 'A press from one side needs a face that is held' }),
-      element('div', { className: 'buttons' }, button('+ Held face', hold)),
+        element('b', { textContent: p.opposite ? 'Pinched' : p.at.radius ? 'Pushed on a spot' : 'Pushed on a face' }), again(`press ${i}`) || again(`opposite ${i}`), remove('it', () => t.presses.splice(i, 1)),
+        line(p.opposite ? 'Each side' : 'Force', number(p.force, v => { p.force = v; }), element('em', { textContent: `N, ${digits(p.force / 9.81, p.force < 98 ? 1 : 0)} kg` })))),
+      ...t.held.map((p, i) => element('div', { className: 'place held' }, element('b', { textContent: t.held.length > 1 ? `Held still, face ${i + 1}` : 'Held still' }), again(`held ${i}`), remove('it', () => t.held.splice(i, 1)))),
+      waiting,
+      !pick && !t.presses.length && element('div', { className: 'loads', role: 'group', ariaLabel: 'What happens to it' },
+        load('pinch', 'Pinch', 'Squeezed from two sides'), load('spot', 'Push a spot', 'From one side, like a finger'), load('face', 'Push a face', 'From one side, spread over it')),
+      !pick && !!t.presses.length && !both && !t.held.length && element('div', { className: 'need' }, element('p', { textContent: 'Which face is held still?' }), button('Pick it', hold)),
+      !!t.presses.length && !material && element('div', { className: 'need' }, element('p', { textContent: `What is the ${words(t.part)} made of?` }), materialChoice(t.part)),
+      ...unknown.map(n => element('div', { className: 'need' }, element('p', { textContent: `It bends into the ${words(n)}. What is that made of?` }), materialChoice(n),
+        button('Leave it out', () => { t.supports = { ...t.supports, [n]: 'out' }; save(); }))),
+      !!t.presses.length && material && element('p', { className: 'made', textContent: `Made of ${own && material.name === 'Custom' ? `a material of ${digits(material.stiffness)} MPa` : material.name}` }),
+      t.presses.length || !unnamed(t) || inEffect(t, r).length ? more(t, r, own && material) : !pick && element('div', { className: 'buttons' }, discard(t, 'Cancel')));
+  }
+
+  const discard = (t, text) => button(text, () => {
+    cancel();
+    file().tests.splice(file().tests.indexOf(t), 1);
+    results.delete(t.id);
+    [open, editing] = [undefined, false];
+    hideResult();
+    save();
+  });
+
+  // what has a default. Folded, it still says what was changed
+  function more(t, r, own) {
+    const set = inEffect(t, r), others = ctx.pieces().map(p => [p.name, words(p.name)]).filter(([n]) => n !== t.part);
+    if (t.clear && !others.some(([n]) => n === t.clear)) others.unshift([t.clear, `${words(t.clear)} (not in the model)`]);
+    const name = element('input', { type: 'text', value: unnamed(t) ? '' : t.name, placeholder: title({ ...t, name: '' }), ariaLabel: 'Name', onchange: () => { t.name = name.value.trim() || free(); save(); } });
+    const setRadius = (p, v) => { p.at.radius = v; if (p.opposite) p.opposite.radius = v; };
+    const which = i => t.presses.length > 1 ? ` ${i + 1}` : '';
+    const fold = element('details', { className: 'more', open: options },
+      element('summary', {}, 'Options', element('small', { textContent: set.join(', ') })),
+      line('Name', name),
+      line('Made of', materialChoice(t.part)),
+      ...(own ? figures(t.part, own) : []),
+      ...t.presses.flatMap((p, i) => [
+        p.at.radius && line(`Spot width${which(i)}`, number(2 * p.at.radius, v => setRadius(p, v / 2)), element('em', { textContent: 'mm' })),
+        !p.opposite && line(`Pushed${which(i)}`, choice(directions, p.direction?.join(',') ?? '', v => { if (v) p.direction = v.split(',').map(Number); else delete p.direction; }, 'Direction')),
+      ]),
+      element('h3', { textContent: 'Also' }),
+      element('div', { className: 'buttons' }, button('+ Pinch', () => press('pinch')), button('+ Spot', () => press('spot')), button('+ Face', () => press('face')), button('+ Held face', hold)),
       element('h3', { textContent: 'Held up by' }),
       ...supporters(t, r),
       element('h3', { textContent: 'Passes when' }),
@@ -675,22 +743,33 @@ export function testing(ctx) {
       line("Doesn't reach", choice([['', 'no rule'], ...others], t.clear ?? '', v => { if (v) t.clear = v; else delete t.clear; }, 'Part it must not reach')),
       element('div', { className: 'buttons' },
         button('Duplicate', () => {
-          const copy = { ...structuredClone(t), id: `test-${Date.now().toString(36)}`, name: `${t.name} copy` };
+          const copy = { ...structuredClone(t), id: `test-${Date.now().toString(36)}`, name: unnamed(t) ? free() : `${t.name} copy` };
           file().tests.splice(file().tests.indexOf(t) + 1, 0, copy);
           open = copy.id;
+          hideResult();
           save();
         }),
-        button('Delete', () => { file().tests.splice(file().tests.indexOf(t), 1); results.delete(t.id); open = undefined; hideResult(); save(); })));
+        discard(t, 'Delete')));
+    fold.addEventListener('toggle', () => { if (fold.isConnected) options = fold.open; });
+    return fold;
+  }
+
+  // the first "Test 3" that isn't taken
+  function free() {
+    let n = file().tests.length + 1;
+    while (file().tests.some(t => t.name === `Test ${n}`)) n++;
+    return `Test ${n}`;
   }
 
   function draw() {
     if (!page) return;
     const tests = file().tests;
-    panel.querySelector('small').textContent = tests.length || '';
+    count.textContent = tests.length ? `Tests ${tests.length}` : 'Tests';
     const typing = body.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox])');
-    if (typing && !pick && draw.for === open) { drawList(); return drawMarks(); }  // the field being typed in stays
-    draw.for = open;
-    const t = test();
+    const shown = editing && open;
+    if (typing && !pick && draw.for === shown) { drawList(); return drawMarks(); }  // the field being typed in stays
+    draw.for = shown;
+    const t = editing && test();
     body.replaceChildren(...[
       page.error && element('p', { className: 'bad', textContent: page.error }),
       problem && element('p', { className: 'bad', textContent: problem }),
@@ -699,7 +778,7 @@ export function testing(ctx) {
       t && editor(t),
       t && element('ul'),
       !tests.length && element('p', { textContent: 'See how far a part bends when something presses or pinches it. Saved in simulation.json, so you can run it again after changing a size.' }),
-      element('div', { className: 'buttons' }, button('New test', () => add(), { disabled: !!page.error }), tests.length > 1 && button('Run all', () => run(tests.filter(t => !lacks(t)).map(t => t.id)), { className: 'all' })),
+      !(t && !t.presses.length) && element('div', { className: 'buttons' }, button('New test', () => add(), { disabled: !!page.error }), tests.length > 1 && button('Run all', () => run(tests.filter(t => !lacks(t)).map(t => t.id)), { className: 'all' })),
     ].filter(Boolean));
     drawList();
     drawMarks();
@@ -714,15 +793,18 @@ export function testing(ctx) {
       if (running?.id !== id) return run([id]);
       stop();
     });
-    const li = element('li', { title: 'Click to see or change it' }, element('b'), go, element('small'));
+    const li = element('li', { title: 'Click to see or change it', tabIndex: 0 }, element('b'), go, element('small'));
     li.onclick = () => {
       problem = '';
       hideResult();
-      open = open === id ? undefined : id;
+      cancel();
+      // a click unfolds the settings, another folds them; the result stays with the test
+      [open, editing, options] = [id, open !== id || !editing, false];
       document.activeElement?.blur?.();
-      if (open) showResult(id);
+      showResult(id);
       draw();
     };
+    li.onkeydown = e => { if (e.target === li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); li.click(); li.focus(); } };
     rows.set(id, li);
     return li;
   }
@@ -731,18 +813,21 @@ export function testing(ctx) {
   function drawList() {
     const [list, after] = body.querySelectorAll('ul');
     if (!list) return;
-    const tests = file().tests, split = after ? tests.findIndex(t => t.id === open) + 1 : tests.length;
+    const tests = file().tests, split = after ? tests.findIndex(t => t.id === open) + 1 : tests.length;  // the open one's settings are right under it
     const items = tests.map(t => {
       const entry = results.get(t.id), busy = running?.id === t.id, waiting = queue.includes(t.id);
       const [kind, text] = entry ? verdict(t, entry.result) : ['plain', lacks(t) || 'Not run yet'];
       const stale = entry && old(t, entry);
       const li = rowFor(t.id), [name, go, small] = li.children;
       li.className = `${busy ? 'busy' : stale ? 'stale' : kind}${t.id === open ? ' picked' : ''}`;
-      name.textContent = t.name;
+      li.setAttribute('aria-expanded', t.id === open && editing);
+      name.textContent = name.title = title(t);
+      go.hidden = !busy && !!lacks(t);
       go.textContent = busy ? running.answers ? 'Stop here' : 'Stop' : 'Run';
+      go.classList.toggle('primary', !busy);
       go.disabled = !busy && (!!lacks(t) || !exact || !!running || !!installing);
       go.title = lacks(t) || (!exact ? 'Ready when the exact model is built' : '');
-      small.textContent = busy ? `${running.step}…` : waiting ? 'Waiting' : stale ? `${text}. Changed since, run it again` : text;
+      small.textContent = busy ? `${running.step}…` : waiting ? 'Waiting' : t.id === open && editing && lacks(t) ? '' : stale ? `${text}. Changed since, run it again` : text;
       return li;
     });
     list.replaceChildren(...items.slice(0, split));
@@ -751,7 +836,11 @@ export function testing(ctx) {
     if (all) all.disabled = tests.every(lacks) || !exact || !!running || !!installing;
   }
 
-  panel.addEventListener('toggle', () => { if (!panel.open) { cancel(); hideResult(); } drawMarks(); });
+  // the panel shows the tests, or something else again
+  function turned() {
+    if (body.hidden) { cancel(); hideResult(); draw(); }
+    drawMarks();
+  }
 
   // a new model is on screen: results stay, marked as from before it
   function model(next) {
@@ -787,7 +876,7 @@ export function testing(ctx) {
     hideResult();
     results.clear();
     chosen.clear();
-    [open, running, queue, problem, page] = [undefined, undefined, [], '', undefined];
+    [open, editing, options, running, queue, problem, page] = [undefined, false, false, undefined, [], '', undefined];
     empty(marks);  // the new one's tests are read when its model is shown
   }
 
@@ -795,5 +884,5 @@ export function testing(ctx) {
   // a material chosen a moment ago may have been undone
   const undone = () => { chosen.clear(); materials(); draw(); };
 
-  return { bent, shows, undone, showing: () => !!drawing, picking: () => !!pick, click, cancel, add, model, state, reset };
+  return { bent, shows, undone, showing: () => !!drawing, picking: () => !!pick, click, cancel, add, model, state, reset, turned };
 }

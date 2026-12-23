@@ -286,7 +286,10 @@ function drawIsolation() {
   $('isolated').firstChild.textContent = isolated ? `Only ${name}` : '';
   for (const g of groups) {
     g.row?.classList.toggle('aside', !!isolated && !(isolated.layer === g.label || pieces.some(p => p.name === isolated.part && p.group === g)));
-    g.alone?.setAttribute('aria-pressed', isolated?.layer === g.label);
+    if (!g.alone) continue;
+    const on = isolated?.layer === g.label;
+    g.alone.setAttribute('aria-pressed', on);
+    g.alone.title = on ? 'Show all again' : `Isolate: show only ${g.label}`;
   }
 }
 $('isolated').lastChild.onclick = () => isolate();
@@ -472,7 +475,44 @@ const tester = testing({
   arrange: () => arrange(), deselect: () => select(),
   // a material written in the code: one step of the undo history, and its line in the code
   wrote: edit => keepHistory([...history.undo, edit], []), look: edit => showCode(edit.file, edit.insert.at(-1)),
+  found: () => offer('tests'), show: () => showSide('tests'),
 });
+
+// ---- the left panel: one thing at a time, chosen by its icon
+
+const sideButton = name => document.querySelector(`#sides [data-side=${name}]`);
+function showSide(name) {
+  if (!$(`side-${name}`).hidden) return;
+  for (const b of document.querySelectorAll('#sides button')) {
+    b.setAttribute('aria-pressed', b.dataset.side === name);
+    $(`side-${b.dataset.side}`).hidden = b.dataset.side !== name;
+  }
+  tester.turned();
+}
+// files and tests are there once the server has answered; the one used last is shown again then
+function offer(name) {
+  if (!sideButton(name).hidden) return;
+  sideButton(name).hidden = false;
+  if (localStorage.getItem('code2cad.side') === name) showSide(name);
+}
+for (const b of document.querySelectorAll('#sides button')) {
+  b.setAttribute('aria-pressed', b.dataset.side === 'sizes');
+  b.onclick = () => { localStorage.setItem('code2cad.side', b.dataset.side); showSide(b.dataset.side); };
+}
+if (localStorage.getItem('code2cad.side') === 'checks') showSide('checks');
+
+// a dot on an icon while something behind it fails, as it may not be the one shown
+function markChecks() {
+  const kinds = fit && fitList ? fitList.items.filter(i => fit.fits[i.index]).map(i => i.kind) : [];
+  const bad = kinds.includes('overlap'), close = kinds.includes('close'), failed = needs.filter(r => r.status === 'failed').length;
+  const button = sideButton('checks');
+  button.dataset.mark = bad ? 'bad' : close ? 'close' : '';
+  button.setAttribute('aria-label', bad ? 'Fit, parts overlap' : close ? 'Fit, parts are too close' : 'Fit');
+  $('no-checks').hidden = !$('fit').hidden;
+  sideButton('sizes').dataset.mark = failed ? 'bad' : '';
+  sideButton('sizes').setAttribute('aria-label', failed ? 'Sizes, a requirement is not met' : 'Sizes');
+  $('constants').querySelector('em').textContent = failed ? `${failed} not met` : '';
+}
 
 // without dragging, a click shows the code of that part and a right-click its menu
 let pressed;
@@ -538,7 +578,7 @@ addEventListener('pointerdown', e => {
 
 // right-click a file or folder in the tree
 let menuPath;
-$('folders').addEventListener('contextmenu', e => {
+$('side-files').addEventListener('contextmenu', e => {
   const item = e.target.closest('[data-path]');
   if (!item) return;
   e.preventDefault();
@@ -643,6 +683,7 @@ function drawFit() {
     o.material?.dispose();
   }
   $('fit').hidden = !fit;
+  markChecks();
   if (!fit || !fitList) return redraw();
   if (document.activeElement !== $('gap')) $('gap').value = +fitList.gap.toFixed(3);
   $('gap').max = fit.reach;
@@ -706,9 +747,7 @@ const needDetail = r => view.requirements.details[r.key];
 
 function drawRequirements() {
   for (const o of [...needRoot.children]) { needRoot.remove(o); o.geometry?.dispose(); o.material?.dispose(); }
-  $('requirements').hidden = !needs.length;
-  if (!needs.length) return redraw();
-  $('requirements').querySelector('span').textContent = view.requirements.summary;
+  markChecks();
   const r0 = Math.max(bounds.getSize(new THREE.Vector3()).length() * 0.004, 0.12);
   const axis = $('axis').value;
   const add = o => { o.material.clippingPlanes = axis ? [plane] : null; o.renderOrder = 103; needRoot.add(o); };
@@ -726,7 +765,7 @@ function drawRequirements() {
     }
   }
   needRoot.visible = Number($('explode').value) === 0 && !tester.showing();
-  $('requirements').querySelector('ul').replaceChildren(...needs.map(r => {
+  $('requirements').replaceChildren(...needs.map(r => {
     const li = Object.assign(document.createElement('li'), { className: r.status + (r.key === pickedNeed ? ' picked' : '') });
     li.title = r.status === 'failed' && r.spots?.length ? 'Click to look at where it fails and to see its code' : 'Click to see it in the code, where it is changed';
     const name = r.group && r.group !== 'Requirements' ? `${r.group}: ${r.label}` : r.label;
@@ -750,12 +789,13 @@ function drawRequirements() {
   redraw();
 }
 
-// ---- constants: the numbers the code keeps in a `let`, shown and changed in the code
+// ---- constants: the numbers the code keeps in a `let`, under the requirements, shown and changed in the code
 
 function drawConstants(constants) {
-  $('constants').hidden = !constants.length;
-  $('constants').querySelector('small').textContent = constants.length;
-  $('constants').querySelector('ul').replaceChildren(...constants.map(c => {
+  const count = needs.length + constants.length;
+  $('constants').hidden = !count;
+  $('constants').querySelector('small').textContent = count;
+  $('lets').replaceChildren(...constants.map(c => {
     const li = Object.assign(document.createElement('li'), { title: 'Click to see it in the code, where it is changed' });
     li.append(Object.assign(document.createElement('b'), { textContent: c.group ? `${c.group}: ${c.label}` : c.label }),
       Object.assign(document.createElement('span'), { textContent: String(+c.value.toFixed(6)) }));
@@ -1938,8 +1978,12 @@ function markError(error) {
 
 function toggleCode(on) {
   document.body.classList.toggle('no-code', !on);
-  $('toggle-code').textContent = on ? 'Hide code' : 'Show code';
-  $('toggle-code').setAttribute('aria-expanded', on);
+  const button = $('toggle-code'), focused = document.activeElement === button;
+  (on ? $('code') : document.querySelector('main')).prepend(button);  // in the corner of the code, or of the view once the code is hidden
+  if (focused) button.focus();  // moving it drops the focus
+  button.title = on ? 'Hide code' : 'Show code';
+  button.setAttribute('aria-label', button.title);
+  button.setAttribute('aria-expanded', on);
   localStorage.setItem('code', on ? 'on' : 'off');
 }
 $('toggle-code').onclick = () => toggleCode(document.body.classList.contains('no-code'));
@@ -1973,7 +2017,7 @@ grip.ondblclick = () => {
 
 const eye = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20 20 4"/></svg>';
 const fadeRow = $('see-through'); // kept at the foot of the layer card, which is redrawn
-const target = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>';
+const target = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle class="dot" cx="12" cy="12" r="1.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>';
 let drawnLayers;
 // the layer list, title and camera buttons, kept when only sizes change
 function makeLayers(report) {
@@ -2006,11 +2050,11 @@ function makeLayers(report) {
       g.picker.onchange = g.picker.onblur = () => { if (choosing) pickColor(g, g.picker.value, true); };
       swatch.append(g.picker);
       g.swatch = swatch;
-      g.slider = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 1, step: 0.01, value: g.clear, title: 'Transparency', ariaLabel: `${g.label}, transparency` });
-      g.slider.oninput = () => { g.clear = Number(g.slider.value); drawSelection(); };
-      g.alone = Object.assign(document.createElement('button'), { className: 'alone', innerHTML: target, title: `Only ${g.label}`, ariaLabel: `Show only ${g.label}` });
+      g.slider = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 1, step: 0.01, value: 1 - g.clear, title: 'Opacity', ariaLabel: `${g.label}, opacity` });
+      g.slider.oninput = () => { g.clear = 1 - Number(g.slider.value); drawSelection(); };
+      g.alone = Object.assign(document.createElement('button'), { className: 'alone', innerHTML: target, ariaLabel: `Isolate ${g.label}` });
       g.alone.onclick = () => isolate({ layer: g.label });
-      row.append(show, swatch, Object.assign(document.createElement('span'), { textContent: g.label }), g.alone, g.slider);
+      row.append(g.alone, swatch, Object.assign(document.createElement('span'), { textContent: g.label }), show, g.slider);
       g.row = row;
       row.dataset.label = g.label;
       $('layers').append(row);
@@ -2034,8 +2078,11 @@ function makeLayers(report) {
   })));
 }
 
-$('clear').oninput = () => {
-  for (const g of groups.filter(g => g.printed)) g.clear = g.slider.value = Number($('clear').value);
+$('opacity').oninput = () => {
+  for (const g of groups.filter(g => g.printed)) {
+    g.slider.value = $('opacity').value;
+    g.clear = 1 - Number(g.slider.value);
+  }
   drawSelection();
 };
 $('explode').oninput = $('cut').oninput = $('axis').onchange = arrange;
@@ -2053,26 +2100,22 @@ for (const button of $('axis').querySelectorAll('button')) button.onclick = () =
 // the folders of the package, to switch model: the start page takes the port, compiles the other one and becomes its viewer,
 // while this page stays and then shows the new model
 let switching = false;
-let modelFolder = '';
+let modelFolder = '', topFolder = '';
 const others = new Map(); // files outside the model, by path: read-only
 async function drawFolders() {
   const { current, top, changes } = await (await fetch('/folders')).json();
   if (!top) return;
   modelFolder = current;
-  const here = current === top.path ? [] : current.slice(top.path.length + 1).split('/');
-  $('folders').querySelector('summary').textContent = [top.name, ...here].join(' / ');
-  $('folders').querySelector('.tree')?.remove();
-  $('folders').append(folderTree({ ...top, children: [top] , files: [] }, { current, folder: switchTo, file: openFile }));
+  topFolder = top.name;
+  $('side-files').replaceChildren(folderTree({ ...top, children: [top] , files: [] }, { current, folder: switchTo, file: openFile }));
   markGit(changes);
-  $('folders').hidden = false;
-  $('folders').open = localStorage.getItem('code2cad.folders') !== 'closed';
-  $('folders').ontoggle = () => localStorage.setItem('code2cad.folders', $('folders').open ? 'open' : 'closed');
+  offer('files');
 }
 // uncommitted files, and the folders they're in, marked in the tree
 const gitNames = { M: 'Changed', A: 'Added', U: 'Not in git yet', D: 'Deleted' };
 function markGit(changes) {
   const paths = Object.keys(changes ?? {});
-  for (const node of $('folders').querySelectorAll('[data-path]')) {
+  for (const node of $('side-files').querySelectorAll('[data-path]')) {
     const path = node.dataset.path;
     const letter = changes?.[path] ?? (paths.some(p => p.startsWith(path + '/')) ? '•' : null);
     if (letter) node.dataset.git = letter; else delete node.dataset.git;
@@ -2080,7 +2123,7 @@ function markGit(changes) {
   }
 }
 async function refreshGit() {
-  if ($('folders').hidden || switching) return;
+  if (sideButton('files').hidden || switching) return;
   const reply = await fetch('/folders').catch(() => undefined);
   if (reply?.ok) markGit((await reply.json()).changes);
 }
@@ -2095,13 +2138,13 @@ async function openFile(path, folder) {
   if (folder?.model && folder.path !== modelFolder) return switchTo(folder, path);
   const reply = await fetch('/file?path=' + encodeURIComponent(path));
   if (!reply.ok) return;
-  const top = $('folders').querySelector('summary').textContent.split(' / ')[0];
+  const top = topFolder;
   others.clear();
   others.set(path, { text: await reply.text(), label: path.includes(`/${top}/`) ? path.slice(path.indexOf(`/${top}/`) + top.length + 2) : name });
   showCode(path);
 }
 function markTreeFile() {
-  for (const b of $('folders').querySelectorAll('.file')) {
+  for (const b of $('side-files').querySelectorAll('.file')) {
     const on = b.dataset.path === shownFile || b.dataset.path === `${modelFolder}/${shownFile}`;
     on ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current');
   }
@@ -2147,7 +2190,7 @@ function stay() {
   poll();
 }
 function freeze(on) {
-  for (const part of [$('lists'), document.querySelector('aside footer'), $('code')]) part.inert = on;
+  for (const part of [$('side-sizes'), $('side-checks'), $('side-tests'), document.querySelector('aside footer'), $('code')]) part.inert = on;
 }
 // waits for the start page to become a viewer, of another model than `from`; gives the error if the model doesn't compile
 async function opened(from) {
@@ -2187,7 +2230,8 @@ function forget() {
   groups = [];
   drawnLayers = undefined;
   $('layers').replaceChildren(fadeRow);
-  $('clear').value = $('explode').value = 0;
+  $('opacity').value = 1;
+  $('explode').value = 0;
   $('cut').value = 0.5;
   $('axis').querySelector('[data-axis=""]').click();
   flipped = false;

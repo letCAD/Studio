@@ -2,7 +2,8 @@ import LetCAD
 
 struct Cup: Solid {
 
-    let color = "#5b8ec4"
+    let color = "#ffffff"
+    let material = Material.pla
 
     // the room inside
     let radius, height, wall: Double

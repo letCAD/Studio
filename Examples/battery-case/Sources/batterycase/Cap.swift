@@ -3,7 +3,8 @@ import LetCAD
 // The lip below it slides into the cup.
 struct Cap: Solid {
 
-    let color = "#e8994a"
+    let color = "#0433ff"
+    let material = Material.petg
     let fit = 0.2
     var lipDepth = 6   // 2...15
     var lipWall = 1.2  // 0.8...3

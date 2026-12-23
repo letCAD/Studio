@@ -10,10 +10,10 @@ Back to the [README](../README.md).
 - The code next to the model: click a part to see its code, click a number to change it. Moving a slider writes its value into your Swift file when you let go, so git shows the file as changed (⌘Z undoes)
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page
 - Thin lines along the parts' edges over the shaded faces, as CAD apps draw them, fainter where a fillet runs into its face
-- Pink marks on what a size changes, layers with transparency, a section cut, an exploded view, STL export
+- Pink marks on what a size changes, layers with an opacity slider, a section cut, an exploded view, STL export
 - Checks: each part is one valid, watertight solid, and no two parts overlap
 - Tests of how far a part bends when it is pressed or pinched, set up by clicking the model, see [Tests](#tests)
-- Requirements written in the code, such as a thinnest wall or the room around a battery, listed above the sliders with ✓ or ✗ after each exact build, and ✗ fails `c2c build` and CI
+- Requirements written in the code, such as a thinnest wall or the room around a battery, listed with ✓ or ✗ after each exact build, first under Constants in the browser and above the sliders in the Mac app, and ✗ fails `c2c build` and CI
 
 ## Install
 
@@ -178,7 +178,7 @@ That's `// requirement: <Label>`, followed by a `let` or `var` with a number, no
 
 The wall is measured with rays sent straight into each part from points all over its surface, about half the wall apart: how far each goes before it comes out on the other side. A place counts only when it is thin over a few mm², so the tip of a sharp corner, such as where two strokes of an engraved letter meet, is left out. Long sharp edges still count, such as a knife edge, a thread's crest or a narrow ridge between engraved letters, so list the parts to check rather than every one when a part has those. In a model's own tests, `built.walls(of: "cup", thinnerThan: 1.2)` from letCAD gives the same answer.
 
-**Constants need no comment.** A number your code keeps in a `let`, such as `let side = 34.0` or `let ribs = 6`, is listed under **Constants**, after the sliders, with the type it is in and a label made from its name. It is read-only: click it to see its line in the code. Those directly in a type or in the file count, `static` ones too, not those inside a `body` or a function. A `let` marked `// requirement` is listed as a requirement only, and formulas such as `let inside = 40.0 - 2 * 3` are left out.
+**Constants need no comment.** A number your code keeps in a `let`, such as `let side = 34.0` or `let ribs = 6`, is listed under **Constants**, after the sliders and below the requirements, with the type it is in and a label made from its name. It is read-only: click it to see its line in the code. Those directly in a type or in the file count, `static` ones too, not those inside a `body` or a function. A `let` marked `// requirement` is listed as a requirement only, and formulas such as `let inside = 40.0 - 2 * 3` are left out.
 
 **Optionally, colours in the code.** A model written with letCAD gives a part's struct a `color`:
 
@@ -252,19 +252,21 @@ targets: [
 ]
 ```
 
-`c2c` in `lid/` opens the lid, `c2c base` from the package opens the base. `c2c` in the package, or in any folder above it, opens the model used last there. The viewer's sidebar starts with a file tree of the package: a model's own file opens in the code pane, any other code file (a shared library, `Package.swift`) opens read-only, and a file or folder of another model switches to that model in the same tab. The folder with the `code2cad.json` is the model's: its `out/` and the paths its code reads are there. All the models compile in one generated package, so OpenCascade compiles once, and two can be open at once on different ports. What the library exports must be `public`. The viewer only watches the model's own folder, so after changing a library, save one of the model's files to recompile.
+`c2c` in `lid/` opens the lid, `c2c base` from the package opens the base. `c2c` in the package, or in any folder above it, opens the model used last there. The folder icon above the viewer's left panel shows a file tree of the package: a model's own file opens in the code pane, any other code file (a shared library, `Package.swift`) opens read-only, and a file or folder of another model switches to that model in the same tab. The folder with the `code2cad.json` is the model's: its `out/` and the paths its code reads are there. All the models compile in one generated package, so OpenCascade compiles once, and two can be open at once on different ports. What the library exports must be `public`. The viewer only watches the model's own folder, so after changing a library, save one of the model's files to recompile.
 
 [`Geometry.swift`](Geometry.swift) has helpers worth copying when you write with OCCTSwift directly. OpenCascade can report success after a cut or join that did nothing, so its `cut` and `join` check the volume, `round` and `fillet` fall back to smaller radii, and `tube` sweeps a round wire along points.
 
 ## Tests
 
-How far does a part give when something presses or pinches it, and does it reach what is inside? Right-click a part and choose "Test how far it bends", or open Tests on the left. This is in the browser viewer only, the Mac app doesn't have it yet.
+How far does a part give when something presses or pinches it, and does it reach what is inside? Right-click a part and choose "Test how far it bends", or open Tests with the flask above the left panel. This is in the browser viewer only, the Mac app doesn't have it yet.
 
-- **Pressed:** "Pinch" takes one click and finds the other side by itself, "Spot" is one round spot, "Face" a whole face. Each has its force in newtons.
-- **Made of:** the part's material, see below.
-- **Held still:** the faces that can't move. A pinch needs none, its two sides hold the part.
-- **Held up by:** the other parts it bends into. Studio finds them when the test runs, and asks what one is made of if that isn't said. Each is loose, so it only pushes back where they touch; "Glued" holds on to it, and "Left out" ignores it. "+ Glued part" adds one yourself.
-- **Passes when:** nothing moves further than you allow, or the part doesn't reach another one, such as one inside it.
+A new test asks for the part and what happens to it, then only for what that needs. Once it can run it is one line, such as "Cup, pinched at 100 N": click it to change it. What has a default is under **Options**, whose line says what you changed there.
+
+- **What happens to it:** "Pinch" takes one click and finds the other side by itself, "Push a spot" is one round spot, "Push a face" a whole face. Each has its force in newtons. Options can add more of them.
+- **Made of:** the part's material, see below. It is asked for only when the code doesn't say.
+- **Held still:** the face that can't move, asked for after a push. A pinch needs none, its two sides hold the part.
+- **Held up by**, in Options: the other parts it bends into. Studio finds them when the test runs, and asks what one is made of if that isn't said. Each is loose, so it only pushes back where they touch; "Glued" holds on to it, and "Left out" ignores it. "+ Glued part" adds one yourself.
+- **Passes when**, in Options: nothing moves further than you allow, or the part doesn't reach another one, such as one inside it.
 
 Run draws the part bent and coloured by how far it moves, or by its stress, with a white dot on the worst place. The slider goes from the part before the load to its full bend, with the real millimetres beside it. The bend is drawn at its real size; 2×, 4× and 8× enlarge it to show where the part gives.
 
