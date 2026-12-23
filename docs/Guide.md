@@ -270,6 +270,8 @@ The tests and what each part is made of are kept in `simulation.json` next to `c
 
 Each test is about one part by itself, solid and even in all directions, with small bends: good for comparing sizes, rough for the force that breaks it. A printed part is weaker across its layers. Screws, the parts around it and sudden knocks aren't in it.
 
+A part with many small roundings can need more pieces than your Mac has memory for. Studio then uses fewer along the roundings, and if that isn't enough, coarser ones everywhere, which the result says.
+
 Running one needs two free programs, [Gmsh](https://gmsh.info) for the mesh and [CalculiX](https://www.calculix.de) to solve it. Studio starts them and reads their files; it contains nothing of them, and everything else works without them. The first time you press Run without them, Studio asks to install them and then runs the test. To do it yourself:
 
 ```bash

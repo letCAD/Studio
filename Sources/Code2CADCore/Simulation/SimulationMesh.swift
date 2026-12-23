@@ -145,9 +145,10 @@ struct SimulationMesh {
 
 // What Gmsh is asked to do. The points are where to make the mesh finer, for spots smaller than its triangles.
 // Straight sides: curved ones turn inside out round threads and small roundings
-func gmshScript(step: String, size: Double, spots: [(point: V3, radius: Double)]) -> String {
+// light: fewer pieces along small roundings, which matter little to how far a part bends
+func gmshScript(step: String, size: Double, light: Bool = false, spots: [(point: V3, radius: Double)]) -> String {
     var lines = ["Merge \"\(step)\";",
-                 "Mesh.MeshSizeMax = \(size);", "Mesh.MeshSizeMin = \(size / 12);", "Mesh.MeshSizeFromCurvature = 16;",
+                 "Mesh.MeshSizeMax = \(size);", "Mesh.MeshSizeMin = \(size / (light ? 3 : 12));", "Mesh.MeshSizeFromCurvature = \(light ? 8 : 16);",
                  "Mesh.ElementOrder = 2;", "Mesh.SecondOrderLinear = 1;", "Mesh.SaveAll = 1;", "Mesh.Algorithm = 6;", "Mesh.Optimize = 1;",
                  "General.NumThreads = \(simulationThreads);"]
     for (i, spot) in spots.enumerated() {
