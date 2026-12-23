@@ -1,13 +1,13 @@
 import LetCAD
 
-// A lithium D cell, at the largest sizes in Saft's datasheet.
+// A D cell, with its plus button on top.
 struct Battery: Solid {
 
     let color = "#1a9661"
-    let buttonHeight = 2.1
+    let buttonHeight = 2.0
 
-    var diameter = 33.3  // 20...40
-    var height = 61.5    // 40...80
+    var diameter = 34.0  // 20...40
+    var height = 61.0    // 40...80
 
     var radius: Double { diameter / 2 }
 
