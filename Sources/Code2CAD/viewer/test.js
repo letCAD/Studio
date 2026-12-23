@@ -44,7 +44,7 @@ export function testing(ctx) {
   let wanted;  // the tests asked for while Gmsh or CalculiX is missing, run once they are installed
   let installing;  // the step it is at
   const results = new Map();  // id: { result, version, settings, before }
-  let drawing;  // { id, by: 'moves' or 'stress', scale }
+  let drawing;  // { id, by: 'moves' or 'stress', share: of the bend, 0 to 1, times: how much larger than real }
   const chosen = new Map();  // part: the material just written in its code, until the model is built with it
 
   const file = () => page.file;
@@ -392,9 +392,9 @@ export function testing(ctx) {
     const r = results.get(id)?.result;
     if (!r || r.error) return hideResult();
     const size = ctx.bounds().getSize(new THREE.Vector3()).length();
-    // As it really is, until the slider is moved: enlarged, it can seem to reach a part that it doesn't
-    const seen = Math.max(1, Math.min(1000, size * 0.04 / Math.max(r.most.value, 1e-9)));  // enough to be seen well
-    drawing = { id, by, scale: drawing?.id === id ? drawing.scale : 1, full: Math.max(10, seen * 3) };
+    // As it really is at first: enlarged, it can seem to reach a part that it doesn't
+    const { share, times } = drawing?.id === id ? drawing : { share: 1, times: 1 };
+    drawing = { id, by, share, times };
     empty(bent);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(r.points.length), 3));
@@ -438,7 +438,7 @@ export function testing(ctx) {
   }
 
   function bend() {
-    const r = results.get(drawing.id).result, { mesh, scale } = drawing;
+    const r = results.get(drawing.id).result, { mesh } = drawing, scale = drawing.share * drawing.times;
     const at = mesh.geometry.getAttribute('position');
     for (const { r, mesh } of drawing.all) {
       const at = mesh.geometry.getAttribute('position');
@@ -490,28 +490,32 @@ export function testing(ctx) {
   }
 
   function drawCard() {
-    const { id, by, scale, full, top } = drawing, t = file().tests.find(t => t.id === id), entry = results.get(id), r = entry.result;
+    const { id, by, top } = drawing, t = file().tests.find(t => t.id === id), entry = results.get(id), r = entry.result;
     const material = madeOf(t.part) ?? { name: 'It' };
     const [kind, text] = verdict(t, r);
     const row = (label, value, title = '') => element('li', { title }, element('span', { textContent: label }), element('b', { textContent: value }));
     const was = (now, before) => before === undefined ? '' : ` (was ${mm(before)})`;
     const choose = (key, label) => element('button', { textContent: label, ariaPressed: by === key, onclick: () => { drawing.by = key; paint(); bend(); drawCard(); } });
-    const slider = element('input', { type: 'range', min: 0, max: 100, step: 1, ariaLabel: 'How much the bend is enlarged' });
-    const at = s => Math.round(100 * Math.sqrt(s / full));
-    slider.value = at(scale);
-    const times = element('b'), enlarged = element('small', { className: 'enlarged' });
+    // from the part before the load to the full bend, and how much larger than real it is drawn
+    const slider = element('input', { type: 'range', min: 0, max: 100, step: 1, ariaLabel: 'How much of the bend is drawn' });
+    slider.value = 100 * drawing.share;
+    const at = element('b'), enlarged = element('small', { className: 'enlarged' });
     const say = () => {
-      const s = drawing.scale, n = `${digits(s, s < 10 ? 1 : 0)}×`;
-      times.textContent = n;
-      enlarged.textContent = s > 1 ? `Exaggerated ${n}, really ${mm(r.most.value)}` : s === 1 ? 'Its real size' : s ? 'Less than it really bends' : 'Before the load';
-      enlarged.classList.toggle('warn', s > 1);
+      const { share, times } = drawing, real = mm(r.most.value * share);
+      at.textContent = real;
+      slider.style.setProperty('--at', `${100 * share}%`);
+      slider.setAttribute('aria-valuetext', real);
+      enlarged.textContent = times > 1 ? `Drawn ${times}× larger than it really bends` : 'Drawn at its real size';
+      enlarged.classList.toggle('warn', times > 1);
     };
     say();
-    slider.oninput = () => {
-      drawing.scale = +slider.value === at(1) ? 1 : +(full * (slider.value / 100) ** 2).toPrecision(2);
+    slider.oninput = () => { drawing.share = slider.value / 100; say(); bend(); };
+    const enlarge = [1, 2, 4, 8].map(n => element('button', { textContent: `${n}×`, ariaPressed: drawing.times === n, onclick: () => {
+      drawing.times = n;
+      enlarge.forEach(b => { b.ariaPressed = b.textContent === `${n}×`; });
       say();
       bend();
-    };
+    } }));
     const share = r.worst && material.strength ? r.worst.value / material.strength : 0;
     const newtons = n => `${digits(n, n < 10 ? 1 : 0)} N, ${digits(n / 9.81, n < 98 ? 1 : 0)} kg`;
     const of = (value, strength) => `${mpa(value)}${strength ? ` of ${digits(strength, 0)}` : ''} MPa`;
@@ -519,6 +523,11 @@ export function testing(ctx) {
       element('header', {}, element('b', { textContent: t.name }), old(t, entry) && element('small', { textContent: 'before the last change' }),
         element('button', { textContent: '×', ariaLabel: 'Close', onclick: () => { hideResult(); draw(); } })),
       element('p', { className: kind, textContent: text }),
+      element('div', { className: 'bend' }, element('span', {}, 'Bend', at), slider,
+        element('div', { className: 'segments', role: 'group', ariaLabel: 'How much larger than real the bend is drawn' }, ...enlarge), enlarged),
+      element('div', { className: 'segments' }, choose('moves', 'Movement'), choose('stress', 'Stress')),
+      element('div', { className: 'scale' }, element('span', { textContent: '0' }), element('i', { style: `background: linear-gradient(to right, ${ramp.map(c => `#${c.getHexString()}`).join(', ')})` }),
+        element('span', { textContent: by === 'moves' ? mm(top) : `${mpa(top)} MPa` })),
       element('ul', {}, ...[
         r.squeeze !== undefined && row('Sides come closer by', mm(r.squeeze) + was(r.squeeze, entry.before?.squeeze)),
         row('Moves furthest', mm(r.most.value) + was(r.most.value, entry.before?.most?.value), 'At the white dot'),
@@ -528,11 +537,6 @@ export function testing(ctx) {
           element('small', { textContent: [`Squashed by ${mm(s.squash)}`, s.worst && `stress ${of(s.worst.value, s.strength)}`].filter(Boolean).join(', ') }))),
       ].filter(Boolean)),
       ...r.notes.map(n => element('p', { className: 'warn', textContent: n })),
-      element('div', { className: 'segments' }, choose('moves', 'Movement'), choose('stress', 'Stress')),
-      element('div', { className: 'scale' }, element('span', { textContent: '0' }), element('i', { style: `background: linear-gradient(to right, ${ramp.map(c => `#${c.getHexString()}`).join(', ')})` }),
-        element('span', { textContent: by === 'moves' ? mm(top) : `${mpa(top)} MPa` })),
-      element('label', {}, 'Bend drawn', slider, times),
-      enlarged,
       element('small', { textContent: `Good for comparing sizes, rough for when it breaks${share > 1 ? '' : ': a printed part is weaker across its layers'}. ${r.elements.toLocaleString('en')} pieces, ${digits(r.seconds, 0)} s.` }));
     card.hidden = false;
   }
