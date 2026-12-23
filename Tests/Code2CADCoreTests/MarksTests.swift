@@ -154,8 +154,8 @@ import Testing
                 let ribs = 6  // around the foot
                 private let wallThickness: Double = 4, foot = -6.5, name = "a, b", lip = 1_000.5
                 static let innerID: Int = 8
-                // 33.1 ± 0.2
-                let cell = 33.3
+                // 34.0 ± 0.2
+                let cell = 34.2
                 // requirement
                 let width = 25.0
                 // code2cad: requirement Stand: Height
@@ -195,7 +195,7 @@ import Testing
         #expect(scan.problems.isEmpty)
         #expect(scan.constants.map { "\($0.group): \($0.label) \(numberText($0.value))" } == [
             ": Clearance 0.2", "Stand: Side 34", "Stand: Ribs 6", "Stand: Wall thickness 4", "Stand: Foot -6.5", "Stand: Lip 1000.5", "Stand: Inner ID 8",
-            "Stand: Cell 33.3", "Foot: Depth 3", "Stand: Last 1", "Stand: Brace 2",
+            "Stand: Cell 34.2", "Foot: Depth 3", "Stand: Last 1", "Stand: Brace 2",
         ])
         #expect(scan.requirements.map(\.field) == ["width", "height"] && scan.marks.map(\.field) == ["size"])
         #expect(scan.constants[1].line == 3 && Set(scan.constants.map(\.key)).count == scan.constants.count)
@@ -315,8 +315,8 @@ import Testing
                 var some: Double = 4
                 // 3, 4, 5 and 6 are standard
                 var more: Double = 4
-                // 33.1 ± 0.2
-                var cell: Double = 33.3
+                // 34.0 ± 0.2
+                var cell: Double = 34.2
                 // 0...15
                 var computed: Double { 3 }
                 // 0...15
@@ -413,7 +413,7 @@ import Testing
     @Test func otherCommentsAtTheEndAreNotTags() {
         let scan = scanSizes(["Cube.swift": """
             struct Cube {
-                var cell: Double = 33.3  // 33.1 ± 0.2
+                var cell: Double = 34.2  // 34.0 ± 0.2
                 var some: Double = 4  // 3, 4 or 5 mm
                 var link = "https://a.b // 2...8"
                 var twice: Double { 4 }  // 2...8

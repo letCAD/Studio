@@ -23,7 +23,7 @@ struct Cap: Solid {
         }
         .chamfered(0.8, edges: .top)
         .cut(on: .top, depth: .mm(labelDepth)) {
-            Text("LSH20", size: radius * 0.45)
+            Text("D CELL", size: radius * 0.45)
         }
         .offset(z: -lipDepth)
     }
