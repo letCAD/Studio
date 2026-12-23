@@ -15,6 +15,13 @@ final class Server<D: Design>: @unchecked Sendable {
         let steps: [Step]?
         let focus: [String]?
         let colors: [ColorMark]  // marked in the code, painted by the page over the report's colours
+        var testable = false  // the parts' exact files are there, so a test can run
+        var simulating: Simulating?
+        var installing: String?  // the step of installing Gmsh and CalculiX
+    }
+    private struct Simulating: Encodable {
+        let id: String  // of the test
+        let step: String
     }
     // a step of the build under way, for the loader
     private struct Step: Encodable {
@@ -96,6 +103,10 @@ final class Server<D: Design>: @unchecked Sendable {
     private var liveCompiler: Process?
     private var picker: (turn: Int, process: Process, connection: NWConnection, output: Data)?  // a click on the model, see `pick`
     private var pickers = 0
+    private var simulation: (id: String, folder: URL, process: Process)?  // the test under way, see `simulate`
+    private var simulations = 0
+    private var installer: (log: URL, process: Process, stopped: Bool)?  // of Gmsh and CalculiX, see `install`
+    private var installFailure: String?
     private var libraryNames: SwiftColors.Names?  // for the code's colours, read on the first ask
     private var shapeSymbolCache: Completion.Symbols?  // for completion, read on the first ask
 
@@ -968,6 +979,154 @@ final class Server<D: Design>: @unchecked Sendable {
         send(old.connection, status, "text/plain", Data((status == 409 ? "stopped" : "the program stopped without an answer").utf8))
     }
 
+    // MARK: - tests of the parts
+
+    private struct SimulationPage: Encodable {
+        let file: SimulationFile
+        let error: String?
+        let tools: SimulationTools
+        let folder: String  // where the tools are installed
+        let install: String  // the same by hand
+        let installing: String?
+        let installFailure: String?
+        let presets: [SimulationMaterial]
+    }
+
+    private func simulationPage() -> SimulationPage {
+        var file = SimulationFile(), problem: String?
+        do { file = try SimulationFile.load(project.folder) } catch { problem = "\(error)" }
+        return SimulationPage(file: file, error: problem, tools: .find(), folder: SimulationTools.folder.path,
+                              install: installCommand(), installing: installing(), installFailure: installFailure, presets: SimulationMaterial.presets)
+    }
+
+    private func installCommand() -> String {
+        let missing = SimulationTools.find().missing
+        func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        return (["make", "-C", quoted(code2cad.path)] + (missing.isEmpty ? ["simulation-tools"] : missing) + ["TOOLS=" + quoted(SimulationTools.folder.path)]).joined(separator: " ")
+    }
+
+    // Installs what is missing of Gmsh and CalculiX with the Makefile, once the person has agreed to it on the page
+    private func install(_ connection: NWConnection) {
+        func answer(_ status: Int, _ text: String) { send(connection, status, "text/plain; charset=utf-8", Data(text.utf8)) }
+        let missing = SimulationTools.find().missing
+        guard installer == nil, !missing.isEmpty else { return answer(200, "") }
+        installFailure = nil
+        let log = previews.appendingPathComponent("install.txt"), process = Process()
+        do {
+            try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: log.path, contents: nil)
+            let output = try FileHandle(forWritingTo: log)
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/make")
+            process.arguments = ["--silent", "-C", code2cad.path] + missing + ["TOOLS=\(SimulationTools.folder.path)"]
+            process.standardOutput = output
+            process.standardError = output
+            process.terminationHandler = { [self] _ in queue.async { self.installed() } }
+            try process.run()
+            installer = (log, process, false)
+            answer(200, "")
+        } catch {
+            answer(409, "The installation couldn't start: \(error.localizedDescription)")
+        }
+    }
+
+    private func installed() {
+        guard let done = installer else { return }
+        installer = nil
+        if done.process.terminationStatus != 0 || !SimulationTools.find().ready {
+            // what is half there; a tool in place is whole
+            for name in ["gmsh.part", "ccx.part"] { try? FileManager.default.removeItem(at: SimulationTools.folder.appendingPathComponent(name)) }
+            if !done.stopped {
+                let lines = ((try? String(contentsOf: done.log, encoding: .utf8)) ?? "").split(separator: "\n").filter { !$0.hasPrefix("PROGRESS\t") && !$0.hasPrefix("make: ***") }
+                installFailure = lines.isEmpty ? "It stopped without saying why" : lines.suffix(3).joined(separator: "\n")
+            }
+        }
+        try? FileManager.default.removeItem(at: done.log)
+    }
+
+    private func installing() -> String? {
+        installer.map { run in
+            let text = (try? String(contentsOf: run.log, encoding: .utf8)) ?? ""
+            return text.split(separator: "\n").last { $0.hasPrefix("PROGRESS\t") }.map { String($0.dropFirst(9)) } ?? "Starting"
+        }
+    }
+
+    // Where the shown model's exact parts are. An exact build writes them before it checks the parts against each
+    // other, which can take minutes and which a test doesn't need, so one that has got that far will do
+    private func exactFiles() -> URL? {
+        guard shownCurrent, codeError == nil, let shown, let report = shownReport() else { return nil }
+        if !report.draft { return stage == nil ? shown.folder : nil }
+        guard stage == "exact", let buildLog, let text = try? String(contentsOf: buildLog, encoding: .utf8) else { return nil }
+        let written = text.split(separator: "\n").contains { $0.hasPrefix("PROGRESS\tchecks\t") || $0.hasPrefix("PROGRESS\trequirements\t") }
+        return written ? buildLog.deletingLastPathComponent() : nil
+    }
+
+    // `c2c simulate` in a process of its own, on copies of the part's files, so that the model can be rebuilt meanwhile
+    private func simulate(_ id: String, _ connection: NWConnection) {
+        func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
+        guard simulation == nil else { return refuse("Another test is running") }
+        guard let command = ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] else { return refuse("Start the viewer with c2c to run tests") }
+        // the viewer is compiled from the current files with each project, c2c only by `make install`: after a `git pull` it can be older
+        guard ProcessInfo.processInfo.environment["CODE2CAD_SIMULATES"] != nil else {
+            return refuse("The c2c command is older than Studio and can't run tests. Run make install in \(code2cad.path), then start Studio again")
+        }
+        guard let file = try? SimulationFile.load(project.folder), let test = file.tests.first(where: { $0.id == id }) else { return refuse("The test isn't in simulation.json") }
+        guard let exact = exactFiles(), let report = shownReport() else { return refuse("Wait for the exact model, then run it again") }
+        guard let material = file.materials[test.part] else { return refuse("Choose what \(test.part) is made of") }
+        let built = report.parts + report.references
+        guard let part = built.first(where: { $0.name == test.part }) else { return refuse("There is no part called \(test.part) in the model shown") }
+        let other = built.first { $0.name == test.clear }
+        guard test.clear == nil || other != nil else { return refuse("There is no part called \(test.clear!) in the model shown") }
+
+        simulations += 1
+        let folder = previews.appendingPathComponent("simulate-\(simulations)"), log = folder.appendingPathComponent("steps.txt")
+        let process = Process()
+        do {
+            let files = FileManager.default
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            let step = part.file.replacingOccurrences(of: "stl/", with: "step/", options: .anchored).replacingOccurrences(of: ".stl", with: ".step", options: [.anchored, .backwards])
+            try files.copyItem(at: exact.appendingPathComponent(step), to: folder.appendingPathComponent("given.step"))
+            try files.copyItem(at: exact.appendingPathComponent(part.file), to: folder.appendingPathComponent("given.stl"))
+            var others: [String: String] = [:]
+            if let other {
+                let copy = folder.appendingPathComponent("other.stl")
+                try files.copyItem(at: exact.appendingPathComponent(other.file), to: copy)
+                others[other.name] = copy.path
+            }
+            let job = SimulationJob(step: "given.step", stl: folder.appendingPathComponent("given.stl").path, others: others, test: test, material: material)
+            try JSONEncoder().encode(job).write(to: folder.appendingPathComponent("job.json"))
+            files.createFile(atPath: log.path, contents: nil)
+            let output = try FileHandle(forWritingTo: log)
+            process.executableURL = URL(fileURLWithPath: command)
+            process.arguments = ["simulate", folder.path]
+            process.standardOutput = output
+            process.standardError = output
+            process.terminationHandler = { [self] _ in queue.async { self.simulated(folder) } }
+            try process.run()
+            simulation = (id, folder, process)
+            send(connection, 200, "application/json", Data("{\"result\":\"/preview/\(folder.lastPathComponent)/result.json\"}".utf8))
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            refuse("The test couldn't start: \(error.localizedDescription)")
+        }
+    }
+
+    // only the answer is kept, for the page to load; the mesh and the solver's files are large
+    private func simulated(_ folder: URL) {
+        guard simulation?.folder == folder else { return }
+        simulation = nil
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name != "result.json" {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
+    }
+
+    private func simulating() -> Simulating? {
+        simulation.map { run in
+            let text = (try? String(contentsOf: run.folder.appendingPathComponent("steps.txt"), encoding: .utf8)) ?? ""
+            let step = text.split(separator: "\n").last { $0.hasPrefix("PROGRESS\t") }?.dropFirst(9)
+            return Simulating(id: run.id, step: step.map(String.init) ?? "Starting")
+        }
+    }
+
     // MARK: - http
 
     private func receive(_ connection: NWConnection, _ earlier: Data) {
@@ -1003,7 +1162,7 @@ final class Server<D: Design>: @unchecked Sendable {
             refresh()
             let report = shown.flatMap { try? JSONDecoder().decode(Report.self, from: Data(contentsOf: $0.folder.appendingPathComponent("report.json"))) }
             let state = State(building: stage, error: codeError ?? failure, base: report == nil ? nil : shown?.base, report: report,
-                              code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 }, current: shownCurrent, steps: steps(), focus: focus?.sorted(), colors: latest.colors)
+                              code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 }, current: shownCurrent, steps: steps(), focus: focus?.sorted(), colors: latest.colors, testable: exactFiles() != nil, simulating: simulating(), installing: installing())
             send(connection, 200, "application/json", (try? JSONEncoder().encode(state)) ?? Data())
         case ("GET", "/folders"):
             let folders = Folders(current: project.folder.standardizedFileURL.path, top: modelTree(top), changes: gitStatus(top))
@@ -1028,6 +1187,7 @@ final class Server<D: Design>: @unchecked Sendable {
                 compiler?.terminate()
                 stopLiveCompiler()
                 child?.terminate()
+                simulation?.process.terminate()
                 listener?.cancel()
             }
         case ("POST", "/reveal"):
@@ -1134,6 +1294,33 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             pick(asked, connection)  // answers when the program has found the edges
+        case ("GET", "/simulation"):
+            // the tests in simulation.json, and whether Gmsh and CalculiX are here
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(simulationPage())) ?? Data())
+        case ("POST", "/simulation"):
+            // saved only if the file still says what the page read
+            guard headers["content-type"] == "application/json", let edit = try? JSONDecoder().decode(SimulationEdit.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            guard let now = try? SimulationFile.load(project.folder), now == edit.old, (try? edit.new.save(project.folder)) != nil else {
+                return send(connection, 409, "text/plain", Data("simulation.json was changed elsewhere".utf8))
+            }
+            send(connection, 200, "application/json", Data("{}".utf8))
+        case ("POST", "/simulate"):
+            guard headers["content-type"] == "application/json", let id = try? JSONDecoder().decode([String: String].self, from: body)["id"] else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            simulate(id, connection)  // answers with where the result will be, once /state has no test under way
+        case ("POST", "/simulation/install"):
+            guard headers["content-type"] == "application/json" else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
+            install(connection)
+        case ("POST", "/simulation/install/stop"):
+            installer?.stopped = true
+            installer?.process.terminate()
+            send(connection, 200, "application/json", Data("{}".utf8))
+        case ("POST", "/simulate/stop"):
+            simulation?.process.terminate()
+            send(connection, 200, "application/json", Data("{}".utf8))
         case ("POST", "/nudge"):
             guard headers["content-type"] == "application/json", let key = try? JSONDecoder().decode([String].self, from: body).first else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
@@ -1185,6 +1372,10 @@ enum Served {
 private struct CompleteRequest: Decodable {
     let file, text: String
     let caret: Int  // UTF-16, from 0
+}
+
+private struct SimulationEdit: Decodable {
+    let old, new: SimulationFile
 }
 
 private struct ColorsRequest: Decodable {

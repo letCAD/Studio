@@ -50,6 +50,7 @@ struct CubeInBox: Assembly {
 - **Click a part, see its code.**
 - **Click an edge, get the rule.** ⌥-click writes the `edges:` that a rounding or chamfer needs.
 - **Checked every time.** Watertight solids, clashes, clearances, and your own requirements such as the thinnest wall.
+- **See how far it bends.** Press or pinch a part in the browser viewer and see how much it gives, with Gmsh and CalculiX. See [Tests](docs/Guide.md#tests).
 - **Ready to print.** STL and STEP for each part, and one STEP assembly for other CAD apps.
 - **Not locked in.** Your model is a plain Swift package in git. `c2c build` exports and checks it in CI too.
 

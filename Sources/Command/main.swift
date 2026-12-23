@@ -20,6 +20,8 @@ if ["help", "-h", "--help"].contains(arguments.first) {
     print(usage)
     exit(0)
 }
+// a test of a part, started by the viewer's server: here and not there, because this program is compiled for speed
+if arguments.first == "simulate", let folder = arguments.dropFirst().first { simulate(absolute(folder)) }
 let command = ["view", "build"].contains(arguments.first) ? arguments.removeFirst() : "view"
 // the viewer's Open: the start page, with the models of the package it came from
 var from: URL?

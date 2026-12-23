@@ -26,6 +26,7 @@
   </header>
   <p id="size-filter" hidden><span></span><button>Show all sizes</button></p>
   <div id="lists">
+    <details id="tests" hidden><summary title="How far a part bends when it is pressed or pinched">Tests <small></small></summary><div></div></details>
     <section id="sizes" aria-label="Sizes in mm"></section>
     <details id="constants" open hidden><summary title="The numbers your code keeps in a let">Constants <small></small></summary><ul></ul></details>
   </div>
@@ -54,12 +55,13 @@
     <button id="toggle-code" aria-expanded="true" aria-controls="code">Hide code</button>
   </div>
   <div id="hint" role="status" hidden></div>
+  <section id="result" aria-label="Test result" hidden></section>
   <section id="timing" aria-label="Build timing" hidden><header><b>Build timing</b><span></span><button aria-label="Close">×</button></header><div class="track"><div class="bar"></div></div><ol></ol></section>
   <div id="cube"><canvas aria-label="View cube: click a face, edge or corner to look from there"></canvas><button id="home" title="Back to the first view" aria-label="Back to the first view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5 8 3l5.5 4.5M4 6.5V13h3V9.5h2V13h3V6.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg></button></div>
   <div id="isolated" hidden><span></span><small title="While isolated, a change builds only what is shown and skips the checks; showing all builds the rest again if anything changed">changes build only this</small><button>Show all</button></div>
   <div id="instant-badge" role="status" hidden><b>Instant preview</b><span></span><small></small></div>
   <div id="file-menu" class="menu" role="menu" hidden><strong></strong><button role="menuitem" id="reveal">Show in Finder</button><button role="menuitem" id="copy-path">Copy path</button></div>
-  <div id="menu" class="menu" role="menu" hidden><strong></strong><button role="menuitem" id="isolate">Isolate</button><button role="menuitem" id="export-stl">Export STL</button><button role="menuitem" id="export-step">Export STEP</button><small></small></div>
+  <div id="menu" class="menu" role="menu" hidden><strong></strong><button role="menuitem" id="isolate">Isolate</button><button role="menuitem" id="test-part">Test how far it bends</button><button role="menuitem" id="export-stl">Export STL</button><button role="menuitem" id="export-step">Export STEP</button><small></small></div>
 </main>
 <section id="code" aria-label="Code">
   <div id="code-grip" role="separator" aria-label="Drag to resize the code" title="Drag to resize, double-click to reset"></div>

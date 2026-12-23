@@ -12,6 +12,7 @@ Back to the [README](../README.md).
 - Thin lines along the parts' edges over the shaded faces, as CAD apps draw them, fainter where a fillet runs into its face
 - Pink marks on what a size changes, layers with transparency, a section cut, an exploded view, STL export
 - Checks: each part is one valid, watertight solid, and no two parts overlap
+- Tests of how far a part bends when it is pressed or pinched, set up by clicking the model, see [Tests](#tests)
 - Requirements written in the code, such as a thinnest wall or the room around a battery, listed above the sliders with ✓ or ✗ after each exact build, and ✗ fails `c2c build` and CI
 
 ## Install
@@ -254,6 +255,28 @@ targets: [
 `c2c` in `lid/` opens the lid, `c2c base` from the package opens the base. `c2c` in the package, or in any folder above it, opens the model used last there. The viewer's sidebar starts with a file tree of the package: a model's own file opens in the code pane, any other code file (a shared library, `Package.swift`) opens read-only, and a file or folder of another model switches to that model in the same tab. The folder with the `code2cad.json` is the model's: its `out/` and the paths its code reads are there. All the models compile in one generated package, so OpenCascade compiles once, and two can be open at once on different ports. What the library exports must be `public`. The viewer only watches the model's own folder, so after changing a library, save one of the model's files to recompile.
 
 [`Geometry.swift`](Geometry.swift) has helpers worth copying when you write with OCCTSwift directly. OpenCascade can report success after a cut or join that did nothing, so its `cut` and `join` check the volume, `round` and `fillet` fall back to smaller radii, and `tube` sweeps a round wire along points.
+
+## Tests
+
+How far does a part give when something presses or pinches it, and does it reach what is inside? Right-click a part and choose "Test how far it bends", or open Tests on the left. This is in the browser viewer only, the Mac app doesn't have it yet.
+
+- **Pressed:** "Pinch" takes one click and finds the other side by itself, "Spot" is one round spot, "Face" a whole face. Each has its force in newtons.
+- **Held still:** the faces that can't move. A pinch needs none, its two sides hold the part.
+- **Passes when:** nothing moves further than you allow, or the part doesn't reach another one, such as one inside it.
+
+Run draws the part bent and coloured by how far it moves, or by its stress, with a white dot on the worst place. The bend is drawn at its real size; the slider enlarges it to show where the part gives, and says so with the real figure. After a size change the test is marked as old: run it again and the last figure is shown beside the new one.
+
+The tests and what each part is made of are kept in `simulation.json` next to `code2cad.json`, so they go into git and your Swift code stays as it is. A place is kept as where it is and which way it faces, because the faces' numbers change with the sizes. If it can't be found again, Studio asks you to click it again rather than guess.
+
+Each test is about one part by itself, solid and even in all directions, with small bends: good for comparing sizes, rough for the force that breaks it. A printed part is weaker across its layers. Screws, the parts around it and sudden knocks aren't in it.
+
+Running one needs two free programs, [Gmsh](https://gmsh.info) for the mesh and [CalculiX](https://www.calculix.de) to solve it. Studio starts them and reads their files; it contains nothing of them, and everything else works without them. The first time you press Run without them, Studio asks to install them and then runs the test. To do it yourself:
+
+```bash
+make simulation-tools
+```
+
+Both go in `~/Library/Application Support/code2CAD/tools`, about 160 MB, or in the folder `CODE2CAD_TOOLS` says; delete the folder to remove them. Gmsh is its makers' package on PyPI, CalculiX comes from conda-forge. Ones you already have are found on the `PATH`, in Homebrew's folder, or where `CODE2CAD_GMSH` and `CODE2CAD_CCX` say.
 
 ## letCAD: the model written like SwiftUI
 
