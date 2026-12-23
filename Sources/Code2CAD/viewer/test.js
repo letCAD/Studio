@@ -317,6 +317,29 @@ export function testing(ctx) {
     running.file = (await reply.json()).result;
   }
 
+  // a first, rough answer, or a closer one while the run goes on
+  async function closer(asked) {
+    const reply = await fetch(asked.file).catch(() => undefined);
+    const result = reply?.ok && await reply.json().catch(() => undefined);
+    const t = file().tests.find(t => t.id === asked.id);
+    if (!result || !t || running !== asked) return;
+    keep(t, asked, result);
+    if (!pick && (result.step === 1 ? open === t.id || !open : drawing?.id === t.id)) { open = t.id; showResult(t.id); }
+    draw();
+  }
+
+  // beside it stays the last result of the run before
+  function keep(t, asked, result) {
+    if (!asked.kept) { asked.kept = true; asked.last = results.get(t.id)?.result; }
+    results.set(t.id, { result, version: asked.version, settings: asked.settings, before: asked.last?.error ? undefined : asked.last });
+  }
+
+  // no closer answer: the one there is does
+  function stop() {
+    if (!running?.answers) queue = [];
+    ctx.post('/simulate/stop', {});
+  }
+
   async function finished() {
     const done = running;
     running = undefined;
@@ -324,14 +347,14 @@ export function testing(ctx) {
     const result = reply?.ok ? await reply.json() : { error: 'It stopped without an answer' };
     const t = file().tests.find(t => t.id === done.id);
     if (t && result.error !== 'Stopped') {
-      const last = results.get(t.id);
-      results.set(t.id, { result, version: done.version, settings: done.settings, before: !last || last.result.error ? undefined : last.result });
+      const seen = !done.kept || drawing?.id === t.id;  // not closed since the first answer
+      keep(t, done, result);
       if (!result.error) {
         // the size of each whole face, to notice when another one is found later
         t.held.forEach((p, i) => { if (!p.radius) p.area ??= +result.held[i].area.toFixed(3); });
         t.presses.forEach((p, i) => { if (!p.at.radius) p.at.area ??= +result.presses[i].area.toFixed(3); });
-        open = t.id;
-        if (!pick) showResult(t.id);
+        if (seen) open = t.id;
+        if (seen && !pick) showResult(t.id);
       }
     }
     save();
@@ -489,6 +512,24 @@ export function testing(ctx) {
     return [r.passed === true ? 'met' : r.passed === false ? 'failed' : rule ? 'unsure' : 'plain', text];
   }
 
+  // how sure the answer is, in words
+  function settled(r) {
+    const percent = n => n < 0.01 ? 'less than 1%' : `${Math.ceil(n * 100 - 1e-9)}%`;
+    if (running?.id === drawing.id && r.settled === undefined) return ['', r.change === undefined ? 'A first, rough answer' : `${percent(r.change)} from the answer before`, `${running.step}…`];
+    if (r.settled && r.corner) return ['', `The movement settled within ${percent(r.change)}, the stress can't`];
+    if (r.settled) return ['met', `Settled within ${percent(r.change)}`];
+    return ['unsure', r.change === undefined ? 'Not settled: only a first, rough answer' : `Not settled: ${percent(r.change)} from the answer before`];
+  }
+
+  // while closer answers follow, the step under way
+  function say() {
+    const at = card.querySelector('.settled');
+    if (!at) return;
+    const [kind, text, step] = settled(results.get(drawing.id).result);
+    at.className = `settled ${kind}`;
+    at.replaceChildren(...[element('span', { textContent: text }), step && element('small', { textContent: step }), step && button('Stop here', stop, { title: 'Keep this answer' })].filter(Boolean));
+  }
+
   function drawCard() {
     const { id, by, top } = drawing, t = file().tests.find(t => t.id === id), entry = results.get(id), r = entry.result;
     const material = madeOf(t.part) ?? { name: 'It' };
@@ -500,7 +541,7 @@ export function testing(ctx) {
     const slider = element('input', { type: 'range', min: 0, max: 100, step: 1, ariaLabel: 'How much of the bend is drawn' });
     slider.value = 100 * drawing.share;
     const at = element('b'), enlarged = element('small', { className: 'enlarged' });
-    const say = () => {
+    const drawn = () => {
       const { share, times } = drawing, real = mm(r.most.value * share);
       at.textContent = real;
       slider.style.setProperty('--at', `${100 * share}%`);
@@ -508,12 +549,12 @@ export function testing(ctx) {
       enlarged.textContent = times > 1 ? `Drawn ${times}× larger than it really bends` : 'Drawn at its real size';
       enlarged.classList.toggle('warn', times > 1);
     };
-    say();
-    slider.oninput = () => { drawing.share = slider.value / 100; say(); bend(); };
+    drawn();
+    slider.oninput = () => { drawing.share = slider.value / 100; drawn(); bend(); };
     const enlarge = [1, 2, 4, 8].map(n => element('button', { textContent: `${n}×`, ariaPressed: drawing.times === n, onclick: () => {
       drawing.times = n;
       enlarge.forEach(b => { b.ariaPressed = b.textContent === `${n}×`; });
-      say();
+      drawn();
       bend();
     } }));
     const share = r.worst && material.strength ? r.worst.value / material.strength : 0;
@@ -523,6 +564,7 @@ export function testing(ctx) {
       element('header', {}, element('b', { textContent: t.name }), old(t, entry) && element('small', { textContent: 'before the last change' }),
         element('button', { textContent: '×', ariaLabel: 'Close', onclick: () => { hideResult(); draw(); } })),
       element('p', { className: kind, textContent: text }),
+      element('div', { className: 'settled' }),
       element('div', { className: 'bend' }, element('span', {}, 'Bend', at), slider,
         element('div', { className: 'segments', role: 'group', ariaLabel: 'How much larger than real the bend is drawn' }, ...enlarge), enlarged),
       element('div', { className: 'segments' }, choose('moves', 'Movement'), choose('stress', 'Stress')),
@@ -539,6 +581,7 @@ export function testing(ctx) {
       ...r.notes.map(n => element('p', { className: 'warn', textContent: n })),
       element('small', { textContent: `Good for comparing sizes, rough for when it breaks${share > 1 ? '' : ': a printed part is weaker across its layers'}. ${r.elements.toLocaleString('en')} pieces, ${digits(r.seconds, 0)} s.` }));
     card.hidden = false;
+    say();
   }
 
   // ---- the panel
@@ -630,7 +673,6 @@ export function testing(ctx) {
       element('h3', { textContent: 'Passes when' }),
       line('Moves at most', number(t.limit, v => { if (v === undefined) delete t.limit; else t.limit = v; }, { optional: true, placeholder: 'any' }), element('em', { textContent: 'mm' })),
       line("Doesn't reach", choice([['', 'no rule'], ...others], t.clear ?? '', v => { if (v) t.clear = v; else delete t.clear; }, 'Part it must not reach')),
-      element('label', { className: 'check', title: 'Half the size, so closer and several times slower' }, element('input', { type: 'checkbox', checked: !!t.fine, onchange: e => { if (e.target.checked) t.fine = true; else delete t.fine; save(); } }), 'Finer mesh'),
       element('div', { className: 'buttons' },
         button('Duplicate', () => {
           const copy = { ...structuredClone(t), id: `test-${Date.now().toString(36)}`, name: `${t.name} copy` };
@@ -670,8 +712,7 @@ export function testing(ctx) {
     const go = button('Run', e => {
       e.stopPropagation();
       if (running?.id !== id) return run([id]);
-      queue = [];
-      ctx.post('/simulate/stop', {});
+      stop();
     });
     const li = element('li', { title: 'Click to see or change it' }, element('b'), go, element('small'));
     li.onclick = () => {
@@ -698,7 +739,7 @@ export function testing(ctx) {
       const li = rowFor(t.id), [name, go, small] = li.children;
       li.className = `${busy ? 'busy' : stale ? 'stale' : kind}${t.id === open ? ' picked' : ''}`;
       name.textContent = t.name;
-      go.textContent = busy ? 'Stop' : 'Run';
+      go.textContent = busy ? running.answers ? 'Stop here' : 'Stop' : 'Run';
       go.disabled = !busy && (!!lacks(t) || !exact || !!running || !!installing);
       go.title = lacks(t) || (!exact ? 'Ready when the exact model is built' : '');
       small.textContent = busy ? `${running.step}…` : waiting ? 'Waiting' : stale ? `${text}. Changed since, run it again` : text;
@@ -730,7 +771,8 @@ export function testing(ctx) {
     const now = next.simulating;
     if (running?.file) {
       if (now?.id === running.id) {
-        if (now.step !== running.step) { running.step = now.step; drawList(); }
+        if (now.step !== running.step) { running.step = now.step; drawList(); if (drawing) say(); }
+        if (now.answers > (running.answers ?? 0)) { running.answers = now.answers; closer(running); }
       } else finished();
     }
     if (next.installing && next.installing !== installing) { installing = next.installing; draw(); }

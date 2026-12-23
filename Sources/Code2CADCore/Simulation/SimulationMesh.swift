@@ -165,10 +165,10 @@ struct SimulationMesh {
 
 // What Gmsh is asked to do. The points are where to make the mesh finer, for spots smaller than its triangles.
 // Straight sides: curved ones turn inside out round threads and small roundings
-// light: fewer pieces along small roundings, which matter little to how far a part bends. around: the pieces round a circle
-func gmshScript(step: String, size: Double, light: Bool = false, around: Int? = nil, spots: [(point: V3, radius: Double, fine: Double)]) -> String {
+// view: a file with the sizes for a finer mesh, see SimulationRefine. around: the pieces round a circle, for a first mesh
+func gmshScript(step: String, size: Double, around: Int = 0, view: String? = nil, spots: [(point: V3, radius: Double, fine: Double)]) -> String {
     var lines = ["Merge \"\(step)\";",
-                 "Mesh.MeshSizeMax = \(size);", "Mesh.MeshSizeMin = \(size / (light ? 3 : 12));", "Mesh.MeshSizeFromCurvature = \(around ?? (light ? 8 : 16));",
+                 "Mesh.MeshSizeMax = \(size);", "Mesh.MeshSizeMin = \(view == nil ? size / 3 : 0);", "Mesh.MeshSizeFromCurvature = \(around);",
                  "Mesh.ElementOrder = 2;", "Mesh.SecondOrderLinear = 1;", "Mesh.SaveAll = 1;", "Mesh.Algorithm = 6;", "Mesh.Optimize = 1;",
                  "General.NumThreads = \(simulationThreads);"]
     for (i, spot) in spots.enumerated() {
@@ -176,9 +176,15 @@ func gmshScript(step: String, size: Double, light: Bool = false, around: Int? = 
                   "Field[\(i + 1)].ZCenter = \(spot.point.z);", "Field[\(i + 1)].Radius = \(spot.radius * 1.3);", "Field[\(i + 1)].Thickness = \(spot.radius * 3);",
                   "Field[\(i + 1)].VIn = \(min(size, spot.fine));", "Field[\(i + 1)].VOut = \(size);"]
     }
-    if !spots.isEmpty {
-        lines += ["Field[\(spots.count + 1)] = Min;", "Field[\(spots.count + 1)].FieldsList = {\((1...spots.count).map(String.init).joined(separator: ", "))};",
-                  "Background Field = \(spots.count + 1);"]
+    var fields = spots.count
+    if let view {
+        fields += 1
+        lines += ["Merge \"\(view)\";", "Field[\(fields)] = PostView;", "Field[\(fields)].ViewIndex = 0;",
+                  "Mesh.MeshSizeExtendFromBoundary = 0;", "Mesh.MeshSizeFromPoints = 0;"]
+    }
+    if fields > 0 {
+        lines += ["Field[\(fields + 1)] = Min;", "Field[\(fields + 1)].FieldsList = {\((1...fields).map(String.init).joined(separator: ", "))};",
+                  "Background Field = \(fields + 1);"]
     }
     return lines.joined(separator: "\n") + "\n"
 }

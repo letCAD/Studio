@@ -28,13 +28,14 @@ public struct SimulationTools: Codable, Equatable, Sendable {
 
 public final class SimulationRun: @unchecked Sendable {
     private let folder: URL, job: SimulationJob, tools: SimulationTools
-    private let progress: (String) -> Void
+    private let progress: (String) -> Void, tell: (SimulationResult) -> Void
     private let lock = NSLock()
     private var running: Process?
     private var stopped = false
 
-    public init(_ folder: URL, tools: SimulationTools, progress: @escaping (String) -> Void) throws {
-        (self.folder, self.tools, self.progress) = (folder, tools, progress)
+    // tell: called with each answer that a closer one follows
+    public init(_ folder: URL, tools: SimulationTools, progress: @escaping (String) -> Void, tell: @escaping (SimulationResult) -> Void = { _ in }) throws {
+        (self.folder, self.tools, self.progress, self.tell) = (folder, tools, progress, tell)
         job = try JSONDecoder().decode(SimulationJob.self, from: Data(contentsOf: folder.appendingPathComponent("job.json")))
     }
 
@@ -80,8 +81,8 @@ public final class SimulationRun: @unchecked Sendable {
         }
         let part = Part(step: job.step, stl: job.stl), test = job.test
         guard !part.shape.isEmpty else { throw SimulationError("The part has no mesh to measure") }
-        var size = part.size * (test.fine == true ? 0.5 : 1)
-        let spots = (test.held + test.presses.flatMap { [$0.at, $0.opposite].compactMap { $0 } }).compactMap { place in
+        var size = part.size
+        let spots: [Spot] = (test.held + test.presses.flatMap { [$0.at, $0.opposite].compactMap { $0 } }).compactMap { place in
             place.radius.flatMap { r in place.isWhole && r > 0 ? (point: Box3(place.box).moved(V3(place.point), to: part.box), radius: r, fine: r / 2.5) : nil }
         }
 
@@ -91,17 +92,11 @@ public final class SimulationRun: @unchecked Sendable {
             defer { size /= 1.5 }
             do {
                 progress(attempt == 1 ? "Making the mesh" : "Making a finer mesh, try \(attempt)")
-                let (mesh, coarser) = try tested(part, size: size, spots: spots)
-                let problem = try SimulationProblem(mesh, test: test, material: job.material, box: part.box)
-                try fits(mesh.elements.count)
-                progress("Solving \(Self.count(mesh.elements.count)) pieces")
-                let alone = try problem.read(answer(to: problem.input()))
-                let body = SimulationBody(name: test.part, mesh: mesh, material: job.material, shape: TriangleGrid(part.shape))
-                let shapes = job.others.filter { $0.name == test.clear }.reduce(into: [:]) { $0[$1.name] = Self.triangles($1.stl) }
-                let result = problem.result(alone, test: test, others: shapes)
-                var last = try supported(SimulationGroup(problem, body, size: size * coarser), alone, result, spots) ?? result
-                if coarser > 1 { last.notes.append("The mesh is coarser than it should be, to fit this Mac's memory, so take these figures as rough") }
-                return last
+                let start = Date()
+                let (mesh, used) = try tested(part, size: size, spots: spots)
+                var answer = try solve(mesh, part, size: used, spots, after: nil)
+                answer.took = Date().timeIntervalSince(start)
+                return try refined(answer, part, spots)
             } catch let error as SimulationError where !error.unclear.isEmpty || !error.bare.isEmpty || isStopped {
                 throw error
             } catch { last = error }
@@ -111,17 +106,115 @@ public final class SimulationRun: @unchecked Sendable {
         throw last
     }
 
-    // The same with the parts it bends into holding it up, and the ones those are pushed into; nil when it reaches none
-    private func supported(_ group: SimulationGroup, _ alone: (moves: [V3], stress: [Double]), _ first: SimulationResult, _ spots: [(point: V3, radius: Double, fine: Double)]) throws -> SimulationResult? {
+    private typealias Spot = (point: V3, radius: Double, fine: Double)
+
+    // an answer, and what the next one starts from
+    private struct Answer {
+        var result: SimulationResult
+        var group: SimulationGroup
+        var moves: [V3]  // of all points of the group
+        var closed: [Bool] = []  // the links that push
+        var meshes: [String: SimulationMesh] = [:]  // for the next one, of the parts that hold it up
+        var away: Set<String> = []  // parts that were only pushed away
+        var took = 0.0  // seconds, for the first
+    }
+
+    // One answer for one mesh of the tested part. With one before it, what holds it up is known, and nearly where
+    private func solve(_ mesh: SimulationMesh, _ part: Part, size: Double, _ spots: [Spot], after before: Answer?) throws -> Answer {
+        let test = job.test, problem = try SimulationProblem(mesh, test: test, material: job.material, box: part.box)
+        try fits(mesh.elements.count)
+        let group = SimulationGroup(problem, SimulationBody(name: test.part, mesh: mesh, material: job.material, shape: TriangleGrid(part.shape)), size: size)
+        if let before, before.group.bodies.count > 1 { return try supported(group, nil, before.result, spots, after: before) }
+        progress("Solving \(Self.count(mesh.elements.count)) pieces")
+        let alone = try problem.read(answer(to: problem.input()))
+        let shapes = job.others.filter { $0.name == test.clear }.reduce(into: [:]) { $0[$1.name] = Self.triangles($1.stl) }
+        return try supported(group, alone, problem.result(alone, test: test, others: shapes), spots, after: before)
+    }
+
+    // Closer answers, with finer meshes where the stress changes most, until one hardly differs from the one before
+    private func refined(_ first: Answer, _ part: Part, _ spots: [Spot]) throws -> SimulationResult {
+        let start = Date()
+        var answer = first, seconds = first.took, changes: [(moves: Double, stress: Double)] = []
+        show()
+        func show() { answer.result.seconds = Date().timeIntervalSince(start) + first.took; tell(answer.result) }
+        func done(_ settled: Bool, _ note: String? = nil) -> SimulationResult {
+            answer.result.settled = settled
+            if let note { answer.result.notes.append(note) }
+            return answer.result
+        }
+        while true {
+            let pieces = Double(answer.result.elements), used = Date().timeIntervalSince(start) + first.took
+            // how many more there is memory and time for; it takes a bit longer than in step with them
+            let time = pieces * pow(max(0, Self.patience - used) / seconds, 1 / 1.6)
+            let count = min(pieces * 2.5, 0.9 * Self.room, time)
+            guard count > 1.3 * pieces else {
+                return done(false, time < 0.9 * Self.room ? "A closer answer would take several minutes" : "A closer answer needs more memory than this Mac has free")
+            }
+            let next: Answer
+            let began = Date()
+            do {
+                progress("Making the mesh finer where the stress changes")
+                next = try closer(answer, part, spots, count: count)
+            } catch {
+                if isStopped { return done(false) }
+                return done(false, "A finer mesh couldn't be made or solved")
+            }
+            seconds = Date().timeIntervalSince(began)
+            let before = answer.result
+            func change(_ a: Double?, _ b: Double?) -> Double { a.flatMap { a in b.map { abs($0 - a) / max(abs($0), 1e-12) } } ?? 0 }
+            changes.append((max(change(before.most?.value, next.result.most?.value), change(before.squeeze, next.result.squeeze)), change(before.worst?.value, next.result.worst?.value)))
+            answer = next
+            answer.result.step = before.step + 1
+            let last = changes.last!, enough = Self.enough
+            answer.result.change = max(last.moves, last.stress)
+            if max(last.moves, last.stress) <= enough { return done(true) }
+            // the movement is known, and the stress goes on rising where two faces meet
+            if changes.count > 1, last.moves <= enough, let worst = answer.result.worst, worst.value > before.worst?.value ?? 0 {
+                let mesh = answer.group.bodies[0].mesh
+                if mesh.isInsideCorner(V3(worst.point), within: max(0.3, answer.group.size / 4)) {
+                    answer.result.corner = worst.point
+                    answer.result.change = last.moves
+                    return done(true, "The highest stress is in a sharp inside corner, at the white dot under Stress. There it has no end: the finer the mesh, the higher it gets. Round that corner to see what the part really takes")
+                }
+            }
+            show()
+        }
+    }
+
+    private static let enough = 0.05, patience = 180.0  // seconds in all
+
+    // the same with meshes that fit the last answer better
+    private func closer(_ answer: Answer, _ part: Part, _ spots: [Spot], count: Double) throws -> Answer {
+        let bodies = answer.group.bodies
+        let parts = bodies.map { body in
+            (mesh: body.mesh, errors: SimulationErrors(body.mesh, answer.moves[body.start..<body.start + body.mesh.points.count], body.material), least: answer.group.size / 20, most: body.size)
+        }
+        let sizes = SimulationMesh.sizes(parts, count: count)
+        var before = answer, main: SimulationMesh?
+        for (i, body) in bodies.enumerated() {
+            try body.mesh.sizeView(sizes[i]).write(to: folder.appendingPathComponent("size.pos"), atomically: true, encoding: .utf8)
+            let own = i == 0 ? part : job.others.first { $0.name == body.name }.map { Part(step: $0.step, stl: $0.stl) }!
+            let made = try mesh(own, i == 0 ? "part" : "other", size: body.size, view: "size.pos", spots: i == 0 ? spots : [])
+            if i == 0 { main = made } else { before.meshes[body.name] = made }
+        }
+        return try solve(main!, part, size: answer.group.size, spots, after: before)
+    }
+
+    // The same with the parts it bends into holding it up, and the ones those are pushed into.
+    // alone: by itself; none when the answer before says what holds it up. first: the result that goes with it
+    private func supported(_ group: SimulationGroup, _ alone: (moves: [V3], stress: [Double])?, _ first: SimulationResult, _ spots: [Spot], after before: Answer?) throws -> Answer {
         let test = job.test, problem = group.main
-        var group = group, solved = alone, left: [String: TriangleGrid] = [:], notes: [String] = []
-        if problem.balanced { solved.moves = problem.withoutDrift(alone.moves) }
-        for other in job.others where test.supports?[other.name] != .out { left[other.name] = TriangleGrid(Self.triangles(other.stl)) }
+        let nothing = [V3](repeating: .zero, count: group.count)
+        var group = group, solved = alone ?? (nothing, nothing.map { _ in 0 }), left: [String: TriangleGrid] = [:], notes: [String] = []
+        var away = before?.away ?? [], known = alone == nil ? before : nil
+        if problem.balanced { solved.moves = problem.withoutDrift(solved.moves) }
+        for name in away.sorted() { notes.append(Self.pushedAway(name)) }
+        for other in job.others where test.supports?[other.name] != .out && !away.contains(other.name) { left[other.name] = TriangleGrid(Self.triangles(other.stl)) }
         let most = first.most?.value ?? 0
         var closed: [Bool] = [], depth: [Double] = []
 
         // glued parts hold from the start, wherever they touch it
-        var wanted = Set(left.keys.filter { test.supports?[$0] == .glued }).union(group.reached(left, solved.moves))
+        var wanted = Set(left.keys.filter { test.supports?[$0] == .glued }).union(known.map { $0.group.bodies.dropFirst().map(\.name) } ?? Array(group.reached(left, solved.moves)))
         while !wanted.isEmpty {
             // the part it must stay clear of can do without a material: that it is reached is the answer already
             let bare = job.others.filter { wanted.contains($0.name) && $0.material == nil }.map(\.name)
@@ -135,14 +228,15 @@ public final class SimulationRun: @unchecked Sendable {
                 progress("Making the mesh of the \(other.name.replacingOccurrences(of: "_", with: " "))")
                 let part = Part(step: other.step, stl: other.stl)
                 // coarser than the tested part, but as fine where that is pressed: only how much it gives counts, not its small shapes
-                var size = min(part.size, max(3 * group.size, part.box.size.length / 40)), made: SimulationMesh?
+                var size = min(part.size, max(3 * group.size, part.box.size.length / 40)), made = before?.meshes[other.name]
+                if made != nil, let same = before?.group.bodies.first(where: { $0.name == other.name }) { size = same.size }
                 for attempt in 1...4 where made == nil {
-                    do { made = try mesh(part, "other", size: size, light: true, around: 16, spots: spots.map { ($0.point, $0.radius, min(size, group.size)) }) } catch {
+                    do { made = try mesh(part, "other", size: size, around: 16, spots: spots.map { ($0.point, $0.radius, min(size, group.size)) }) } catch {
                         if attempt == 4 || isStopped { throw isStopped ? error : SimulationError("No mesh could be made of the \(other.name). Leave it out") }
+                        size /= 1.5
                     }
-                    size /= 1.5
                 }
-                group.add(SimulationBody(name: other.name, mesh: made!, material: other.material!, shape: TriangleGrid(part.shape), glued: test.supports?[other.name] == .glued), reach: max(2 * most, 5))
+                group.add(SimulationBody(name: other.name, mesh: made!, material: other.material!, shape: TriangleGrid(part.shape), glued: test.supports?[other.name] == .glued, size: size), reach: max(2 * most, 5))
             }
             try fits(group.bodies.reduce(0) { $0 + $1.mesh.elements.count })
             solved.moves += [V3](repeating: .zero, count: group.count - solved.moves.count)
@@ -151,6 +245,9 @@ public final class SimulationRun: @unchecked Sendable {
             // goes only a row of pieces at a time
             let deep = depth.max() ?? 0
             closed = group.links.indices.map { group.links[$0].glued || depth[$0] > max(0, deep / 2) }
+            // or where they were with the mesh before
+            if let known { closed = group.closed(like: known.group, known.closed) }
+            known = nil
 
             var settled = false, at: (depth: [Double], push: [Double])?
             for round in 1...20 where !settled {
@@ -169,12 +266,13 @@ public final class SimulationRun: @unchecked Sendable {
                 at = next
             }
             // one with nothing behind it is only pushed away
-            if let away = group.bodies.indices.dropFirst().first(where: { group.adrift($0, solved.moves) > 0.05 * group.load }) {
-                let name = group.bodies[away].name
-                notes.append("The \(name.replacingOccurrences(of: "_", with: " ")) is pushed away, as nothing is behind it, so it was left out")
+            if let lost = group.bodies.indices.dropFirst().first(where: { group.adrift($0, solved.moves) > 0.05 * group.load }) {
+                let name = group.bodies[lost].name
+                notes.append(Self.pushedAway(name))
+                away.insert(name)
                 group.remove(name)
-                solved = alone
-                if problem.balanced { solved.moves = problem.withoutDrift(alone.moves) }
+                solved = try alone ?? problem.read(answer(to: problem.input()))
+                if problem.balanced { solved.moves = problem.withoutDrift(solved.moves) }
                 wanted = group.bodies.count > 1 ? [] : group.reached(left, solved.moves)
                 if group.bodies.count > 1 {  // the others again, without it
                     let again = Set(group.bodies.dropFirst().map(\.name))
@@ -187,10 +285,9 @@ public final class SimulationRun: @unchecked Sendable {
             wanted = group.reached(left, solved.moves)
         }
         guard group.bodies.count > 1 else {
-            guard !notes.isEmpty else { return nil }
             var result = first
             result.notes += notes
-            return result
+            return Answer(result: result, group: group, moves: solved.moves, away: away)
         }
 
         let places = group.bodies.flatMap(\.mesh.points)
@@ -210,25 +307,25 @@ public final class SimulationRun: @unchecked Sendable {
             notes.append("The \(name.replacingOccurrences(of: "_", with: " ")) is drawn up to \(String(format: "%.1f", deep)) mm into what is beside it, which was taken as just touching")
         }
         result.notes += notes
-        return result
+        return Answer(result: result, group: group, moves: solved.moves, closed: closed, away: away)
     }
 
-    // The tested part's mesh, lighter when it gets too heavy, and how many times coarser it had to be to fit
-    private func tested(_ part: Part, size: Double, spots: [(point: V3, radius: Double, fine: Double)]) throws -> (SimulationMesh, Double) {
-        var made = try mesh(part, "part", size: size, spots: spots), coarser = 1.0
-        guard made.elements.count > Self.many else { return (made, coarser) }
-        progress("Making a lighter mesh")
-        // one that fails is no better than the heavy one
-        if let lighter = try unlessStopped({ try mesh(part, "part", size: size, light: true, spots: spots) }), lighter.elements.count < made.elements.count { made = lighter }
-        // thicker than the walls, which these pieces with points in their middles can still bend with
-        for more in [1.5, 2.25] where !Self.fits(made.elements.count) {
-            if let lighter = try unlessStopped({ try mesh(part, "part", size: size * more, light: true, spots: spots) }), lighter.elements.count < made.elements.count { (made, coarser) = (lighter, more) }
+    private static func pushedAway(_ name: String) -> String {
+        "The \(name.replacingOccurrences(of: "_", with: " ")) is pushed away, as nothing is behind it, so it was left out"
+    }
+
+    // The tested part's first mesh, quick to solve: it gets finer where that matters afterwards. And the size of its pieces
+    private func tested(_ part: Part, size: Double, spots: [Spot]) throws -> (SimulationMesh, Double) {
+        // round shapes that this makes too flat need a few pieces more
+        var made = try unlessStopped { try mesh(part, "part", size: size, spots: spots) } ?? mesh(part, "part", size: size, around: 12, spots: spots), used = size
+        for more in [1.5, 2.25] where made.elements.count > Self.many {
+            if let lighter = try unlessStopped({ try mesh(part, "part", size: size * more, spots: spots) }), lighter.elements.count < made.elements.count { (made, used) = (lighter, size * more) }
         }
-        return (made, coarser)
+        return (made, used)
     }
 
-    private func mesh(_ part: Part, _ name: String, size: Double, light: Bool = false, around: Int? = nil, spots: [(point: V3, radius: Double, fine: Double)]) throws -> SimulationMesh {
-        try gmshScript(step: part.step, size: size, light: light, around: around, spots: spots).write(to: folder.appendingPathComponent("\(name).geo"), atomically: true, encoding: .utf8)
+    private func mesh(_ part: Part, _ name: String, size: Double, around: Int = 0, view: String? = nil, spots: [Spot]) throws -> SimulationMesh {
+        try gmshScript(step: part.step, size: size, around: around, view: view, spots: spots).write(to: folder.appendingPathComponent("\(name).geo"), atomically: true, encoding: .utf8)
         let file = folder.appendingPathComponent("\(name).msh")
         try? FileManager.default.removeItem(at: file)
         try start(tools.gmsh!, ["\(name).geo", "-3", "-format", "msh22", "-o", "\(name).msh"])
@@ -239,9 +336,7 @@ public final class SimulationRun: @unchecked Sendable {
     }
 
     private func fits(_ elements: Int) throws {
-        guard Self.fits(elements) else {
-            throw SimulationError("This needs \(Self.count(elements)) pieces, too many for this Mac's memory\(job.test.fine == true ? ". Turn off Finer mesh" : "")")
-        }
+        guard Double(elements) < Self.room else { throw SimulationError("This needs \(Self.count(elements)) pieces, too many for this Mac's memory") }
     }
 
     private func answer(to input: String) throws -> Data {
@@ -256,10 +351,11 @@ public final class SimulationRun: @unchecked Sendable {
     // bytes CalculiX takes, from one run: 4.3 GB for 90,000 pieces, and growing faster than they do
     static func memory(for elements: Int) -> Double { 4.3e9 * pow(Double(elements) / 90_000, 1.35) }
 
-    private static func fits(_ elements: Int) -> Bool { memory(for: elements) < Double(ProcessInfo.processInfo.physicalMemory) / 2 }
+    // as many pieces as half the Mac's memory takes
+    private static let room = 90_000 * pow(Double(ProcessInfo.processInfo.physicalMemory) / 2 / 4.3e9, 1 / 1.35)
 
-    // from here on a lighter mesh is tried: this many take about half a minute
-    private static let many = 80_000
+    // more than this is no quick first answer
+    private static let many = 60_000
 
     // nil when it fails for another reason than being stopped
     private func unlessStopped<T>(_ make: () throws -> T) throws -> T? {

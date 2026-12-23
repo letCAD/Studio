@@ -44,11 +44,10 @@ public struct SimulationTest: Codable, Equatable, Sendable {
     public var presses: [SimulationPress]
     public var limit: Double?  // mm: passes when no point of the part moves further
     public var clear: String?  // a part that this one must not reach
-    public var fine: Bool?  // a mesh of half the size: slower and closer
     public var supports: [String: SimulationSupport]?  // the parts in the way that aren't simply loose, by name
 
-    public init(id: String, name: String, part: String, held: [SimulationPlace], presses: [SimulationPress], limit: Double? = nil, clear: String? = nil, fine: Bool? = nil) {
-        (self.id, self.name, self.part, self.held, self.presses, self.limit, self.clear, self.fine) = (id, name, part, held, presses, limit, clear, fine)
+    public init(id: String, name: String, part: String, held: [SimulationPlace], presses: [SimulationPress], limit: Double? = nil, clear: String? = nil) {
+        (self.id, self.name, self.part, self.held, self.presses, self.limit, self.clear) = (id, name, part, held, presses, limit, clear)
     }
 }
 
@@ -146,6 +145,11 @@ public struct SimulationResult: Codable, Sendable {
     public var opposites: [Found?] = []
     public var room: Room?
     public var elements = 0
+    // The mesh gets finer where it matters until the answer stays the same
+    public var step = 1  // which answer this is
+    public var change: Double?  // how much it differs from the one before, 0.03 for 3%; none for the first
+    public var settled: Bool?  // none while a closer one is on its way
+    public var corner: [Double]?  // the sharp inside corner where the stress has no end
     public var seconds = 0.0
     public var passed: Bool?  // none without a rule, or when the part would break before it can pass
     public var notes: [String] = []

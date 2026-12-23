@@ -57,6 +57,7 @@ struct SimulationBody {
     let material: SimulationMaterial
     let shape: TriangleGrid  // the part itself, rounder than the mesh, which measures the room between two
     var glued = false  // to all it touches
+    var size = 0.0  // of the pieces of its first mesh, mm
     var start = 0  // the number of its first point among all bodies'
 }
 
@@ -87,7 +88,10 @@ struct SimulationGroup {
     static let film = 0.2  // mm: as far as glue reaches
     private static let back = 0.5  // mm that parts may be drawn into each other and still be found
 
-    init(_ main: SimulationProblem, _ body: SimulationBody, size: Double) { (self.main, bodies, self.size) = (main, [body], size) }
+    init(_ main: SimulationProblem, _ body: SimulationBody, size: Double) {
+        (self.main, bodies, self.size) = (main, [body], size)
+        bodies[0].size = size
+    }
 
     // links it to the bodies that are here already
     mutating func add(_ body: SimulationBody, reach: Double) {
@@ -148,6 +152,23 @@ struct SimulationGroup {
         let n = t.across, all = n.dot(n)
         let a = (t.c - t.b).cross(p - t.b).dot(n) / all, b = (t.a - t.c).cross(p - t.c).dot(n) / all, c = 1 - a - b
         return [a * (2 * a - 1), b * (2 * b - 1), c * (2 * c - 1), 4 * a * b, 4 * b * c, 4 * c * a]
+    }
+
+    // The links that push, taken from the nearest ones of another mesh of the same parts
+    func closed(like other: SimulationGroup, _ pushing: [Bool]) -> [Bool] {
+        func ends(_ group: SimulationGroup, _ link: SimulationLink) -> [String] { [group.bodies[link.first].name, group.bodies[link.second].name] }
+        func place(_ group: SimulationGroup, _ link: SimulationLink) -> V3 { let body = group.bodies[link.first]; return body.mesh.points[link.point - body.start] }
+        let before = Dictionary(grouping: other.links.indices.map { (ends: ends(other, other.links[$0]), at: place(other, other.links[$0]), way: other.links[$0].way, pushes: pushing[$0]) }, by: \.ends)
+        return links.map { link in
+            if link.glued { return true }
+            let at = place(self, link)
+            var best = Double.infinity, pushes = false
+            for old in before[ends(self, link)] ?? [] where old.way.dot(link.way) > 0.5 {
+                let d = old.at - at, far = d.dot(d)
+                if far < best { (best, pushes) = (far, old.pushes) }
+            }
+            return pushes
+        }
     }
 
     // all force that presses on the tested part, N
