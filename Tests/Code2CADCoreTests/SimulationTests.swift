@@ -71,14 +71,14 @@ import Testing
         #expect(spot.count > 1 && spot.allSatisfy { mesh.faces[$0] == 6 })
     }
 
-    @Test func aBiteBalancesAndOnePressDoesNot() throws {
+    @Test func aPinchBalancesAndOnePressDoesNot() throws {
         let mesh = try mesh(V3(100, 10, 4), 20, 4, 2)
         let top = place([50, 5, 4], [0, 0, 1], radius: 3), under = place([52, 5, 0], [0, 0, -1], radius: 3)
-        let bite = try problem(mesh, [SimulationPress(at: top, opposite: under, force: 500)])
-        #expect(bite.balanced && bite.presses.count == 2 && bite.fixed.count == 3)
-        #expect(Set(bite.fixed.map(\.point)).count == 3)
-        #expect((bite.presses[0].force + bite.presses[1].force).length < 1e-9)
-        #expect(bite.presses[0].force.z < -300)
+        let pinch = try problem(mesh, [SimulationPress(at: top, opposite: under, force: 500)])
+        #expect(pinch.balanced && pinch.presses.count == 2 && pinch.fixed.count == 3)
+        #expect(Set(pinch.fixed.map(\.point)).count == 3)
+        #expect((pinch.presses[0].force + pinch.presses[1].force).length < 1e-9)
+        #expect(pinch.presses[0].force.z < -300)
         #expect(throws: SimulationError.self) { try problem(mesh, [SimulationPress(at: top, force: 500)]) }
         let pressed = try problem(mesh, held: [place([0, 5, 2], [-1, 0, 0])], [SimulationPress(at: top, force: 500)])
         #expect(pressed.presses[0].force == V3(0, 0, -500))
@@ -91,9 +91,9 @@ import Testing
 
     @Test func shiftingAndTurningIsNoBending() throws {
         let mesh = try mesh(V3(100, 10, 4), 4, 2, 1)
-        let bite = try problem(mesh, [SimulationPress(at: place([50, 5, 4], [0, 0, 1], radius: 3), opposite: place([50, 5, 0], [0, 0, -1], radius: 3), force: 1)])
+        let pinch = try problem(mesh, [SimulationPress(at: place([50, 5, 4], [0, 0, 1], radius: 3), opposite: place([50, 5, 0], [0, 0, -1], radius: 3), force: 1)])
         let turned = mesh.points.map { V3(1, 2, 3) + V3(0.01, -0.02, 0.03).cross($0) }
-        #expect(bite.withoutDrift(turned).allSatisfy { $0.length < 1e-9 })
+        #expect(pinch.withoutDrift(turned).allSatisfy { $0.length < 1e-9 })
     }
 
     @Test func theRoomLeftIsMeasuredTheWayItMoves() throws {
@@ -101,10 +101,10 @@ import Testing
         let press = [SimulationPress(at: place([50, 5, 4], [0, 0, 1], radius: 3), force: 1)]
         let held = [place([0, 5, 2], [-1, 0, 0])]
         let solved = (moves: mesh.points.map { V3(0, 0, -0.03 * $0.x) }, stress: mesh.points.map { _ in 1.0 })  // 3 mm at the end
-        func result(_ z: Double, clear: String? = "battery", limit: Double? = nil, stress: Double = 1) throws -> SimulationResult {
+        func result(_ z: Double, clear: String? = "inside", limit: Double? = nil, stress: Double = 1) throws -> SimulationResult {
             let below = Triangle(a: V3(-500, -500, z), b: V3(500, -500, z), c: V3(0, 900, z))
             let test = SimulationTest(id: "a", name: "A", part: "bar", held: held, presses: press, limit: limit, clear: clear)
-            return try problem(mesh, held: held, press).result((solved.moves, solved.stress.map { _ in stress }), test: test, others: ["battery": [below]])
+            return try problem(mesh, held: held, press).result((solved.moves, solved.stress.map { _ in stress }), test: test, others: ["inside": [below]])
         }
         #expect(abs((try result(-5).room?.left ?? 0) - 2) < 1e-9)
         #expect(try result(-5).passed == true)
@@ -142,7 +142,7 @@ import Testing
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         #expect(try SimulationFile.load(folder) == SimulationFile())
-        let file = SimulationFile(materials: ["bar": SimulationMaterial.presets[1]], tests: [SimulationTest(id: "a", name: "Bite", part: "bar", held: [], presses: [SimulationPress(at: place([1, 2.1234, 3], [0, 0, 1], radius: 3), force: 500)], clear: "battery")])
+        let file = SimulationFile(materials: ["bar": SimulationMaterial.presets[1]], tests: [SimulationTest(id: "a", name: "Pinch", part: "bar", held: [], presses: [SimulationPress(at: place([1, 2.1234, 3], [0, 0, 1], radius: 3), force: 500)], clear: "inside")])
         try file.save(folder)
         #expect(try SimulationFile.load(folder) == file)
         try "{ not json".write(to: SimulationFile.file(in: folder), atomically: true, encoding: .utf8)
@@ -165,7 +165,7 @@ import Testing
         try process.run()
         process.waitUntilExit()
         let moved = try p.read(Data(contentsOf: folder.appendingPathComponent("bar.frd"))).moves.map(\.length).max() ?? 0
-        let formula = 10 * 1e6 / (3 * 1650 * 10 * 64 / 12.0)
+        let formula = 10 * 1e6 / (3 * p.material.stiffness * 10 * 64 / 12.0)
         #expect(abs(moved - formula) < 0.04 * formula)
     }
 }

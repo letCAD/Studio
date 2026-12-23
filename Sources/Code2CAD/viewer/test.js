@@ -1,4 +1,4 @@
-// Tests of the parts: how far one bends when it is pressed or bitten. A test is set up here by clicking the model and
+// Tests of the parts: how far one bends when it is pressed or pinched. A test is set up here by clicking the model and
 // kept in the project's simulation.json; the server has Gmsh and CalculiX solve it, and the bent part is drawn here.
 import * as THREE from 'three';
 
@@ -112,7 +112,7 @@ export function testing(ctx) {
   const round = v => v.toArray().map(n => +n.toFixed(4));
   const place = (piece, point, normal, radius) => ({ point: round(point), normal: round(normal), box: [round(piece.box.min), round(piece.box.max)], ...(radius && { radius }) });
 
-  // where the other jaw is: straight through the part and out of its far side, along an axis when the surface nearly faces one
+  // where the other side is: straight through the part and out of its far side, along an axis when the surface nearly faces one
   function opposite(piece, point, normal, radius) {
     const way = normal.clone().negate();
     for (const axis of ['x', 'y', 'z']) if (Math.abs(way[axis]) > 0.97) way.set(0, 0, 0)[axis] = Math.sign(-normal[axis]);
@@ -156,15 +156,15 @@ export function testing(ctx) {
   }
 
   function press(kind) {
-    const t = test(), radius = 3, force = t.presses[0]?.force ?? (kind === 'bite' ? 500 : 100);
-    const say = { bite: 'Click where a tooth presses, the other side is found for you', spot: 'Click the spot to press', face: 'Click the face to press' }[kind];
+    const t = test(), radius = 3, force = t.presses[0]?.force ?? 100;
+    const say = { pinch: 'Click one side, the other is found for you', spot: 'Click the spot to press', face: 'Click the face to press' }[kind];
     ask(say, t.part, (p, piece, point, normal) => {
       if (kind === 'face') t.presses.push({ at: p, force });
       else if (kind === 'spot') t.presses.push({ at: { ...p, radius }, force });
       else {
         const other = opposite(piece, point, normal, radius);
         if (other) t.presses.push({ at: { ...p, radius }, opposite: other, force });
-        else problem = 'There is nothing on the other side of that point to bite on';
+        else problem = 'There is nothing on the other side of that point to press on';
       }
       save();
     });
@@ -447,7 +447,7 @@ export function testing(ctx) {
         element('button', { textContent: '×', ariaLabel: 'Close', onclick: () => { hideResult(); draw(); } })),
       element('p', { className: kind, textContent: text }),
       element('ul', {}, ...[
-        r.squeeze !== undefined && row('Jaws come closer by', mm(r.squeeze) + was(r.squeeze, entry.before?.squeeze)),
+        r.squeeze !== undefined && row('Sides come closer by', mm(r.squeeze) + was(r.squeeze, entry.before?.squeeze)),
         row('Moves furthest', mm(r.most.value) + was(r.most.value, entry.before?.most?.value), 'At the white dot'),
         r.worst && row('Highest stress', `${mpa(r.worst.value)} of ${digits(material.strength, 0)} MPa`, `Away from what is held or pressed. ${material.name} takes about ${material.strength} MPa`),
       ].filter(Boolean)),
@@ -510,14 +510,14 @@ export function testing(ctx) {
       ]),
       element('h3', { textContent: 'Pressed' }),
       ...t.presses.map((p, i) => element('div', { className: 'place press' },
-        element('b', { textContent: p.opposite ? 'Bite, both sides' : p.at.radius ? 'Spot' : 'Whole face' }), again(`press ${i}`) || again(`opposite ${i}`), remove(() => t.presses.splice(i, 1)),
+        element('b', { textContent: p.opposite ? 'Pinch, both sides' : p.at.radius ? 'Spot' : 'Whole face' }), again(`press ${i}`) || again(`opposite ${i}`), remove(() => t.presses.splice(i, 1)),
         line(p.opposite ? 'Each side' : 'Force', number(p.force, v => { p.force = v; }), element('em', { textContent: `N, ${digits(p.force / 9.81, p.force < 98 ? 1 : 0)} kg` })),
         p.at.radius && line('Spot width', number(2 * p.at.radius, v => setRadius(p, v / 2)), element('em', { textContent: 'mm' })),
         !p.opposite && line('Way', choice(directions, p.direction?.join(',') ?? '', v => { if (v) p.direction = v.split(',').map(Number); else delete p.direction; }, 'Direction')))),
-      element('div', { className: 'buttons' }, button('+ Bite', () => press('bite')), button('+ Spot', () => press('spot')), button('+ Face', () => press('face'))),
+      element('div', { className: 'buttons' }, button('+ Pinch', () => press('pinch')), button('+ Spot', () => press('spot')), button('+ Face', () => press('face'))),
       element('h3', { textContent: 'Held still' }),
       ...t.held.map((p, i) => element('div', { className: 'place held' }, element('b', { textContent: `Face ${i + 1}` }), again(`held ${i}`), remove(() => t.held.splice(i, 1)))),
-      !t.held.length && element('p', { textContent: t.presses.length && t.presses.every(p => p.opposite) ? 'Nothing needed: the two sides of a bite hold it' : 'A press from one side needs a face that is held' }),
+      !t.held.length && element('p', { textContent: t.presses.length && t.presses.every(p => p.opposite) ? 'Nothing needed: the two sides of a pinch hold it' : 'A press from one side needs a face that is held' }),
       element('div', { className: 'buttons' }, button('+ Held face', hold)),
       element('h3', { textContent: 'Passes when' }),
       line('Moves at most', number(t.limit, v => { if (v === undefined) delete t.limit; else t.limit = v; }, { optional: true, placeholder: 'any' }), element('em', { textContent: 'mm' })),
@@ -548,7 +548,7 @@ export function testing(ctx) {
       element('ul'),  // the tests down to the open one, its settings, and the others
       t && editor(t),
       t && element('ul'),
-      !tests.length && element('p', { textContent: 'See how far a part bends when something presses or bites on it. Saved in simulation.json, so you can run it again after changing a size.' }),
+      !tests.length && element('p', { textContent: 'See how far a part bends when something presses or pinches it. Saved in simulation.json, so you can run it again after changing a size.' }),
       element('div', { className: 'buttons' }, button('New test', () => add(), { disabled: !!page.error }), tests.length > 1 && button('Run all', () => run(tests.filter(t => !lacks(t)).map(t => t.id)), { className: 'all' })),
     ].filter(Boolean));
     drawList();

@@ -12,7 +12,7 @@ Back to the [README](../README.md).
 - Thin lines along the parts' edges over the shaded faces, as CAD apps draw them, fainter where a fillet runs into its face
 - Pink marks on what a size changes, layers with transparency, a section cut, an exploded view, STL export
 - Checks: each part is one valid, watertight solid, and no two parts overlap
-- Tests of how far a part bends when it is pressed or bitten, set up by clicking the model, see [Tests](#tests)
+- Tests of how far a part bends when it is pressed or pinched, set up by clicking the model, see [Tests](#tests)
 - Requirements written in the code, such as a thinnest wall or the room around a battery, listed above the sliders with ✓ or ✗ after each exact build, and ✗ fails `c2c build` and CI
 
 ## Install
@@ -256,11 +256,11 @@ targets: [
 
 ## Tests
 
-How far does a part give when something presses or bites on it, and does it reach what is inside? Right-click a part and choose "Test how far it bends", or open Tests on the left. This is in the browser viewer only, the Mac app doesn't have it yet.
+How far does a part give when something presses or pinches it, and does it reach what is inside? Right-click a part and choose "Test how far it bends", or open Tests on the left. This is in the browser viewer only, the Mac app doesn't have it yet.
 
-- **Pressed:** "Bite" takes one click and finds the other side by itself, "Spot" is one round spot, "Face" a whole face. Each has its force in newtons.
-- **Held still:** the faces that can't move. A bite needs none, its two sides hold the part.
-- **Passes when:** nothing moves further than you allow, or the part doesn't reach another one, such as the battery.
+- **Pressed:** "Pinch" takes one click and finds the other side by itself, "Spot" is one round spot, "Face" a whole face. Each has its force in newtons.
+- **Held still:** the faces that can't move. A pinch needs none, its two sides hold the part.
+- **Passes when:** nothing moves further than you allow, or the part doesn't reach another one, such as one inside it.
 
 Run draws the part bent and coloured by how far it moves, or by its stress, with a white dot on the worst place. The bend is drawn at its real size; the slider enlarges it to show where the part gives, and says so with the real figure. After a size change the test is marked as old: run it again and the last figure is shown beside the new one.
 

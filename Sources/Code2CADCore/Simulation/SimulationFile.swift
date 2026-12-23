@@ -36,11 +36,11 @@ public struct SimulationMaterial: Codable, Equatable, Sendable {
 
     // round, typical figures for a solid part. A printed one is weaker across its layers, and one with infill gives more
     public static let presets = [
-        SimulationMaterial("Nylon PA12, laser sintered", stiffness: 1650, strength: 45, poisson: 0.4),
-        SimulationMaterial("PETG", stiffness: 1900, strength: 45, poisson: 0.38),
         SimulationMaterial("PLA", stiffness: 3000, strength: 50, poisson: 0.35),
+        SimulationMaterial("PETG", stiffness: 1900, strength: 45, poisson: 0.38),
         SimulationMaterial("ABS", stiffness: 2000, strength: 35, poisson: 0.37),
         SimulationMaterial("ASA", stiffness: 2000, strength: 40, poisson: 0.37),
+        SimulationMaterial("Nylon PA12, laser sintered", stiffness: 1650, strength: 45, poisson: 0.4),
         SimulationMaterial("Polycarbonate", stiffness: 2200, strength: 60, poisson: 0.38),
         SimulationMaterial("Aluminium 6061-T6", stiffness: 69000, strength: 275, poisson: 0.33),
         SimulationMaterial("Stainless steel 304", stiffness: 193000, strength: 205, poisson: 0.29),
@@ -52,7 +52,7 @@ public struct SimulationTest: Codable, Equatable, Sendable {
     public var id: String
     public var name: String
     public var part: String
-    public var held: [SimulationPlace]  // none when the presses balance each other, as a bite does
+    public var held: [SimulationPlace]  // none when the presses balance each other, as a pinch does
     public var presses: [SimulationPress]
     public var limit: Double?  // mm: passes when no point of the part moves further
     public var clear: String?  // a part that this one must not reach
@@ -81,7 +81,7 @@ public struct SimulationPlace: Codable, Equatable, Sendable {
 
 public struct SimulationPress: Codable, Equatable, Sendable {
     public var at: SimulationPlace
-    public var opposite: SimulationPlace?  // the other jaw: as much force, straight towards the first
+    public var opposite: SimulationPlace?  // the other side: as much force, straight towards the first
     public var force: Double  // N
     public var direction: [Double]?  // none for straight into the surface
 
@@ -125,7 +125,7 @@ public struct SimulationResult: Codable, Sendable {
     public var moves: [Double] = []  // x, y, z
     public var stress: [Double] = []  // MPa, von Mises
     public var most: Spot?  // the point that moves furthest
-    public var squeeze: Double?  // mm the two jaws come closer
+    public var squeeze: Double?  // mm the two sides come closer
     public var worst: Spot?  // the highest stress away from what is held or pressed
     public var held: [Found] = []
     public var presses: [Found] = []

@@ -27,14 +27,14 @@ struct SimulationProblem {
         held = test.held.enumerated().map { find($1, "held \($0)") }
         let found = test.presses.enumerated().map { i, press in (find(press.at, "press \(i)"), press.opposite.map { find($0, "opposite \(i)") }) }
         if !unclear.isEmpty { throw SimulationError("Some places can't be found on the part as it is now. Pick them again", unclear: unclear) }
-        guard !test.presses.isEmpty else { throw SimulationError("Nothing presses on the part. Add a press or a bite") }
+        guard !test.presses.isEmpty else { throw SimulationError("Nothing presses on the part. Add a press or a pinch") }
 
         for (i, press) in test.presses.enumerated() {
             guard press.force.isFinite, press.force > 0 else { throw SimulationError("A force has to be more than 0 N") }
             let (here, there) = found[i], shares = mesh.shares(here)
             if let there {  // along the line between the two, so that they balance each other
                 let others = mesh.shares(there), line = middle(others) - middle(shares)
-                guard line.length > 0.01 else { throw SimulationError("The two sides of a bite are in the same place") }
+                guard line.length > 0.01 else { throw SimulationError("The two sides of a pinch are in the same place") }
                 presses.append(Press(triangles: here, shares: shares, force: line.unit * press.force, opposite: false, index: i))
                 presses.append(Press(triangles: there, shares: others, force: line.unit * -press.force, opposite: true, index: i))
             } else {
