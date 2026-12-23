@@ -339,13 +339,13 @@ final class Server<D: Design>: @unchecked Sendable {
         if !waiting { rebuild(values) }
     }
 
-    // the page can only swap numbers for numbers or colours for colours, and only if the files still have the old ones there. All of them or none
+    // the page can only swap numbers for numbers, true for false or colours for colours, and only if the files still have the old ones there. All of them or none
     private func change(_ edits: [NumberEdit]) -> Bool {
         var before: [String: String] = [:]
         var after: [String: [String]] = [:]
         for edit in edits {
             let color = edit.old.wholeMatch(of: /#[0-9A-Fa-f]{6}/) != nil && edit.new.wholeMatch(of: /#[0-9A-Fa-f]{6}/) != nil
-            guard code[edit.file] != nil, edit.swapsNumbers || color else { return false }
+            guard code[edit.file] != nil, edit.swapsValues || color else { return false }
             if after[edit.file] == nil {
                 guard let text = try? String(contentsOf: sources.appendingPathComponent(edit.file), encoding: .utf8) else { return false }
                 before[edit.file] = text

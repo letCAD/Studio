@@ -143,12 +143,14 @@ func build(draft: Bool, only: Set<String>? = nil) throws -> Assembly {
 ```swift
 struct Body {
     var width = 40   // 10...100
-    var rounded = 1  // toggle: Rounded corners
+    var rounded = true
     var screw = 4    // 3, 4, 5, 6, 8 Screw size
 }
 ```
 
-That's `// <min>...<max> <Label>`, `// toggle: <Label>` for a 0 or 1 checkbox, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. The struct name is the group, unless you name another in front of the label: `// 3, 4, 5 Screw: Diameter`. Write `// advanced: 0...0.5 Slip fit` for a tuning size: it is folded away under **Advanced** at the end of its group until you open it. Only the properties marked like this become sliders.
+That's `// <min>...<max> <Label>`, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. The struct name is the group, unless you name another in front of the label: `// 3, 4, 5 Screw: Diameter`. Write `// advanced: 0...0.5 Slip fit` for a tuning size: it is folded away under **Advanced** at the end of its group until you open it. Only the numbers marked like this become sliders.
+
+A `var` that is `true` or `false` is a switch, without a comment, and your code can say `if rounded { … }`. Flipping it writes `true` or `false` into the code. Its name is the label; `// toggle: Rounded corners` gives it another, and `// advanced` folds it away. Make it a `let` or `private` to keep it out of the viewer. Older models with a number that is 0 or 1, `var rounded = 1  // toggle`, still get their switch.
 
 `var width = 40` is a size, and stays one when a slider writes 40.5 into it; `var width: Double = 40` works as well. In a file that doesn't import LetCAD, write `40.0` or the type, because Swift makes a bare `40` an `Int` there.
 

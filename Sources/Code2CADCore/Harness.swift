@@ -299,10 +299,11 @@ private func runnerMain(_ project: Project, code2cad: URL, live: Bool = false) t
     var sizes: [String] = []
     for mark in ordered(scan.marks, groups: config.groups) {
         guard let path = scan.path(to: mark.owner, from: model) else {
+            if mark.isPlain { continue }
             problems.append("\(mark.file): \(mark.owner) is not a `var x = \(mark.owner)()` in \(model), so \(mark.field) can't be changed")
             continue
         }
-        let keyPath = "\\.\((path + [mark.field]).joined(separator: "."))"
+        let keyPath = "\\.\((path + [mark.field]).joined(separator: "."))"  // a Bool has a `toggle` of its own
         sizes.append(parameter(mark, keyPath))
     }
     let axes = (config.anchors ?? [:]).sorted { $0.key < $1.key }

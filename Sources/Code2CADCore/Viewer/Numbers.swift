@@ -4,12 +4,14 @@ import Foundation
 // to `.rounded(4)`. A second copy of the model is compiled with every such number asked for by its place in the code
 // (as Xcode's previews do), so the running program can be told new ones and describes the model again, without a compile.
 // It follows a number wherever the code takes it: through formulas, loops and other parts' sizes.
+// A `true` or `false` given to a property or an argument's default, `var round = true`, is told the same way
 
 // one file, read as Swift enough to find its numbers
 public struct NumberCode: Sendable, Equatable {
     public struct Number: Sendable, Equatable {
         public let range: Range<Int>  // in UTF-8
-        public let text: String  // "-0.4", with its sign when it's its own
+        public let text: String  // "-0.4", with its sign when it's its own; or "true"
+        var isBool: Bool { text == "true" || text == "false" }
         public let live: Bool  // false where the program can't be told another: patterns, attributes, values made only once
     }
     public private(set) var numbers: [Number] = []
@@ -38,7 +40,7 @@ public struct NumberCode: Sendable, Equatable {
         var at = 0
         for (i, number) in numbers.enumerated() where number.live {
             out += bytes[at..<number.range.lowerBound]
-            let name = number.text.contains { ".eE".contains($0) } ? "code2cadDecimal" : "code2cadWhole"
+            let name = number.isBool ? "code2cadFlag" : number.text.contains { ".eE".contains($0) } ? "code2cadDecimal" : "code2cadWhole"
             out += Array("\(name)(\(first + i), ".utf8) + bytes[number.range] + [UInt8(ascii: ")")]
             at = number.range.upperBound
         }
@@ -130,7 +132,15 @@ public struct NumberCode: Sendable, Equatable {
                         (levels[n].isStatic, levels[n].staticNext, levels[n].assigned) = (levels[n].staticNext, false, false)
                     }
                 }
-                kept += bytes[i..<j]
+                // only right after a `=`: Swift reads some others itself, like the one of `while true`
+                if name == "true" || name == "false", kept.last(where: { !space($0) }) == UInt8(ascii: "=") {
+                    let level = levels[levels.count - 1]
+                    let once = level.assigned && (levels.count == 1 || level.isStatic)
+                    numbers.append(Number(range: i..<j, text: name, live: !(level.frozen || once || level.pattern || directive)))
+                    kept.append(2)
+                } else {
+                    kept += bytes[i..<j]
+                }
                 i = j
             } else {
                 let n = levels.count - 1
@@ -253,6 +263,13 @@ public struct LiveCode: Sendable, Equatable {
     func code2cadDecimal<T: ExpressibleByFloatLiteral>(_ place: Int, _ written: T) -> T {
         guard !code2cadNumbers.isEmpty, let text = code2cadNumbers[place] else { return written }
         return code2cadTold(text, written)
+    }
+
+    func code2cadFlag<T: ExpressibleByBooleanLiteral>(_ place: Int, _ written: T) -> T {
+        guard !code2cadNumbers.isEmpty, let text = code2cadNumbers[place] else { return written }
+        if let told = (text == "true") as? T { return told }
+        code2cadMissed = true
+        return written
     }
 
     private func code2cadTold<T>(_ text: String, _ written: T) -> T {

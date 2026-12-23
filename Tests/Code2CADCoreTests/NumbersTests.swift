@@ -33,6 +33,13 @@ import Testing
         #expect(live(#"func f() { g("\(h("a", 1)) 2", 3) /* 4 /* 5 */ */ }"#) == ["3"])
     }
 
+    @Test func aSwitchIsToldToo() {
+        #expect(changes("struct A { var a = true\n var b: Bool = false }", "struct A { var a = false\n var b: Bool = false }") == [0: "false"])
+        #expect(changes("struct A { var a = true }", "struct A { var a = 1 }") == nil)
+        #expect(live("struct A { static let a = true\n func f(_ b: Bool = false) { while true { g(h: true) } } }") == ["false"])
+        #expect(LiveCode(["A.swift": "struct A { var a = true }"]).asking() == ["A.swift": "struct A { var a = code2cadFlag(0, true) }"])
+    }
+
     @Test func codeThatAsks() {
         #expect(LiveCode(["B.swift": "f(2, -1.5)", "A.swift": "g(1)", "code2cad.json": "3", "main.swift": "h(9)"]).asking()
             == ["A.swift": "g(code2cadWhole(0, 1))", "B.swift": "f(code2cadWhole(1, 2), code2cadDecimal(2, -1.5))"])
