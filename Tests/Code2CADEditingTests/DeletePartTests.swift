@@ -88,4 +88,36 @@ import Testing
         #expect(done["Parts.swift"] == "import LetCAD\n\n// For two.\nlet w = 2.0\n\nstruct Cup: Solid {\n    var body: some Solid { Box(w) }\n}\n")
         #expect(done["Assembly.swift"]?.contains("{ Cup(); }") == true, "\(done["Assembly.swift"]!)")
     }
+
+    private func refer(_ files: [String: String], _ part: String, ghosts: Set<String> = ["battery"], _ parts: [String: String] = ["cup": "Cup", "cap": "Cap", "battery": "Battery"]) -> ReferenceAnswer {
+        referencePart(DeleteRequest(part: part, module: "box", parts: parts.map { .init(name: $0.key, owner: $0.value) }, printed: parts.keys.filter { !ghosts.contains($0) },
+                                    code: files.filter { $0.key.hasSuffix("swift") }.sorted { $0.key < $1.key }.map { .init(path: $0.key, text: $0.value) }, config: nil, tests: nil))
+    }
+
+    @Test func referenceAndBack() throws {
+        let made = try #require(refer(files, "battery").changed)
+        let after = try #require(made.edits.first?.applied(to: assembly))
+        #expect(after == assembly.replacing(".ghost()  // bought", with: "  // bought"))
+        #expect(made.edits.first?.reversed.applied(to: after) == assembly)
+        var other = files
+        other["Assembly.swift"] = after
+        #expect(refer(other, "battery", ghosts: []).changed?.edits.first?.applied(to: after) == assembly)
+
+        let cap = try #require(refer(files, "cap").changed)
+        #expect(cap.edits.first?.applied(to: assembly) == assembly.replacing(".offset(z: 3)", with: ".offset(z: 3).ghost()"))
+        #expect(cap.isReference && cap.notes.count == 1 && cap.place == .init(file: "Assembly.swift", line: 10))
+    }
+
+    @Test func notAReference() {
+        func problem(_ line: String, _ part: String = "cap", ghosts: Set<String> = ["battery"]) -> String {
+            var other = files
+            other["Assembly.swift"] = assembly.replacing("        Cap()\n            .offset(z: 3)\n", with: "        \(line)\n")
+            return refer(other, part, ghosts: ghosts).problem ?? "none"
+        }
+        #expect(problem("Cap().ghost(\"lid\")", ghosts: ["battery", "cap"]).contains("name or a colour"))
+        #expect(problem("Cap().part(\"lid\")").contains(".part"))
+        #expect(problem("Group { Cap() }").contains("inside Group"))
+        #expect(problem("Cap()", ghosts: ["battery", "cup"]).contains("only part you make"))
+        #expect(problem("Cap()", ghosts: ["battery", "cap"]).contains("isn't on its line"))
+    }
 }

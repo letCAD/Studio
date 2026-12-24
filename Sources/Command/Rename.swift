@@ -25,3 +25,11 @@ func delete() -> Never {
     FileHandle.standardOutput.write(answer)
     exit(0)
 }
+
+// a DeleteRequest too, for a ReferenceAnswer
+func reference() -> Never {
+    guard let asked = try? JSONDecoder().decode(DeleteRequest.self, from: FileHandle.standardInput.readDataToEndOfFile()),
+          let answer = try? JSONEncoder().encode(referencePart(asked)) else { exit(1) }
+    FileHandle.standardOutput.write(answer)
+    exit(0)
+}

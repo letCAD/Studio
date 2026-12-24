@@ -1185,6 +1185,16 @@ final class Server<D: Design>: @unchecked Sendable {
         }
     }
 
+    // Makes a part one that is only shown, or one that is made again: `.ghost()` on its lines in the assembly
+    private func reference(_ part: String, _ connection: NWConnection) {
+        editing(connection, "reference", known: "CODE2CAD_REFERENCES") { report, code, config, tests in
+            DeleteRequest(part: part, module: project.module, parts: (report.parts + report.references).map { .init(name: $0.name, owner: $0.owner) }, printed: report.parts.map(\.name),
+                          code: code, config: config, tests: tests)
+        } done: { [self] (answer: ReferenceAnswer) in
+            answer.problem ?? answer.changed.flatMap { change($0.edits, parts: [:]) }
+        }
+    }
+
     // `.chamfer(1, edges: .top)` at the end of the body of the struct that makes a part, for edges clicked on the model
     private func bevel(_ asked: BevelRequest, _ connection: NWConnection) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
@@ -1489,6 +1499,11 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             delete(part, connection)
+        case ("POST", "/reference"):
+            guard headers["content-type"] == "application/json", let part = try? JSONDecoder().decode([String: String].self, from: body)["part"] else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            reference(part, connection)
         case ("POST", "/bevel"):
             guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(BevelRequest.self, from: body) else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))

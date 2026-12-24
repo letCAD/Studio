@@ -326,6 +326,7 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 .menu button span, .menu-row span { flex: 1; }
 .menu svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--dim); stroke-width: 1.3px; stroke-linecap: round; stroke-linejoin: round; }
 .menu svg * { vector-effect: non-scaling-stroke; }
+.menu .dashed svg { stroke-dasharray: 2.2 2.4; }
 .menu svg .dot { fill: var(--dim); stroke: none; }
 .menu button:hover:enabled svg, .menu button:focus-visible svg { stroke: currentColor; }
 .menu button:disabled svg { opacity: .5; }

@@ -564,6 +564,10 @@ function openMenu(name, e) {
   drawMenu();
   checkName();
   $('isolate').lastChild.textContent = isolated?.part === name ? 'Show all' : 'Isolate';
+  const isReference = !!shown.report?.references.some(p => p.name === name);
+  $('reference').lastChild.textContent = isReference ? 'Make this part' : 'Use as reference only';
+  $('reference').title = isReference ? 'A part you make: exported, checked and tested' : 'Only shown, not made: the other parts are still checked against it';
+  $('reference').classList.toggle('dashed', !isReference);
   menu.hidden = false;
   menu.style.left = `${Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)}px`;
   menu.style.top = `${Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)}px`;
@@ -606,6 +610,7 @@ $('rename').onclick = () => {
   $('menu').hidden = true;
   renamer.open(exportName, { left: at.left + 15, top: at.top + 13 });
 };
+$('reference').onclick = () => { $('menu').hidden = true; referPart(exportName); };
 $('delete-part').onclick = () => { $('menu').hidden = true; deletePart(exportName); };
 $('test-part').onclick = () => { $('menu').hidden = true; tester.add(exportName); };
 $('export-stl').onclick = () => download('stl');
@@ -834,6 +839,24 @@ function deletePart(part) {
     await deleted(shows, `Deleted ${label}. ⌘Z brings it back`);
   }).catch(() => picker.say(`${label} isn't deleted, the builder isn't running`));
 }
+// a part that is made becomes one that is only shown, or the other way round
+function referPart(part) {
+  if (shown.report?.focus) return picker.say('Show all parts first, then change it');
+  const label = part.replaceAll(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase());
+  steps = steps.then(async () => {
+    const problem = await saveAll();
+    if (problem) return picker.say(`${label} isn't changed: ${problem}`);
+    const reply = await post('/reference', { part });
+    if (!reply.ok) return picker.say(`${label} isn't changed. ${reply.status === 409 ? await reply.text() : 'Restart c2c, then reload: the one running is older than this page'}`);
+    const { edits, isReference, place, notes } = (await reply.json()).changed;
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, refers: true }], []);
+    await loadCode(codeVersion);
+    const line = code.get(place.file)?.split('\n')[place.line - 1];
+    if (line) showCode(place.file, line);
+    const text = `${label} is now ${isReference ? 'only for reference' : 'a part you make'}. ⌘Z undoes it`;
+    if (notes.length) picker.say([text, ...notes].join('. ')); else sayShortly(text);
+  }).catch(() => picker.say(`${label} isn't changed, the builder isn't running`));
+}
 async function deleted(shows, text) {
   added = undefined;
   select();
@@ -868,7 +891,7 @@ async function writeBevel(asked) {
   return problem;
 }
 async function stepRename(step, back) {
-  const not = !step.added && !step.bevel && !step.deleted ? 'Not renamed' : back ? 'Not undone' : 'Not redone';
+  const not = !step.added && !step.bevel && !step.deleted && !step.refers ? 'Not renamed' : back ? 'Not undone' : 'Not redone';
   const typed = step.edits.map(e => (back ? e.to ?? e.file : e.file).split('/').pop()).find(f => drafts.has(f));
   if (typed) { notice = `Save or discard what you typed in ${typed} first`; return false; }
   await tester.allSaved();

@@ -1,6 +1,6 @@
 import Foundation
 
-// What the viewer's server asks `c2c delete`, as JSON on its input, and what that answers, as for a RenameRequest
+// What the viewer's server asks `c2c delete` and `c2c reference`, as JSON on its input, and what they answer, as for a RenameRequest
 public struct DeleteRequest: Codable, Sendable {
     public var part: String
     public var module: String
@@ -31,4 +31,18 @@ public struct DeleteAnswer: Codable, Sendable, Equatable {
     public var place: Place?  // and the code that is in the way
     public var deleted: Deleted?
     public init(problem: String? = nil, place: Place? = nil, deleted: Deleted? = nil) { (self.problem, self.place, self.deleted) = (problem, place, deleted) }
+}
+
+// a part that is made becomes one that is only shown, or the other way round
+public struct ReferenceAnswer: Codable, Sendable, Equatable {
+    public struct Changed: Codable, Sendable, Equatable {
+        public var edits: [FileEdit]
+        public var isReference: Bool  // what it is now
+        public var place: DeleteAnswer.Place  // its first line in an assembly
+        public var notes: [String]  // what was left alone and matters
+        public init(edits: [FileEdit], isReference: Bool, place: DeleteAnswer.Place, notes: [String]) { (self.edits, self.isReference, self.place, self.notes) = (edits, isReference, place, notes) }
+    }
+    public var problem: String?  // why not
+    public var changed: Changed?
+    public init(problem: String? = nil, changed: Changed? = nil) { (self.problem, self.changed) = (problem, changed) }
 }

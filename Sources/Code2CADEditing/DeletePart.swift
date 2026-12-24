@@ -10,12 +10,12 @@ public func deletePart(_ asked: DeleteRequest) -> DeleteAnswer {
     do { return DeleteAnswer(deleted: try Deleting(asked).answer()) } catch let used as StillUsed { return DeleteAnswer(problem: used.text, place: used.place) } catch let refusal as Refusal { return DeleteAnswer(problem: refusal.text) } catch { return DeleteAnswer(problem: "\(error)") }
 }
 
-private struct StillUsed: Error {
+struct StillUsed: Error {
     let text: String
     let place: DeleteAnswer.Place
 }
 
-private struct Deleting {
+struct Deleting {
     let asked: DeleteRequest
     let names: SwiftNames
     let bytes: [[UInt8]]
@@ -34,7 +34,7 @@ private struct Deleting {
         })
     }
 
-    private struct Cut {
+    struct Cut {
         var range: Range<Int>
         var new = ""
     }
@@ -107,7 +107,7 @@ private struct Deleting {
     // MARK: - what a use of it is
 
     // the struct, or an extension of it, that this name is the name of
-    private func ownCode(_ token: Syntax) -> Syntax? {
+    func ownCode(_ token: Syntax) -> Syntax? {
         if let own = token.parent?.as(StructDeclSyntax.self), own.name.id == token.id { return Syntax(own) }
         var node = token.parent
         while let at = node, at.is(IdentifierTypeSyntax.self) || at.is(MemberTypeSyntax.self) { node = at.parent }
@@ -115,13 +115,13 @@ private struct Deleting {
     }
 
     // the call `Cup(…)` of this name
-    private func call(of token: Syntax) -> FunctionCallExprSyntax? {
+    func call(of token: Syntax) -> FunctionCallExprSyntax? {
         token.parent?.parent?.as(FunctionCallExprSyntax.self).flatMap { $0.calledExpression.id == token.parent?.id ? $0 : nil }
     }
 
     // the line of an assembly that is only this part, with what is done to it: `Cup(radius: 3).offset(z: 2)`. A property of
     // it, `Cup().lid`, is something else
-    private func line(_ start: Syntax?, called: Bool) -> CodeBlockItemSyntax? {
+    func line(_ start: Syntax?, called: Bool) -> CodeBlockItemSyntax? {
         guard var node = start, node.is(DeclReferenceExprSyntax.self) || node.is(MemberAccessExprSyntax.self) else { return nil }
         if called {
             guard let call = node.parent?.as(FunctionCallExprSyntax.self), call.calledExpression.id == node.id else { return nil }
@@ -158,7 +158,7 @@ private struct Deleting {
     }
 
     // `var cup = Cup()`, `let cup: Cup` or `var cup: Cup { … }`
-    private func holder(of token: Syntax, _ type: String) -> (name: TokenSyntax, item: Syntax, holds: ClosureExprSyntax?)? {
+    func holder(of token: Syntax, _ type: String) -> (name: TokenSyntax, item: Syntax, holds: ClosureExprSyntax?)? {
         var node = token.parent
         while let at = node, !at.is(VariableDeclSyntax.self) {
             if at.is(ClosureExprSyntax.self) || at.is(MemberBlockSyntax.self) { return nil }
@@ -232,7 +232,7 @@ private struct Deleting {
     }
 
     // `@PartsBuilder var content: Parts`
-    private func takesParts(_ type: String) -> Bool {
+    func takesParts(_ type: String) -> Bool {
         names.files.flatMap { $0.tree.statements }.compactMap { $0.item.as(StructDeclSyntax.self) }.filter { SwiftNames.plain($0.name) == type }
             .flatMap { $0.memberBlock.members }.compactMap { $0.decl.as(VariableDeclSyntax.self) }
             .contains { $0.attributes.trimmedDescription.contains("Builder") }
@@ -316,12 +316,12 @@ private struct Deleting {
 
     // MARK: - places in a file
 
-    private func start(_ node: some SyntaxProtocol) -> Int { node.positionAfterSkippingLeadingTrivia.utf8Offset }
-    private func end(_ node: some SyntaxProtocol) -> Int { node.endPositionBeforeTrailingTrivia.utf8Offset }
-    private func range(_ node: some SyntaxProtocol) -> Range<Int> { start(node)..<end(node) }
-    private func inside(_ cuts: [Cut], _ node: Syntax) -> Bool { cuts.contains { $0.new.isEmpty && $0.range.contains(start(node)) } }
-    private func text(_ i: Int, _ range: Range<Int>) -> String { String(decoding: bytes[i][range], as: UTF8.self) }
-    private func file(_ path: String) -> String { (path as NSString).lastPathComponent }
+    func start(_ node: some SyntaxProtocol) -> Int { node.positionAfterSkippingLeadingTrivia.utf8Offset }
+    func end(_ node: some SyntaxProtocol) -> Int { node.endPositionBeforeTrailingTrivia.utf8Offset }
+    func range(_ node: some SyntaxProtocol) -> Range<Int> { start(node)..<end(node) }
+    func inside(_ cuts: [Cut], _ node: Syntax) -> Bool { cuts.contains { $0.new.isEmpty && $0.range.contains(start(node)) } }
+    func text(_ i: Int, _ range: Range<Int>) -> String { String(decoding: bytes[i][range], as: UTF8.self) }
+    func file(_ path: String) -> String { (path as NSString).lastPathComponent }
     private func lineStart(_ i: Int, _ at: Int) -> Int { bytes[i][..<at].lastIndex(of: 10).map { $0 + 1 } ?? 0 }
     // past the end of the line
     private func lineEnd(_ i: Int, _ at: Int) -> Int { bytes[i][at...].firstIndex(of: 10).map { $0 + 1 } ?? bytes[i].count }
@@ -366,7 +366,7 @@ private struct Deleting {
 
     // MARK: - the model after it
 
-    private func root(_ code: [(String, String)]) throws -> ModelRoot? {
+    func root(_ code: [(String, String)]) throws -> ModelRoot? {
         let named = asked.config.flatMap { try? JSONDecoder().decode(Config.self, from: Data($0.text.utf8)) }?.model
         return try ModelRoot.find(in: Dictionary(code.filter { file($0.0) != "main.swift" }, uniquingKeysWith: { a, _ in a }), named: named)
     }
