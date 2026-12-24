@@ -103,7 +103,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     func layer(_ name: String, printed: Bool) -> String {
         if let rule = config.layers?.first(where: { $0.parts.contains { matches($0, name) } }) { return rule.label }
         if let owner = a.owners?[name] {  // a layer for each part, whose code is its struct
-            let label = words(name.replacingOccurrences(of: "-", with: " "))
+            let label = partLabel(name)
             if !layers.contains(where: { $0.label == label }) {
                 layers.append(Layer(label: label, color: paints[name]?.rgb ?? (printed ? 0x5b8ec4 : 0xd9c65a), printed: printed, visible: true,
                                     file: structs[owner], find: structs[owner].map { _ in "struct \(owner)" }))

@@ -312,6 +312,8 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 .menu button { border-color: transparent; box-shadow: none; text-align: left; height: 30px; padding: 0 8px; }
 .menu[hidden], .menu small:empty { display: none; }
 .menu small { padding: 4px 8px; color: var(--dim); }
+#rename-box input { width: 100%; height: 28px; font-size: 12.5px; }
+#rename-box input[hidden] { display: none; }
 #offline { position: absolute; z-index: 1; top: 40%; left: 50%; transform: translate(-50%, -50%); width: min(380px, 90%); padding: 18px 20px; border: 1px solid light-dark(#fecaca, #7f1d1d); border-radius: 12px; background: var(--bg); box-shadow: var(--shadow); }
 #offline strong { display: block; font-size: 14px; font-weight: 600; color: var(--bad); margin-bottom: 4px; }
 #offline code { padding: 1px 5px; border-radius: 4px; background: var(--muted); font-size: 12px; }

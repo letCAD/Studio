@@ -8,6 +8,7 @@ Back to the [README](../README.md).
 - Colours in the code too, `let color = "#e8994a"`, changed with a colour picker without a rebuild
 - Click an edge or a face to get its rule: with the caret in a `.rounded` or `.chamfered`, ⌥-click the model and the call gets the shortest rule that takes those edges, such as `.of("hole").at(.top)`, written by what the edges are so it still takes them when the sizes change
 - The code next to the model: click a part to see its code, click a number to change it. Moving a slider writes its value into your Swift file when you let go, so git shows the file as changed (⌘Z undoes)
+- Double-click a part's name in the list, or right-click it, to rename it: its struct, its file, `code2cad.json`, `simulation.json` and the `requirement` marks change with it (⌘Z undoes it all)
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page
 - Thin lines along the parts' edges over the shaded faces, as CAD apps draw them, fainter where a fillet runs into its face
 - Pink marks on what a size changes, layers with an opacity slider, a section cut, an exploded view, STL export

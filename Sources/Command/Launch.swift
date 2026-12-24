@@ -28,6 +28,7 @@ func startRunner(_ project: Project, _ arguments: [String]) -> Never {
     // the viewer's Open comes back to this command
     if let me = Bundle.main.executablePath { setenv("CODE2CAD_COMMAND", me, 1) }
     setenv("CODE2CAD_SIMULATES", "1", 1)  // an older c2c doesn't know `simulate`, and would show the project again instead
+    setenv("CODE2CAD_RENAMES", "1", 1)  // nor `rename`
     become(project.runner.path, arguments)
     print("FAILED: could not start \(project.runner.path)")
     exit(1)

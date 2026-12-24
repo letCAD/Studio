@@ -72,7 +72,7 @@ public enum SwiftColors {
     static let modifiers = words("some any open final lazy weak unowned mutating nonmutating override required convenience indirect dynamic async actor package nonisolated")
     static let accessors = words("get set willSet didSet")
 
-    static let systemGlobals = words("""
+    public static let systemGlobals = words("""
         Int Int8 Int16 Int32 Int64 UInt UInt8 UInt16 UInt32 UInt64 Double Float CGFloat Bool String Character Substring Array Dictionary Set Optional \
         Range ClosedRange Void Any AnyObject Never Result Error Codable Encodable Decodable Hashable Equatable Comparable Identifiable CaseIterable \
         Sendable RawRepresentable CustomStringConvertible ExpressibleByFloatLiteral ExpressibleByIntegerLiteral ExpressibleByStringLiteral Sequence \

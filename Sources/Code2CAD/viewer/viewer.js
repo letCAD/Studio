@@ -5,6 +5,7 @@ import { SketchView } from './sketch.js';
 import { creases, edgeLines, lineColor, strengths } from './edges.js';
 import { picking } from './pick.js';
 import { testing } from './test.js';
+import { renaming } from './rename.js';
 
 const $ = id => document.getElementById(id);
 
@@ -206,6 +207,7 @@ function paintColors() {
   for (const g of groups) {
     if (!g.swatch) continue;
     const mine = pieces.filter(p => p.group === g);
+    g.row.querySelector('span').title = mine.length === 1 ? 'Double-click to rename' : 'To rename one of these parts, right-click it on the model';
     g.mark = markOf(view.colors.layers[g.label]);
     const shown = g.mark ? hex(g.mark.value) : mine[0]?.tint ?? g.color;
     g.shown = `#${shown.toString(16).padStart(6, '0')}`;
@@ -536,12 +538,15 @@ renderer.domElement.addEventListener('pointerup', e => {
 
 let exportName; // part the menu is open for
 let shown = {}; // state of the model on screen
+let nameProblem = ''; // why the part the menu is open for can't be renamed
 
 function openMenu(name, e) {
   exportName = name;
   const menu = $('menu');
   menu.firstChild.textContent = name.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
+  nameProblem = '';
   drawMenu();
+  checkName();
   $('isolate').textContent = isolated?.part === name ? 'Show all' : 'Isolate';
   menu.hidden = false;
   menu.style.left = `${Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)}px`;
@@ -549,13 +554,24 @@ function openMenu(name, e) {
   $('export-stl').focus();
 }
 
+// asked again when the state changes while the menu is open: a part can be renamed as soon as the model is built
+function checkName() {
+  const name = exportName;
+  renamer.check(name).then(({ problem }) => {
+    if (exportName !== name || (problem ?? '') === nameProblem) return;
+    nameProblem = problem ?? '';
+    drawMenu();
+  });
+}
+
 // a draft has no threads, so only the exact model can be exported
 function drawMenu() {
+  $('rename').disabled = !!nameProblem;
   const { report, building } = shown;
   const ready = report && !report.draft && building !== 'code' && building !== 'draft';
   $('export-stl').disabled = $('export-step').disabled = !ready;
   $('menu').lastChild.textContent = !ready ? (building ? 'Ready when the exact model is built' : 'Press Rebuild first, this is only a draft')
-    : report.problems.length ? 'Some checks failed, see the list on the left' : '';
+    : nameProblem || (report.problems.length ? 'Some checks failed, see the list on the left' : '');
 }
 
 // a part's file in a URL: its name can have a space, # or %
@@ -569,6 +585,11 @@ function download(kind) {
   $('menu').hidden = true;
 }
 $('isolate').onclick = () => { $('menu').hidden = true; isolate({ part: exportName }); };
+$('rename').onclick = () => {
+  const at = $('menu').getBoundingClientRect();
+  $('menu').hidden = true;
+  renamer.open(exportName, { left: at.left + 15, top: at.top + 13 });
+};
 $('test-part').onclick = () => { $('menu').hidden = true; tester.add(exportName); };
 $('export-stl').onclick = () => download('stl');
 $('export-step').onclick = () => download('step');
@@ -634,6 +655,7 @@ async function show(state) {
   }
   if (shownId !== report.id) return [...loaded, ...overlapShapes].forEach(g => g.dispose());
   const first = pieces.length === 0;
+  if (state.current !== false) followNames();
   makeLayers(report);
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], lines[i], i + 1));
@@ -652,6 +674,83 @@ async function show(state) {
   drawMarks();
   tester.model(report);
   if (first) look(new THREE.Vector3(...(report.views[0]?.direction ?? [1, -1.3, 0.8])));
+}
+
+// ---- a part's name, changed in the code by the server: one step of the undo history, whatever number of files it is in
+
+const renamer = renaming({ post: (...a) => post(...a), rename: renamePart });
+let newNames = [];  // { parts, labels } of renames the model on screen was built before
+const newFiles = new Map();  // the model's files with another name, until the code is read again
+
+// gives what is wrong, or nothing
+async function renamePart(part, to) {
+  let problem;
+  steps = steps.then(async () => {
+    // what is typed or tried here goes into the files first, so that nothing is lost
+    notice = '';
+    for (const name of [...drafts.keys()]) if (!(await saveDraft(name))) { problem = notice; return; }
+    clearTimeout(writeTimer);
+    const edits = unsaved();
+    if (edits.length) {
+      if (!(await saveNumbers(edits))) { problem = notice; return; }
+      keepHistory([...history.undo, edits], []);
+    }
+    await tester.allSaved();
+    const reply = await post('/rename', { part, to });
+    if (!reply.ok) { problem = reply.status === 409 ? await reply.text() : 'Restart the viewer to rename parts'; return; }
+    const { rename } = await reply.json();
+    if (!rename) return;  // the same name
+    keepHistory([...history.undo, { renamed: true, ...rename }], []);
+    notice = (rename.notes ?? []).join('. ');
+    renamed(rename);
+  }).catch(() => { problem = "The builder isn't running"; });
+  await steps;
+  return problem;
+}
+
+// The files have the new name now, the model when it's built. The page goes on with the same part, file and folds
+function renamed({ parts, labels, files, type }) {
+  newNames.push({ parts, labels });
+  for (const [old, name] of Object.entries(files ?? {})) {
+    newFiles.set(old, name);
+    if (drafts.has(old)) { drafts.set(name, drafts.get(old)); drafts.delete(old); }  // typed since: saving it says that the file changed
+  }
+  if (type) {
+    const [old, name] = type;
+    shownLine = shownLine?.replace(new RegExp(`(struct|extension) ${old}(?![\\p{L}\\p{N}_])`, 'u'), `$1 ${name}`);
+    for (const s of document.querySelectorAll('#sizes > details > summary')) if (s.textContent === old) s.textContent = name;
+    if (openAdvanced.delete(old)) openAdvanced.add(name);
+  }
+  for (const g of groups) {
+    const span = g.row?.querySelector('span');
+    if (span) span.textContent = labels[span.textContent] ?? span.textContent;
+  }
+  tester.renamed(parts);
+  drawFolders();
+}
+async function stepRename(step, back) {
+  const typed = step.edits.map(e => (back ? e.to ?? e.file : e.file).split('/').pop()).find(f => drafts.has(f));
+  if (typed) { notice = `Save or discard what you typed in ${typed} first`; return false; }
+  await tester.allSaved();
+  const turned = o => back ? Object.fromEntries(Object.entries(o ?? {}).map(([a, b]) => [b, a])) : o;
+  const reply = await post('/edits', { edits: step.edits, parts: turned(step.parts), back }).catch(() => undefined);
+  if (!reply?.ok) {
+    notice = !reply ? "Not renamed, the builder isn't running" : reply.status === 409 ? `Not renamed: ${await reply.text()}` : 'Not renamed, restart the viewer first';
+    return false;
+  }
+  renamed({ parts: turned(step.parts), labels: turned(step.labels), files: turned(step.files), type: step.type && (back ? [...step.type].reverse() : step.type) });
+  return true;
+}
+// the model with the new names is about to be shown: what is hidden, alone, see-through or selected stays so
+function followNames() {
+  for (const { parts, labels } of newNames) {
+    for (const g of groups) g.label = labels[g.label] ?? g.label;
+    if (isolated) isolated = isolated.part ? { part: parts[isolated.part] ?? isolated.part } : { layer: labels[isolated.layer] ?? isolated.layer };
+    selected = parts[selected] ?? selected;
+    exportName = parts[exportName] ?? exportName;
+    picked = picked?.split(' / ').map(n => parts[n] ?? n).join(' / ');
+  }
+  newNames = [];
 }
 
 // ---- fit between parts: overlaps in red, parts nearer than the gap asked for in orange, both listed in the panel
@@ -1344,8 +1443,10 @@ async function poll() {
     if (state.steps) buildSteps = state.steps;
     drawSteps(building && (building !== 'exact' || !report) ? state.steps : null);
     const step = state.steps?.find(s => s.state === 'active');
+    const moved = shown.building !== building || shown.report?.id !== report?.id;
     shown = state;
     drawMenu();
+    if (moved && !$('menu').hidden) checkName();
     tester.state(state);
     findChanges();
     const stale = report && report.values.some(v => Number(inputs.get(v.key).number.value) !== v.value);
@@ -1384,6 +1485,12 @@ async function loadCode(version) {
   codeVersion = version;
   code = new Map(files.filter(f => f.name !== 'main.swift').map(f => [f.name, f.text]));
   gitLines = new Map(files.map(f => [f.name, f.git]));
+  while (!code.has(shownFile) && newFiles.has(shownFile)) {  // renamed, maybe twice
+    const old = shownFile;
+    shownFile = newFiles.get(old);
+    newFiles.delete(old);
+  }
+  newFiles.clear();
   refreshGit();
   await loadView();
   drawCode();
@@ -1781,13 +1888,14 @@ async function stepHistory(back) {
   const edits = (back ? undo : redo).at(-1); // what was saved in one go
   if (!edits) return;
   notice = '';
-  const saved = edits.lines
+  const saved = edits.renamed ? await stepRename(edits, back) : edits.lines
     ? await saveLines(back ? { ...edits, remove: edits.insert, insert: edits.remove } : edits)
     : await saveNumbers(back ? edits.map(e => ({ ...e, old: e.new, new: e.old })) : edits);
   if (!saved && !notice.includes('changed')) return; // can be tried again
   if (!saved) return back ? keepHistory(undo.slice(0, -1), redo) : keepHistory(undo, redo.slice(0, -1));
   if (back) keepHistory(undo.slice(0, -1), [...redo, edits]);
   else keepHistory([...undo, edits], redo.slice(0, -1));
+  if (edits.renamed) return;
   if (edits.lines) { tester.undone(); [shownFile, shownLine] = [edits.file, undefined]; return; }  // the code comes back changed
   const at = edits.find(e => e.file === shownFile) ?? edits[0];
   [shownFile, shownLine] = [at.file, code.get(at.file).split('\n')[at.line]];
@@ -2054,7 +2162,19 @@ function makeLayers(report) {
       g.slider.oninput = () => { g.clear = 1 - Number(g.slider.value); drawSelection(); };
       g.alone = Object.assign(document.createElement('button'), { className: 'alone', innerHTML: target, ariaLabel: `Isolate ${g.label}` });
       g.alone.onclick = () => isolate({ layer: g.label });
-      row.append(g.alone, swatch, Object.assign(document.createElement('span'), { textContent: g.label }), show, g.slider);
+      const name = Object.assign(document.createElement('span'), { textContent: g.label });
+      name.ondblclick = () => {
+        const mine = pieces.filter(p => p.group === g), at = name.getBoundingClientRect();
+        if (mine.length === 1) renamer.open(mine[0].name, at);
+        else renamer.tell('Several parts are in this row. To rename one, right-click it on the model', at);
+      };
+      row.oncontextmenu = e => {
+        const mine = pieces.filter(p => p.group === g);
+        if (mine.length !== 1) return;
+        e.preventDefault();
+        openMenu(mine[0].name, e);
+      };
+      row.append(g.alone, swatch, name, show, g.slider);
       g.row = row;
       row.dataset.label = g.label;
       $('layers').append(row);
@@ -2211,6 +2331,9 @@ async function opened(from) {
 // everything about the model that was open, as on a fresh page; the layout, the tree and the page's own settings stay
 function forget() {
   $('menu').hidden = $('file-menu').hidden = true;
+  renamer.close();
+  newNames = [];
+  newFiles.clear();
   picker.clear();
   picker.say('');
   hideSketch();

@@ -884,5 +884,12 @@ export function testing(ctx) {
   // a material chosen a moment ago may have been undone
   const undone = () => { chosen.clear(); materials(); draw(); };
 
-  return { bent, shows, undone, showing: () => !!drawing, picking: () => !!pick, click, cancel, add, model, state, reset, turned };
+  // parts have other names, and simulation.json with them: what isn't saved yet goes first
+  const allSaved = () => saving;
+  function renamed(parts) {
+    for (const [name, material] of [...chosen]) if (parts[name]) { chosen.delete(name); chosen.set(parts[name], material); }
+    return page && load();
+  }
+
+  return { bent, shows, undone, allSaved, renamed, showing: () => !!drawing, picking: () => !!pick, click, cancel, add, model, state, reset, turned };
 }

@@ -1,5 +1,5 @@
 {
-  "originHash" : "f33063f4155979dfb17894e5063af44e032126423ba20ab14dcd6b5003828119",
+  "originHash" : "861eb8cbac35014650a2148819529e4fc162d5120cff2a234795b7738ff2a9f3",
   "pins" : [
     {
       "identity" : "letcad",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "004f56f714b7234fed913ac2d04a90234aa296ce",
         "version" : "4.0.2-letcad.1"
+      }
+    },
+    {
+      "identity" : "swift-syntax",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-syntax.git",
+      "state" : {
+        "revision" : "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf",
+        "version" : "604.0.0"
       }
     }
   ],
