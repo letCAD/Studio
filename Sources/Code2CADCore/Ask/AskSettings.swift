@@ -5,6 +5,7 @@ public struct AskSettings: Codable, Sendable, Equatable {
     public var provider = AskProvider.all[0].id
     public var models: [String: String] = [:]  // by provider, where it isn't the one it starts with
     public var address: String?  // of AskProvider.own
+    public var thinking: AskProvider.Thinking?  // nil: as little as it can
 
     public init() {}
 

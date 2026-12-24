@@ -39,25 +39,25 @@ public struct Asking: Sendable {
     public var provider: AskProvider
     public var key: String?
     public var instructions: String
+    public var thinking: AskProvider.Thinking
     public var check: AskCheck
     public var parts: Bool
     public var named: String?
     public var folder: String  // the model's, from the package's
     public var scratch: URL
 
-    public init(provider: AskProvider, key: String?, instructions: String, check: AskCheck, parts: Bool, named: String?, folder: String, scratch: URL) {
-        (self.provider, self.key, self.instructions, self.check, self.parts, self.named, self.folder, self.scratch) = (provider, key, instructions, check, parts, named, folder, scratch)
+    public init(provider: AskProvider, key: String?, instructions: String, thinking: AskProvider.Thinking = .low, check: AskCheck, parts: Bool, named: String?, folder: String, scratch: URL) {
+        (self.provider, self.key, self.instructions, self.thinking, self.check, self.parts, self.named, self.folder, self.scratch) = (provider, key, instructions, thinking, check, parts, named, folder, scratch)
     }
 
-    // step: what it is doing, for the page
-    public func answer(_ asked: String, _ earlier: Talk, step: @Sendable (String) -> Void) async throws -> (Answer, Talk) {
+    // step: what it is doing, for the page, with what it wrote so far
+    public func answer(_ asked: String, _ earlier: Talk, step: @escaping @Sendable (String, String) -> Void) async throws -> (Answer, Talk) {
         var talk = earlier, tokensIn = 0, tokensOut = 0
         talk.messages.append(.init(.user, talk.messages.isEmpty ? AskInstructions.request(asked, files: talk.files, named: named) : asked))
         for turn in 1... {
-            step(turn == 1 ? "\(provider.name) is writing" : "\(provider.name) is correcting it, \(turn) of \(Self.tries)")
-            let request = try provider.request(system: instructions, talk.messages, key: key)
-            let (data, status) = try await Self.send(request)
-            let reply = try provider.reply(status, data, key: key)
+            let reply = try await write(talk.messages) { [name = provider.name] writes, text in
+                step("\(name) is \(writes ? "writing" : "thinking")" + (turn == 1 ? "" : ", correction \(turn - 1) of \(Self.tries - 1)"), text)
+            }
             (tokensIn, tokensOut) = (tokensIn + reply.tokensIn, tokensOut + reply.tokensOut)
             talk.messages.append(.init(.assistant, reply.text))
             let answer = AskAnswer(reply.text, known: Set(talk.files.keys).union(talk.changed.keys))
@@ -67,7 +67,7 @@ public struct Asking: Sendable {
             // a question, or only words
             if answer.isEmpty, answer.problems.isEmpty, turn == 1 { return (Answer(text: answer.text, files: [], edits: [], problems: [], tries: turn, tokensIn: tokensIn, tokensOut: tokensOut), talk) }
 
-            step("Checking the code")
+            step("Checking the code", "")
             let all = talk.files.merging(talk.changed) { $1 }.filter { !talk.deleted.contains($0.key) }
             var problems = answer.problems + AskAnswer.refusals(talk.changed, before: talk.files, parts: parts)
             if problems.isEmpty { problems = try check.problems(all, in: scratch) }
@@ -111,6 +111,58 @@ public struct Asking: Sendable {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? { nil }
     }
 
+    // One answer, told as it comes: whether it writes yet, and what it wrote or thought
+    func write(_ messages: [AskProvider.Message], limit: Duration? = nil, told: @escaping @Sendable (Bool, String) -> Void) async throws -> AskProvider.Reply {
+        told(false, "")
+        let limit = limit ?? .seconds(60 * (provider.isHere ? 30 : provider.thinks ? thinking.minutes : 15))  // a model on this Mac can be slow
+        return try await withThrowingTaskGroup(of: AskProvider.Reply?.self) { group in
+            group.addTask {
+                do { return try await stream(messages, thinking: provider.thinks ? thinking : nil, told: told) } catch is CannotThink { return try await stream(messages, thinking: nil, told: told) }
+            }
+            group.addTask {
+                try await Task.sleep(for: limit)
+                return nil
+            }
+            defer { group.cancelAll() }
+            if let reply = try await group.next() ?? nil { return reply }
+            throw AskProblem("\(provider.name) wasn't done after \(limit.components.seconds / 60) minutes, so Studio stopped it. " +
+                             (thinking == .low || !provider.thinks ? "Ask for less at a time, or choose another model" : "Let it think less, or ask for less at a time"))
+        }
+    }
+
+    private struct CannotThink: Error {}
+
+    private func stream(_ messages: [AskProvider.Message], thinking: AskProvider.Thinking?, told: @Sendable (Bool, String) -> Void) async throws -> AskProvider.Reply {
+        var request = try provider.request(system: instructions, messages, key: key, thinking: thinking)
+        request.timeoutInterval = 3600  // some say nothing while they think; write() has the limit
+        let session = URLSession(configuration: .ephemeral, delegate: Stay(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (bytes, response) = try await session.bytes(for: request)
+            let http = response as? HTTPURLResponse, status = http?.statusCode ?? 0
+            guard status == 200, http?.mimeType == "text/event-stream" else {
+                var data = Data()
+                for try await byte in bytes { data.append(byte) }
+                if thinking != nil, provider.refusedThinking(status, data) { throw CannotThink() }
+                return try provider.reply(status, data, key: key)
+            }
+            var stream = AskStream(provider, key: key), last = ContinuousClock.now
+            for try await line in bytes.lines {
+                try stream.take(line)
+                if last.duration(to: .now) > .milliseconds(200) {
+                    last = .now
+                    told(!stream.text.isEmpty, stream.text.isEmpty ? String(stream.thought.suffix(600)) : stream.text)
+                }
+            }
+            try Task.checkCancellation()
+            return try stream.reply()
+        } catch let error as URLError { throw Self.problem(error, request) }
+    }
+
+    private static func problem(_ error: URLError, _ request: URLRequest) -> any Error {
+        error.code == .cancelled ? CancellationError() : AskProblem("\(request.url?.host ?? "The provider") can't be reached: \(error.localizedDescription)")
+    }
+
     // nothing of it is kept on disk
     public static func send(_ request: URLRequest) async throws -> (Data, Int) {
         let session = URLSession(configuration: .ephemeral, delegate: Stay(), delegateQueue: nil)
@@ -118,8 +170,6 @@ public struct Asking: Sendable {
         do {
             let (data, response) = try await session.data(for: request)
             return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
-        } catch let error as URLError where error.code == .cancelled { throw CancellationError() } catch {
-            throw AskProblem("\(request.url?.host ?? "The provider") can't be reached: \(error.localizedDescription)")
-        }
+        } catch let error as URLError { throw problem(error, request) }
     }
 }

@@ -86,13 +86,16 @@ export function asking(ctx) {
 
   const words = element('textarea', { rows: 4, ariaLabel: 'What to make or change', placeholder: 'A key cover for a 26 mm key, with a hole for a ring\nMake the walls thicker' });
   const send = element('button', { className: 'primary', textContent: 'Ask' });
+  const thinking = element('select', { ariaLabel: 'How long it thinks', title: 'How long it thinks first. More helps with difficult parts, takes minutes and costs more' });
+  thinking.append(...[['low', 'Quick'], ['medium', 'Careful'], ['high', 'Thorough']].map(([value, textContent]) => element('option', { value, textContent })));
+  thinking.onchange = () => change({ provider: page.provider, thinking: thinking.value });
   const goes = element('small');
-  const asked = element('p', { className: 'asked' }), busy = element('p', { className: 'busy', role: 'status' });
+  const asked = element('p', { className: 'asked' }), busy = element('p', { className: 'busy', role: 'status' }), written = element('pre', { ariaLabel: 'Written so far' });
   const text = element('p', { role: 'status' }), files = element('ul', { ariaLabel: 'Suggested files' }), wrong = element('ul', { ariaLabel: 'What is wrong' });
   const use = element('button', { className: 'primary', textContent: 'Use this code' }), fix = element('button', { textContent: 'Ask to fix it' });
   const stop = element('button', { textContent: 'Stop' }), clear = element('button', { textContent: 'Clear' });
   const count = element('small');
-  body.append(words, element('div', { className: 'buttons' }, send), goes, asked, busy, text, files, wrong, element('div', { className: 'buttons' }, use, fix, stop, clear), count, setup);
+  body.append(words, element('div', { className: 'buttons' }, send, thinking), goes, asked, busy, written, text, files, wrong, element('div', { className: 'buttons' }, use, fix, stop, clear), count, setup);
 
   // what the build found in code that was taken
   function found() {
@@ -107,6 +110,15 @@ export function asking(ctx) {
     summary.textContent = ready ? `${p.name}, ${p.model || 'no model chosen'}` : 'Choose a provider and add your key';
     goes.textContent = `Sends your words, this model’s Swift files and letCAD’s reference to ${page.host}${page.needsKey ? `, which charges it to your key` : ''}. You see the code before it runs.`;
     send.disabled = !ready || working || sending;
+    thinking.hidden = !page.thinking;
+    thinking.disabled = working || sending;
+    if (page.thinking && document.activeElement !== thinking) thinking.value = page.thinking;
+    written.hidden = !working || !page.written;
+    if (written.textContent !== (page.written ?? '')) {
+      const end = written.scrollHeight - written.scrollTop - written.clientHeight < 24;  // someone who scrolled up is reading
+      written.textContent = page.written ?? '';
+      if (end) written.scrollTop = written.scrollHeight;
+    }
     asked.hidden = !page.asked;
     asked.textContent = page.asked ?? '';
     busy.hidden = !working;

@@ -5,6 +5,11 @@ public struct AskProvider: Codable, Sendable, Equatable {
     // how it is asked: OpenAI's Responses, which xAI and OpenRouter take too, Anthropic's Messages, or the older Chat
     // Completions that nearly everything else understands
     public enum Style: String, Codable, Sendable { case responses, messages, chat }
+    // how long it thinks before it writes. Left to themselves, some take many minutes over a cup
+    public enum Thinking: String, Codable, Sendable, CaseIterable {
+        case low, medium, high
+        public var minutes: Int { switch self { case .low: 3; case .medium: 6; case .high: 15 } }  // for one answer, then Studio stops
+    }
     public struct Message: Sendable, Equatable {
         public enum Role: String, Sendable { case user, assistant }
         public var role: Role
@@ -44,28 +49,34 @@ public struct AskProvider: Codable, Sendable, Equatable {
     }
 
     private static func isHere(_ host: String) -> Bool { ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host) }
+    public var thinks: Bool { id != Self.own }  // whether it can be told how long to think; other addresses may refuse to be
     public var isHere: Bool { URLComponents(string: address)?.host.map(Self.isHere) ?? false }
     public var host: String { URLComponents(string: address).flatMap { parts in parts.host.map { $0 + (parts.port.map { ":\($0)" } ?? "") } } ?? address }
 
     // MARK: - what is sent
 
-    public func request(system: String, _ messages: [Message], key: String?) throws -> URLRequest {
+    // thinking: nil leaves it to the model. The answer comes as a stream, see AskStream
+    public func request(system: String, _ messages: [Message], key: String?, thinking: Thinking? = nil) throws -> URLRequest {
         let said = messages.map { ["role": $0.role.rawValue, "content": $0.text] }
+        let effort = thinking?.rawValue
+        func with(_ body: [String: Any], _ name: String, _ value: Any?) -> [String: Any] { value.map { body.merging([name: $0]) { $1 } } ?? body }
         switch style {
         case .responses:  // store: false, or they keep it for 30 days
-            return try post("responses", ["model": model, "instructions": system, "input": said, "store": false], key)
+            return try post("responses", with(["model": model, "instructions": system, "input": said, "store": false, "stream": true], "reasoning", effort.map { ["effort": $0] }), key)
         case .messages:  // the reference is the same each time, so it is asked to be kept for the next minutes
-            return try post("messages", ["model": model, "max_tokens": 32000, "messages": said,
-                                         "system": [["type": "text", "text": system, "cache_control": ["type": "ephemeral"]] as [String: Any]]], key)
+            return try post("messages", with(["model": model, "max_tokens": 64000, "messages": said, "stream": true,
+                                              "system": [["type": "text", "text": system, "cache_control": ["type": "ephemeral"]] as [String: Any]]],
+                                             "output_config", effort.map { ["effort": $0] }), key)
         case .chat:
-            return try post("chat/completions", ["model": model, "messages": [["role": "system", "content": system]] + said], key)
+            return try post("chat/completions", with(["model": model, "messages": [["role": "system", "content": system]] + said, "stream": true,
+                                                      "stream_options": ["include_usage": true]], "reasoning_effort", effort), key)
         }
     }
 
     public func modelsRequest(key: String?) -> URLRequest { request("models" + (style == .messages ? "?limit=100" : ""), key) }
 
     private func request(_ path: String, _ key: String?) -> URLRequest {
-        var request = URLRequest(url: URL(string: "\(address)/\(path)")!, timeoutInterval: 600)  // one that thinks can take minutes
+        var request = URLRequest(url: URL(string: "\(address)/\(path)")!, timeoutInterval: 60)
         request.setValue("letCAD Studio", forHTTPHeaderField: "User-Agent")  // the system's own names the project
         request.setValue("en", forHTTPHeaderField: "Accept-Language")
         if style == .messages {
@@ -87,8 +98,10 @@ public struct AskProvider: Codable, Sendable, Equatable {
 
     // MARK: - what comes back
 
-    public func reply(_ status: Int, _ data: Data, key: String?) throws -> Reply {
-        let body = try object(status, data, key)
+    // a whole answer: from a stream, or from a service that doesn't stream
+    public func reply(_ status: Int, _ data: Data, key: String?) throws -> Reply { try reply(object(status, data, key)) }
+
+    func reply(_ body: [String: Any]) throws -> Reply {
         let usage = body["usage"] as? [String: Any]
         func count(_ names: String...) -> Int { names.lazy.compactMap { usage?[$0] as? Int }.first ?? 0 }
         func texts(_ content: Any?, _ type: String) -> [String] { ((content as? [[String: Any]]) ?? []).filter { $0["type"] as? String == type }.compactMap { $0["text"] as? String } }
@@ -121,7 +134,12 @@ public struct AskProvider: Codable, Sendable, Equatable {
         (try object(status, data, key)["data"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }.map { $0.hasPrefix("models/") ? String($0.dropFirst(7)) : $0 }.sorted()
     }
 
-    private func object(_ status: Int, _ data: Data, _ key: String?) throws -> [String: Any] {
+    // whether it refused only because this model can't be told how long to think
+    public func refusedThinking(_ status: Int, _ data: Data) -> Bool {
+        status == 400 && String(decoding: data, as: UTF8.self).range(of: "effort|reasoning|thinking", options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    func object(_ status: Int, _ data: Data, _ key: String?) throws -> [String: Any] {
         let json = try? JSONSerialization.jsonObject(with: data)
         let body = json as? [String: Any] ?? (json as? [[String: Any]])?.first  // Gemini puts an error in a list
         let error = body?["error"]

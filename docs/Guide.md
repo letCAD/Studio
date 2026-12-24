@@ -316,6 +316,7 @@ The sparkle icon in the browser viewer takes a part or a change in your own word
 Choose xAI, OpenAI, Anthropic, Google Gemini or OpenRouter and paste your own API key. "Another address" takes any service with OpenAI's chat completions, also one on your Mac such as Ollama. The model's name can be changed, as providers replace them often.
 
 - **What is sent:** your words, the model's Swift files, letCAD's reference and a few examples go to that provider, which charges your key. Nothing is sent before you press Ask.
+- **Quick, Careful or Thorough** is how long the model thinks before it writes. Quick is enough for most parts. The others take longer and cost more, for shapes that are hard to work out. You see the answer as it is written, and Stop ends it. Studio stops one that takes over 3, 6 or 15 minutes.
 - **The key** is kept in the macOS Keychain, not in the project or the page. Other programs you run can ask the Keychain for it too, so give it a spending limit.
 - **Before you see it as done**, Studio compiles the code without running it, and sends what is wrong back, up to 3 tries in all. After that it says what still fails, and the code can't be used.
 - **Nothing is written or run until you press Use this code.** The suggestion is shown next to your files first. ⌘Z takes it all out again.
