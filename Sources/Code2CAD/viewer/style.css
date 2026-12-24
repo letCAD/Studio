@@ -151,8 +151,8 @@ button:hover:enabled { background: var(--hover); }
 button:active:enabled { transform: translateY(.5px); }
 button:disabled { opacity: .45; cursor: default; }
 [inert] { opacity: .5; }
-#build, #start .primary, #side-tests .primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-#build:hover:enabled, #start .primary:hover:enabled, #side-tests .primary:hover:enabled { background: light-dark(#27272a, #e4e4e7); }
+#build, #start .primary, :is(#side-tests, #side-ask) .primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+#build:hover:enabled, #start .primary:hover:enabled, :is(#side-tests, #side-ask) .primary:hover:enabled { background: light-dark(#27272a, #e4e4e7); }
 :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
 .buttons, .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .buttons button { flex: 1; }
@@ -475,6 +475,29 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 #bevel p.bad { color: light-dark(#b91c1c, #f87171); }
 #bevel button { height: 28px; padding: 0 10px; }
 #bevel input[type=number] { width: 58px; height: 28px; }
+
+/* a part described in words: which model is asked, the request, and its answer to look at */
+#side-ask { padding-top: 12px; display: grid; gap: 10px; align-content: start; font-size: 12.5px; }
+#side-ask[hidden], #side-ask [hidden] { display: none !important; }
+#side-ask p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+#side-ask small, #side-ask .quiet { color: var(--dim); font-size: 12px; }
+#side-ask small a { color: inherit; }
+#side-ask :is(textarea, input) { width: 100%; min-width: 0; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--input); border-radius: 6px; padding: 0 8px; height: 28px; }
+#side-ask textarea { height: auto; padding: 8px 10px; resize: vertical; min-height: 76px; line-height: 1.45; }
+#side-ask :is(textarea, input):focus { outline: none; border-color: var(--tint); box-shadow: 0 0 0 3px var(--ring); }
+#side-ask .setup { padding: 0; border: 0; }
+#side-ask .setup summary { font-size: 12.5px; font-weight: 500; color: var(--dim); }
+#side-ask .setup form { display: grid; gap: 8px; margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+#side-ask .setup label { display: grid; grid-template-columns: 62px 1fr; gap: 8px; align-items: center; color: var(--dim); }
+#side-ask .setup select { min-width: 0; height: 28px; }
+#side-ask .asked { padding: 7px 10px; border-radius: 6px; background: var(--muted); }
+#side-ask .busy { display: flex; align-items: center; gap: 8px; color: var(--accent); }
+#side-ask .busy::before { content: ''; flex: none; width: 10px; height: 10px; border: 2px solid var(--line); border-top-color: var(--tint); border-radius: 50%; animation: turn .7s linear infinite; }
+#side-ask ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+#side-ask ul:empty { display: none; }
+#side-ask li button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-color: transparent; background: var(--muted); box-shadow: none; }
+#side-ask li button[aria-pressed=true] { border-color: var(--tint); }
+#side-ask li.bad { padding: 6px 10px; border-radius: 6px; background: light-dark(#fef2f2, #2a1215); overflow-wrap: anywhere; }
 
 /* tests of the parts: the list and one test's settings in the panel, the result over the model */
 #side-tests { padding-top: 12px; display: grid; gap: 8px; align-content: start; font-size: 12.5px; }

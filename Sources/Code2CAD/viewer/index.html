@@ -19,6 +19,7 @@
     <button data-side="sizes" aria-controls="side-sizes" aria-label="Sizes" title="Sizes and constants"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h6.5M12 4.5h2M2 11.5h2M7.5 11.5H14M10.2 6.3a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6zM5.8 13.3a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z"/></svg><span>Sizes</span></button>
     <button data-side="files" aria-controls="side-files" aria-label="Files" title="Files and other models" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 12V4a1 1 0 0 1 1-1h3.4l1.6 1.8h5.4a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z"/></svg><span>Files</span></button>
     <button data-side="checks" aria-controls="side-checks" aria-label="Fit" title="Fit between parts"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.2A6.2 6.2 0 1 0 8 1.8a6.2 6.2 0 0 0 0 12.4zM5.3 8.2l1.9 1.9 3.6-4"/></svg><span>Fit</span></button>
+    <button data-side="ask" aria-controls="side-ask" aria-label="Ask" title="Describe a part or a change in words" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.2l1.4 3.9 3.9 1.4-3.9 1.4L7 12.8 5.6 8.9 1.7 7.5l3.9-1.4zM12.6 10.6l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z"/></svg><span>Ask</span></button>
     <button data-side="tests" aria-controls="side-tests" aria-label="Tests" title="How far a part bends when it is pressed or pinched" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1.8h4M6.8 1.8v4.4L2.9 12.6a1.1 1.1 0 0 0 1 1.6h8.2a1.1 1.1 0 0 0 1-1.6L9.2 6.2V1.8M4.7 10h6.6"/></svg><span>Tests</span></button>
   </nav>
   <div id="side-sizes" class="side">
@@ -34,6 +35,7 @@
     </section>
     <p id="no-checks">Nothing to compare: the fit is checked between parts.</p>
   </div>
+  <div id="side-ask" class="side" hidden></div>
   <div id="side-tests" class="side" hidden></div>
   <footer>
     <label class="check"><input type="checkbox" id="live" checked> Rebuild after each change</label>
