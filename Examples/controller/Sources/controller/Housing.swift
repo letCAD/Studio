@@ -26,7 +26,7 @@ struct Housing: Solid {
 
     var body: some Solid {
         Box(outerWidth, outerDepth, top)
-            .rounded(3, edges: .vertical)
+            .fillet(3, edges: .vertical)
             .hollow(wall: wall, open: .top)
             .adding { Cylinder(d: screws.postDiameter, h: top).at(posts) }
             .subtracting {

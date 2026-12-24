@@ -24,10 +24,10 @@ struct Cap: Solid {
                 Box(2 * outerRadius + 1.2, 1.2, height - 1.5)
                     .repeated(ribs / 2, over: 180)
             }
-            .chamfered(0.8, edges: .top)
+            .chamfer(0.8, edges: .top)
             .subtracting { groove }
             // a lead-in, to find the thread
-            .chamfered(0.6, edges: .new.and(.bottom).and(.circles))
+            .chamfer(0.6, edges: .new.and(.bottom).and(.circles))
             .cut(on: .top, depth: 0.5) { Text("c2c", size: outerRadius * 0.6) }
         loop
     }

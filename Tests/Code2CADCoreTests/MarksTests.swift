@@ -453,7 +453,7 @@ import Testing
 
                 var body: some Solid {
                     Box(side)
-                    .rounded(edgeRounding)
+                    .fillet(edgeRounding)
                 }
             }
             """])

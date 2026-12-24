@@ -18,7 +18,7 @@ struct Plug: Solid {
     var body: some Solid {
         Stack(.down) {
             Cylinder(d: headDiameter, h: headHeight)
-                .rounded(1.4, edges: .top)
+                .fillet(1.4, edges: .top)
             shank
         }
     }

@@ -48,7 +48,7 @@ export function picking(ctx) {
   async function click(piece, hit, adding) {
     const file = ctx.file();
     const text = ctx.text(file);
-    if (text === undefined) return say('Click in your code first: in a .rounded or .chamfered call, or where the rule should go', 'bad');
+    if (text === undefined) return say('Click in your code first: in a .fillet or .chamfer call, or where the rule should go', 'bad');
     const caret = ctx.editor.selectionStart, end = ctx.editor.selectionEnd;
     const point = piece.solid.worldToLocal(hit.point.clone()).toArray();
     // the call the caret is in, found by the server (Code2CADCore's EdgeRules)

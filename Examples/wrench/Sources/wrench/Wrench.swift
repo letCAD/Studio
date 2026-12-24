@@ -19,7 +19,7 @@ struct Wrench: Solid {
 
         Rectangle(length, size * 1.1)
             .adding { openEnd; ringEnd }
-            .rounded(fillet)
+            .fillet(fillet)
             .extruded(h: thickness * 0.6, both: true)
             .adding {
                 openEnd.extruded(h: thickness, both: true)

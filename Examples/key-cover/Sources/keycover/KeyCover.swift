@@ -25,7 +25,7 @@ struct KeyCover: Solid {
                 Cylinder(d: ringHole, h: height)
                     .offset(x: ringOffset + ringHole / 2 - diameter / 2)
             }
-            .rounded(0.4, edges: [.top, .circles])
+            .fillet(0.4, edges: [.top, .circles])
             .subtracting {
                 Cylinder(d: pocket, h: underLid - wall)
                     .offset(z: wall)

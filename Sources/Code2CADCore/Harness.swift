@@ -173,6 +173,9 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
     return problemsFound
 }
 
+// for `swift build` in the package it writes: code2CAD's own Package.swift then leaves out what only c2c needs
+public var harnessEnvironment: [String: String] { ProcessInfo.processInfo.environment.merging(["CODE2CAD_HARNESS": "1"]) { $1 } }
+
 private func harness(_ project: Project, _ target: String) -> URL { project.harness.appendingPathComponent("Sources/\(target)") }
 
 // What the live program is made from. It answers for any code that differs from it only in numbers, see LiveCode.changes

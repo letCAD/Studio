@@ -19,7 +19,7 @@ public struct EdgeStep {
         guard text.contains(/(?m)^\s*(?:@\w+\s+)*import\s+LetCAD\b/) else { return text }
         var units = Array(text.utf16)
         for chain in chains(text).sorted(by: { $0.end > $1.end }) {
-            units.insert(contentsOf: ".chamfered(0, file: \"\(place(chain.owner))\", line: 1)".utf16, at: chain.end)
+            units.insert(contentsOf: ".chamfer(0, file: \"\(place(chain.owner))\", line: 1)".utf16, at: chain.end)
         }
         return String(decoding: units, as: UTF16.self)
     }
@@ -27,14 +27,14 @@ public struct EdgeStep {
     // the calls it writes: what comes before the size and the rule, what the size is called when it's a variable, and the
     // least its slider goes to. 0 is no chamfer or rounding for letCAD, but a wall has to be there
     struct Step { let size, rule, name: String; let least: Double }
-    static let steps = ["chamfered": Step(size: "", rule: "edges: ", name: "chamfer", least: 0),
-                        "rounded": Step(size: "", rule: "edges: ", name: "rounding", least: 0),
+    static let steps = ["chamfer": Step(size: "", rule: "edges: ", name: "chamfer", least: 0),
+                        "fillet": Step(size: "", rule: "edges: ", name: "rounding", least: 0),
                         "hollow": Step(size: "wall: ", rule: "open: ", name: "wall", least: 0.8)]
 
     public static var words: [String] { steps.keys.sorted() }
 
-    // Adds `.chamfered(1, edges: .top)` to the body of the struct that makes a part or, with a name to give its size,
-    // `.chamfered(chamfer, edges: .top)` and `var chamfer = 1  // 0...5` with the struct's other sizes
+    // Adds `.chamfer(1, edges: .top)` to the body of the struct that makes a part or, with a name to give its size,
+    // `.chamfer(chamfer, edges: .top)` and `var chamfer = 1  // 0...5` with the struct's other sizes
     public static func edits(_ word: String, _ size: Double, rule: String?, named: Bool, below limit: Double?, to owner: String, in files: [(path: String, text: String)]) throws -> (edits: [FileEdit], file: String, call: String) {
         let number = size == size.rounded() ? "\(Int(size))" : "\((size * 1000).rounded() / 1000)"
         guard let step = steps[word] else { throw ConfigError("There is no .\(word)") }

@@ -56,7 +56,7 @@
     <div class="row">
       <input type="range" id="cut" min="0" max="1" step="0.001" value="0.5" aria-label="Cut position" disabled>
     </div>
-    <div class="row cut-kind"><span>Shape</span><div class="segmented"><button type="button" data-bevel="chamfered" aria-pressed="false" title="Chamfer" aria-label="Chamfer"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V2h6.5L14 7.5V14z"/><path class="slice" d="M8.5 2 14 7.5V2z"/></svg></button><button type="button" data-bevel="rounded" aria-pressed="false" title="Round" aria-label="Round"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V2h5a7 7 0 0 1 7 7v5z"/><path class="slice" d="M7 2a7 7 0 0 1 7 7V2z"/></svg></button><button type="button" data-bevel="hollow" aria-pressed="false" title="Hollow" aria-label="Hollow"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2v12h12V2h-3v9H5V2z"/><path class="slice" d="M5 2h6v9H5z"/></svg></button></div></div>
+    <div class="row cut-kind"><span>Shape</span><div class="segmented"><button type="button" data-bevel="chamfer" aria-pressed="false" title="Chamfer" aria-label="Chamfer"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V2h6.5L14 7.5V14z"/><path class="slice" d="M8.5 2 14 7.5V2z"/></svg></button><button type="button" data-bevel="fillet" aria-pressed="false" title="Round" aria-label="Round"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V2h5a7 7 0 0 1 7 7v5z"/><path class="slice" d="M7 2a7 7 0 0 1 7 7V2z"/></svg></button><button type="button" data-bevel="hollow" aria-pressed="false" title="Hollow" aria-label="Hollow"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2v12h12V2h-3v9H5V2z"/><path class="slice" d="M5 2h6v9H5z"/></svg></button></div></div>
     <div class="row" id="views"></div>
   </div>
   <div id="hint" role="status" hidden></div>
@@ -76,7 +76,7 @@
   <div id="files" role="group" aria-label="Files"></div>
   <div id="code-bar" hidden><span></span><button id="discard-code">Discard</button><button id="save-code">Save <kbd>⌘S</kbd></button></div>
   <pre id="source" tabindex="0"></pre>
-  <p>Click a part or a size to see its code (hover the eye beside a size to see in pink what it changes), right-click a part to export it as STL or STEP. Type in the code as in Xcode (completion, ⌘/ to comment, ⌘[ ⌘] to indent), saved when you click away or with ⌘S. Click a number to change it with its slider (⌘Z to undo). With the caret in a <code>.rounded</code> or <code>.chamfered</code>, ⌥-click an edge or a face of the model to write the rule that takes it, ⇧⌥-click to add more. Your own editor works too.</p>
+  <p>Click a part or a size to see its code (hover the eye beside a size to see in pink what it changes), right-click a part to export it as STL or STEP. Type in the code as in Xcode (completion, ⌘/ to comment, ⌘[ ⌘] to indent), saved when you click away or with ⌘S. Click a number to change it with its slider (⌘Z to undo). With the caret in a <code>.fillet</code> or <code>.chamfer</code>, ⌥-click an edge or a face of the model to write the rule that takes it, ⇧⌥-click to add more. Your own editor works too.</p>
 </section>
 <script type="module" src="viewer.js"></script>
 </html>

@@ -450,6 +450,7 @@ final class Server<D: Design>: @unchecked Sendable {
         }
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.currentDirectoryURL = project.harness
+        process.environment = harnessEnvironment
         process.arguments = ["swift", "build", "--product", project.runnerName]
         process.standardOutput = log
         process.standardError = log
@@ -497,6 +498,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.currentDirectoryURL = project.harness
+        process.environment = harnessEnvironment
         process.arguments = ["swift", "build", "--product", project.liveName]
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -1172,7 +1174,7 @@ final class Server<D: Design>: @unchecked Sendable {
         }
     }
 
-    // `.chamfered(1, edges: .top)` at the end of the body of the struct that makes a part, for edges clicked on the model
+    // `.chamfer(1, edges: .top)` at the end of the body of the struct that makes a part, for edges clicked on the model
     private func bevel(_ asked: BevelRequest, _ connection: NWConnection) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
         guard EdgeStep.words.contains(asked.step) else { return refuse("Restart c2c: it is older than this page and doesn't know .\(asked.step) yet") }

@@ -10,6 +10,7 @@ func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool 
     }
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.environment = harnessEnvironment
     process.arguments = ["swift", "build", "--package-path", project.harness.path, "--product", project.runnerName]
     if let log {
         FileManager.default.createFile(atPath: log.path, contents: nil)

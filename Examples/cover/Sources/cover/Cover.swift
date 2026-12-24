@@ -16,10 +16,10 @@ struct Cover: Solid {
         let inside = diameter / 2 - wall
 
         Cylinder(d: diameter, h: height)
-            .rounded(outerRounding, edges: .bottom)
+            .fillet(outerRounding, edges: .bottom)
             .subtracting {
                 Cylinder(r: inside, h: height)
-                    .rounded(innerRounding, edges: .bottom)
+                    .fillet(innerRounding, edges: .bottom)
                     .offset(z: wall)
             }
             .adding {

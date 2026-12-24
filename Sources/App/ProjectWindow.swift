@@ -978,7 +978,7 @@ private struct CodePane: View {
             } else {
                 Text("No code yet").foregroundStyle(Color(nsColor: Theme.Code.dim)).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Text("Type in the code as in Xcode: completion with Esc, ⌘/ to comment, ⌘[ ⌘] to indent. With the caret in a .rounded or .chamfered, ⌥-click an edge or a face of the model to write the rule that takes it, ⇧⌥-click to add more. Hover the eye beside a size to see in pink what it changes.")
+            Text("Type in the code as in Xcode: completion with Esc, ⌘/ to comment, ⌘[ ⌘] to indent. With the caret in a .fillet or .chamfer, ⌥-click an edge or a face of the model to write the rule that takes it, ⇧⌥-click to add more. Hover the eye beside a size to see in pink what it changes.")
                 .font(.system(size: 12))
                 .foregroundStyle(Color(nsColor: Theme.Code.dim))
                 .padding(.horizontal, 14).padding(.vertical, 10)

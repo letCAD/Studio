@@ -13,7 +13,7 @@ struct PenCup: Solid {
     var twist = 60   // -180...180
 
     var body: some Solid {
-        let outline = Outline.regular(6, acrossFlats: width).rounded(corner)
+        let outline = Outline.regular(6, acrossFlats: width).fillet(corner)
         let inside = height - floor + 1  // 1 mm past the rim, for a clean cut
 
         outline.extruded(h: height, twist: twist)

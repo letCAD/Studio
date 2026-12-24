@@ -16,9 +16,9 @@ struct Battery: Solid {
         Stack(.up) {
             Cylinder(d: radius, h: 0.5)
             Cylinder(d: diameter, h: height - buttonHeight)
-                .rounded(2)
+                .fillet(2)
             Cylinder(d: 8, h: buttonHeight)
-                .rounded(1, edges: .top)
+                .fillet(1, edges: .top)
         }
     }
 }

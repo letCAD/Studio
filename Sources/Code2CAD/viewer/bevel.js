@@ -3,7 +3,7 @@
 // them is found by the server, at the end of the part's body (Code2CADCore's EdgeStep)
 import * as THREE from 'three';
 
-const kinds = { chamfered: { size: 1, verb: 'chamfer', name: 'Chamfer' }, rounded: { size: 2, verb: 'round', name: 'Round' }, hollow: { size: 2, verb: 'hollow', name: 'Hollow', faces: true } };
+const kinds = { chamfer: { size: 1, verb: 'chamfer', name: 'Chamfer' }, fillet: { size: 2, verb: 'round', name: 'Round' }, hollow: { size: 2, verb: 'hollow', name: 'Hollow', faces: true } };
 const sides = ['.top', '.bottom', '.front', '.back', '.left', '.right'];
 
 // ctx: { knows(tool), camera, renderer, redraw, post, sizes(), pieces(), owner(part), twins(part), hit(e), entered(), apply(edit) gives what is wrong or nothing }

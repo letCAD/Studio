@@ -474,7 +474,7 @@ const picker = picking({
 addEventListener('keydown', e => { if (e.key === 'Escape') { picker.clear(); picker.say(''); } });
 
 // chamfers, roundings and hollows made by clicking the model: the call is written in the code of the part, one step of the undo history (see bevel.js)
-let shapeTools = ['chamfered', 'rounded', 'hollow'];  // those the running c2c can write
+let shapeTools = ['chamfer', 'fillet', 'hollow'];  // those the running c2c can write
 const bevel = beveling({
   knows: tool => shapeTools.includes(tool),
   camera, renderer, redraw, post: (...a) => post(...a), sizes: () => current(), hit: e => hitAt(e),
@@ -1510,7 +1510,7 @@ async function poll() {
       setTimeout(rebuild);
     }
     codeBuilt = state.current !== false;
-    shapeTools = state.tools ?? ['chamfered', 'rounded'];  // one from before it said so knows these
+    shapeTools = state.tools ?? [];  // one from before it said so writes the old names
     if (state.code !== codeVersion) {
       sketchable = true;
       await loadCode(state.code);

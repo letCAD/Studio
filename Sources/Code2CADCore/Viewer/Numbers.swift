@@ -1,7 +1,7 @@
 import Foundation
 
-// The numbers written in the model's code, for the instant preview of an edit that only changes them, like `.rounded(3)`
-// to `.rounded(4)`. A second copy of the model is compiled with every such number asked for by its place in the code
+// The numbers written in the model's code, for the instant preview of an edit that only changes them, like `.fillet(3)`
+// to `.fillet(4)`. A second copy of the model is compiled with every such number asked for by its place in the code
 // (as Xcode's previews do), so the running program can be told new ones and describes the model again, without a compile.
 // It follows a number wherever the code takes it: through formulas, loops and other parts' sizes.
 // A `true` or `false` given to a property or an argument's default, `var round = true`, is told the same way

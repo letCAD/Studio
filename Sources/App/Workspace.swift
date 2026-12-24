@@ -282,7 +282,7 @@ final class Workspace: ObservableObject {
     func pick(part: String, point: SIMD3<Double>, reach: Double, adding: Bool) {
         guard let engine else { return }
         guard let file, engine.files.contains(where: { $0.name == file }) else {
-            return pickNote = ("Click in your code first: in a .rounded or .chamfered call, or where the rule should go", false)
+            return pickNote = ("Click in your code first: in a .fillet or .chamfer call, or where the rule should go", false)
         }
         let text = self.text(file)
         let call = EdgeRules.call(in: text, at: caret)

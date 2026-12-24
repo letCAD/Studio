@@ -6,7 +6,7 @@ import Testing
     private func live(_ text: String) -> [String] { NumberCode(text).numbers.filter(\.live).map(\.text) }
 
     @Test func onlyNumbersChanged() {
-        #expect(changes("Box(20, 3).rounded(3)", "Box(20, 3).rounded(4.5)") == [2: "4.5"])
+        #expect(changes("Box(20, 3).fillet(3)", "Box(20, 3).fillet(4.5)") == [2: "4.5"])
         #expect(changes("a.offset(z: 4)", "a.offset(z: -4)") == [0: "-4"])
         #expect(changes("Box(2) // 5 mm\n", "Box( 2 )// 6 mm") == nil)  // spacing inside the brackets counts, comments don't
         #expect(changes("Box(2) // 5 mm\nCone(3)", "Box(2) // 6 mm\nCone(4)") == [1: "4"])
@@ -15,8 +15,8 @@ import Testing
     }
 
     @Test func otherChangesNeedACompile() {
-        #expect(changes("Box(2).rounded(3)", "Box(2).chamfered(3)") == nil)
-        #expect(changes("Box(2)", "Box(2).rounded(1)") == nil)
+        #expect(changes("Box(2).fillet(3)", "Box(2).chamfer(3)") == nil)
+        #expect(changes("Box(2)", "Box(2).fillet(1)") == nil)
         #expect(changes("Box(2)", "Box()") == nil)
         #expect(changes("Text(\"M3\")", "Text(\"M4\")") == nil)
         #expect(changes("a - 1", "a + 1") == nil)

@@ -22,7 +22,7 @@ private let model = """
         var color = "#e8994a"
 
         var body: some Solid {
-            Cylinder(d: diameter, h: height).rounded(0.4, edges: .top)
+            Cylinder(d: diameter, h: height).fillet(0.4, edges: .top)
         }
     }
 
@@ -251,19 +251,19 @@ private let model = """
 
 @Suite struct EdgeRuleTests {
     @Test func theRuleGoesIntoTheCallsEdges() throws {
-        let caret = model.utf16Offset(of: model.range(of: "rounded(0.4")!.upperBound)
+        let caret = model.utf16Offset(of: model.range(of: "fillet(0.4")!.upperBound)
         let call = try #require(EdgeRules.call(in: model, at: caret))
         #expect(call.line == 17)
         let edit = EdgeRules.edit(model, rule: ".top.and(.circles)", call: call.start, selection: [caret, caret])
-        #expect(apply(edit, model).contains(".rounded(0.4, edges: .top.and(.circles))"))
+        #expect(apply(edit, model).contains(".fillet(0.4, edges: .top.and(.circles))"))
     }
 
     @Test func aCallWithoutEdgesGetsThemLast() throws {
-        let text = "Box(10)\n    .rounded(2)  // \"é\" (\n"
+        let text = "Box(10)\n    .fillet(2)  // \"é\" (\n"
         #expect(EdgeRules.call(in: text, at: 1) == nil)  // on another line
         #expect(EdgeRules.call(in: text, at: 20)?.start == 12)
         let edit = EdgeRules.edit(text, rule: ".vertical", call: 12, selection: [0, 0])
-        #expect(apply(edit, text) == "Box(10)\n    .rounded(2, edges: .vertical)  // \"é\" (\n")
+        #expect(apply(edit, text) == "Box(10)\n    .fillet(2, edges: .vertical)  // \"é\" (\n")
     }
 
     @Test func withoutACallItGoesAtTheCaret() {
@@ -288,7 +288,7 @@ private let model = """
             case top, bottom, vertical
         }
         extension Solid {
-            public func rounded(_ radius: Double, edges: Edges = .all) -> some Solid { self }
+            public func fillet(_ radius: Double, edges: Edges = .all) -> some Solid { self }
             public var volume: Double { 0 }
         }
         """
@@ -297,7 +297,7 @@ private let model = """
         let symbols = Completion.symbols([library])
         #expect(symbols.globals.map(\.shown) == ["Cylinder", "Cylinder(d: Double, h: Double, center: Bool)", "Cylinder(d: Double, h: Double)", "Edges"])
         #expect(symbols.globals[2].insert == "Cylinder(d: ${d}, h: ${h})")
-        #expect(symbols.members.map(\.name).sorted() == ["bottom", "rounded", "rounded", "top", "vertical", "volume"])
+        #expect(symbols.members.map(\.name).sorted() == ["bottom", "fillet", "fillet", "top", "vertical", "volume"])
     }
 
     @Test func whatFitsAtTheCaret() throws {
@@ -306,7 +306,7 @@ private let model = """
         let answer = try #require(Completion.suggest(text, caret: text.utf16.count, texts: [text], symbols: symbols))
         #expect(answer.from == 8)
         #expect(answer.entries.first?.name == "Cylinder")
-        let member = "x.rounded(1, edges: .t"
+        let member = "x.fillet(1, edges: .t"
         let types = try #require(Completion.suggest(member, caret: member.utf16.count, texts: [member], symbols: symbols))
         #expect(types.entries.first?.name == "top")
         #expect(Completion.suggest("// Cyl", caret: 6, texts: [], symbols: symbols) == nil)  // not in a comment

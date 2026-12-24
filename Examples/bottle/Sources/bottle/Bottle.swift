@@ -27,7 +27,7 @@ struct Bottle: Solid {
 
     var body: some Solid {
         Revolved(halfSection)
-            .rounded(foot, edges: .bottom.and(.circles))
+            .fillet(foot, edges: .bottom.and(.circles))
             .hollow(wall: wall, open: .top)
             .rotated(75)  // its seam away from where the thread starts
             .offset(z: -neckStart)  // the thread turns the same way at any height, so the cap fits
