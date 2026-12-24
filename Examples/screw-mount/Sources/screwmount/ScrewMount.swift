@@ -4,16 +4,9 @@ import LetCAD
 struct ScrewMount: Solid {
 
     let depth = 20
-    let corner = 2
-    let rounding = 0.8
     let housing = 17
+    let rounding = 0.8
     let washer = 11
-    let washerRoom = 3
-    let washerDepth = 3  // from the opening
-    let nutDepth = 6
-    let slot = 5
-    let slotLength = 10
-    let slotOffset = 10  // from the plate's end
 
     var width = 50        // 48...90
     var thickness = 4     // 2...8
@@ -31,29 +24,29 @@ struct ScrewMount: Solid {
             .subtracting {
                 screwHole
                 nutSlot
-                for x in [slotOffset - width / 2, width / 2 - slotOffset] {
-                    Slot(slotLength, slot).at(x: x).extruded(h: thickness)
-                }
             }
             .color("#9dcfed")
     }
 
     var plate: some Solid {
-        Rectangle(width, depth).fillet(corner)
-            .extruded(h: thickness)
+        Box(width, depth, thickness)
+            .fillet(2, edges: .vertical)
             .fillet(rounding, edges: .top)
+            .cut(on: .top) {
+                Slot(10, 5).at(x: 10 - width / 2)
+                Slot(10, 5).at(x: width / 2 - 10)
+            }
     }
 
     var dome: some Solid {
-        let end = axis - depth / 2
-
-        return Group {
-            arch(housing).extruded(h: depth - axis)
-                .placed(on: opening)
-                .fillet(rounding, edges: .back.excluding(.bottom))
-            Cylinder(d: housing, h: axis).offset(y: end)
-            Sphere(d: housing).offset(y: end, z: axis)
-        }
+        arch(housing)
+            .extruded(h: depth - axis)
+            .placed(on: opening)
+            .fillet(rounding, edges: .back.excluding(.bottom))
+            .adding {
+                Cylinder(d: housing, h: axis).offset(y: axis - depth / 2)
+                Sphere(d: housing).offset(y: axis - depth / 2, z: axis)
+            }
     }
 
     // drawn along the screw, from the opening in
@@ -61,14 +54,14 @@ struct ScrewMount: Solid {
         Group {
             Cylinder(d: screw, h: screwLength)
             Cone(d1: screw, d2: 0, h: 0.3 * screw).offset(z: screwLength)  // the drill's tip
-            arch(washer).extruded(h: washerRoom).offset(z: washerDepth)
+            arch(washer).extruded(h: 3).offset(z: 3)
         }
         .placed(on: opening)
     }
 
     var nutSlot: some Solid {
         Box(nut, nutHeight, axis + nut / 2 + 0.4)
-            .offset(y: (depth - nutHeight) / 2 - nutDepth)
+            .offset(y: depth / 2 - 6 - nutHeight / 2)
     }
 
     // round above the screw, straight down to the ground
