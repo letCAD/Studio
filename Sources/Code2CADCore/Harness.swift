@@ -107,7 +107,7 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
     func uses(_ name: String) -> [String] {
         guard let t = info?.targets.first(where: { $0.name == name }) else { return [occt] }
         for p in t.products where p != "OCCTSwift" && !letCAD.contains(p) {
-            problemsFound.append("\(name) uses \(p), only OCCTSwift, LetCAD and LetCADParts can come from another package")
+            problemsFound.append("\(name) uses \(p), only OCCTSwift, LetCAD and Parts can come from another package")
         }
         let own = letCAD.filter(t.products.contains).map { ".product(name: \(literal($0)), package: \"letCAD\")" }
         let locals = project.folder == project.root ? [] : t.locals.map(literal)  // a one-model package's other targets aren't compiled
@@ -245,7 +245,7 @@ private func writeCopy(of project: Project, _ changed: [String: String], _ other
 private let occt = ".product(name: \"OCCTSwift\", package: \"OCCTSwift\")"
 
 // the libraries a model can use from the letCAD package
-private let letCAD = ["LetCAD", "LetCADParts"]
+private let letCAD = ["LetCAD", "Parts"]
 
 // the letCAD package as code2CAD's own Package.swift asks for it: SwiftPM wants both to ask for the same
 private var letCADPackage: String {

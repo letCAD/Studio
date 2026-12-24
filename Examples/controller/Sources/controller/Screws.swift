@@ -1,4 +1,4 @@
-import LetCADParts
+import Parts
 
 // The screws that hold the lid. Every hole and post follows their size.
 struct Screws {

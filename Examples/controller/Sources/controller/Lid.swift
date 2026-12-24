@@ -1,4 +1,4 @@
-import LetCADParts
+import Parts
 
 struct Lid: Solid {
 

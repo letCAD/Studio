@@ -755,7 +755,7 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     private func libraryColorNames() -> SwiftColors.Names {
-        let library = libraryNames ?? SwiftColors.library(swiftTexts(Picking.sources) + swiftTexts(Picking.sources.deletingLastPathComponent().appendingPathComponent("LetCADParts")))
+        let library = libraryNames ?? SwiftColors.library(swiftTexts(Picking.sources) + swiftTexts(Picking.sources.deletingLastPathComponent().appendingPathComponent("Parts")))
         libraryNames = library
         return library
     }

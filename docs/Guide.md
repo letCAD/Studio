@@ -47,7 +47,7 @@ opens your browser at http://localhost:8787. Inside a project it shows the proje
 - `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
 - `c2c build [project] [folder] [--params file] [--draft]`: writes the STL files to `project/out/stl` and the STEP files to `project/out/step` and runs the checks, without the viewer. Bought parts go in a `reference/` folder in each, and a draft writes no STEP. The lines the viewers draw along the edges are in `project/out/edges`. It also writes `project/out/assembly.step`, the whole model for a CAD app: one assembly named after the model's `title`, every part an instance named after it and in the colour the viewer paints it (a colour in the code, then `code2cad.json`'s for the part, then its layer's), and the bought parts in a `reference` sub-assembly. It is in millimetres, as AP214 like the part STEPs, since OCCTSwift doesn't write AP242 yet. A focused build, of only some parts, writes none
 
-Try it on the examples: `c2c Examples/cube`, `Examples/cube-in-box`, `Examples/box`, `Examples/battery-case`, `Examples/plug`, `Examples/cam-cover`, `Examples/pen-cup`, `Examples/wrench`, `Examples/phone-stand`, `Examples/key-cover` and `Examples/bottle` for ones written with letCAD, and `Examples/controller` for one built on LetCADParts (`plug` and `cam-cover` use its `Hole.drilled` for their panels). Without installing, run `swift run c2c Examples/box` in this folder.
+Try it on the examples: `c2c Examples/cube`, `Examples/cube-in-box`, `Examples/box`, `Examples/battery-case`, `Examples/plug`, `Examples/cam-cover`, `Examples/pen-cup`, `Examples/wrench`, `Examples/phone-stand`, `Examples/key-cover` and `Examples/bottle` for ones written with letCAD, and `Examples/controller` for one built on Parts (`plug` and `cam-cover` use its `Hole.drilled` for their panels). Without installing, run `swift run c2c Examples/box` in this folder.
 
 ### The Mac app
 
@@ -319,7 +319,7 @@ struct Battery: Solid {
 }
 ```
 
-`LetCADParts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `var size = 3  // 3, 4, 5`, then `Metric(size)`.
+`Parts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `var size = 3  // 3, 4, 5`, then `Metric(size)`.
 
 A project depends on it with `.package(url: "https://github.com/letCAD/letCAD.git", branch: "main")` and `.product(name: "LetCAD", package: "letCAD")`. `c2c` compiles the model with the letCAD commit in this repository's `Package.resolved`, whatever the project's own says; `swift package update letCAD` here takes the newest. To change letCAD and see it in the viewer, set `LETCAD_HOME` to your checkout of it, in a folder called `letCAD`, for both `swift build` and `c2c`.
 

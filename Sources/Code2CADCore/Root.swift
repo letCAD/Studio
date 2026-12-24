@@ -15,7 +15,7 @@ public enum ModelRoot: Sendable, Equatable {
         let code = texts.sorted { $0.key < $1.key }.map { withoutCommentsAndStrings($0.value) }
         let wanted = named ?? "Model"
         let declares = try Regex("\\bstruct\\s+\(NSRegularExpression.escapedPattern(for: wanted))\\b")
-        let solids = code.filter { $0.contains(/(?m)^\s*(?:@\w+\s+)*import\s+LetCAD(?:Parts)?\b/) }.flatMap(declared)
+        let solids = code.filter { $0.contains(/(?m)^\s*(?:@\w+\s+)*import\s+(?:LetCAD|Parts)\b/) }.flatMap(declared)
         if code.contains(where: { $0.contains(declares) }) {
             // it may be a solid itself; one that has a `build` is asked for that, as before
             let builds = code.contains { $0.contains(/\bfunc\s+build\s*\(\s*draft\b/) }

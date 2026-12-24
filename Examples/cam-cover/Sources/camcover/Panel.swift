@@ -1,4 +1,4 @@
-import LetCADParts
+import Parts
 
 // The chipboard with its cam lock.
 struct Panel: Solid {

@@ -298,7 +298,7 @@ import Testing
                 var count: Int = 3
             }
             """
-        let scan = scanSizes(["Cube.swift": "import Foundation\nimport LetCADParts\n" + code])
+        let scan = scanSizes(["Cube.swift": "import Foundation\nimport Parts\n" + code])
         #expect(scan.problems.isEmpty)
         #expect(scan.marks.map(\.label) == ["Side", "Rounding", "Open"] && scan.marks.map(\.value) == [34, 7.35, 0])
         // without LetCAD Swift makes the whole ones Int

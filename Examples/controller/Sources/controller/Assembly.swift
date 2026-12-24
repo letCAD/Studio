@@ -1,4 +1,4 @@
-import LetCADParts
+import Parts
 
 // A small electronics box bolted to a 2020 rail. The holes, posts and hardware all follow the screw size chosen.
 struct ControllerBox: Assembly {

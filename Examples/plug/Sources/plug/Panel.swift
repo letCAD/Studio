@@ -1,4 +1,4 @@
-import LetCADParts
+import Parts
 
 // The chipboard the plug goes in.
 struct Panel: Solid {

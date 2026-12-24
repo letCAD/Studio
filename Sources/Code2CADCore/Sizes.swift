@@ -105,7 +105,7 @@ nonisolated(unsafe) private let partList = /^[^\s,]+(?:\s*,\s*[^\s,]+)*$/
 nonisolated(unsafe) private let typedSizeLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+):\s*Double\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)/
 nonisolated(unsafe) private let untypedSizeLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+)\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)\s*(?:\/\/.*)?$/
 nonisolated(unsafe) private let boolLine = /^\s*(?:(public|private|fileprivate|internal)\s+)?var\s+(\w+)(?:\s*:\s*Bool)?\s*=\s*(true|false)\s*(?:\/\/.*)?$/
-nonisolated(unsafe) private let letCADImport = /(?m)^\s*(?:@\w+\s+)*import\s+LetCAD(?:Parts)?\b/
+nonisolated(unsafe) private let letCADImport = /(?m)^\s*(?:@\w+\s+)*import\s+(?:LetCAD|Parts)\b/
 
 // a `var` that holds a Double or a Bool, with its name and value. Without `: Double`, a whole number is one only where LetCAD is
 // imported: elsewhere Swift makes `var side = 34` an Int, which a slider can't change

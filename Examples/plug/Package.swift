@@ -5,5 +5,5 @@ let package = Package(
     name: "plug",
     platforms: [.macOS(.v13)],
     dependencies: [.package(url: "https://github.com/letCAD/letCAD.git", branch: "main")],
-    targets: [.target(name: "plug", dependencies: [.product(name: "LetCAD", package: "letCAD"), .product(name: "LetCADParts", package: "letCAD")])]
+    targets: [.target(name: "plug", dependencies: [.product(name: "LetCAD", package: "letCAD"), .product(name: "Parts", package: "letCAD")])]
 )
