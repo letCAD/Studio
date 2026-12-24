@@ -75,6 +75,30 @@ struct SwiftNames {
         }
     }
 
+    // every place that means this variable: by its name, by `self.name`, or as a member of something else, which may
+    // be another thing of the same name
+    func references(to variable: Declared) -> [(file: Int, node: Syntax)] {
+        let name = Self.plain(variable.token), all = Set(declarations(of: name).map(\.scope))
+        return tokens(name).compactMap { file, token -> (Int, Syntax)? in
+            guard token != variable.token, let parent = token.parent else { return nil }
+            if case .refers = role(of: token) { return nearest(Syntax(token), in: all) == variable.scope ? (file, parent) : nil }
+            guard case .type(let owner) = variable.scope else { return nil }
+            if parent.parent?.is(KeyPathPropertyComponentSyntax.self) == true { return (file, parent) }
+            // given to the type's init: `Case(cup: …)`
+            if let argument = parent.as(LabeledExprSyntax.self), argument.label == token {
+                return argument.parent?.parent?.as(FunctionCallExprSyntax.self)?.calledExpression.trimmedDescription == owner ? (file, parent) : nil
+            }
+            guard let access = parent.parent?.as(MemberAccessExprSyntax.self), access.declName.id == parent.id, let base = access.base?.as(DeclReferenceExprSyntax.self)?.baseName else {
+                return parent.parent?.as(MemberAccessExprSyntax.self).flatMap { $0.declName.id == parent.id && $0.base != nil ? (file, Syntax($0)) : nil }
+            }
+            if base.text == "self" { return nearest(Syntax(token), in: [variable.scope]) == variable.scope ? (file, Syntax(access)) : nil }
+            return base.text.first?.isUppercase == true ? nil : (file, Syntax(access))
+        }
+    }
+
+    // every place this word is in the code, whatever it means there
+    func places(of name: String) -> [(file: Int, token: TokenSyntax)] { tokens(name) }
+
     // the innermost of these scopes around a place
     private func nearest(_ place: Syntax, in scopes: Set<Scope>) -> Scope? {
         var node: Syntax? = place
@@ -137,7 +161,7 @@ struct SwiftNames {
         return .everywhere
     }
 
-    private static func typeName(_ node: Syntax?) -> String? {
+    static func typeName(_ node: Syntax?) -> String? {
         if let e = node?.as(ExtensionDeclSyntax.self) {
             if let member = e.extendedType.as(MemberTypeSyntax.self) { return plain(member.name) }
             return e.extendedType.as(IdentifierTypeSyntax.self).map { plain($0.name) }

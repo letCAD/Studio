@@ -99,5 +99,5 @@ export function picking(ctx) {
     return true;
   }
 
-  return { click, clear, say };
+  return { click, clear, say, said: () => note.textContent };
 }

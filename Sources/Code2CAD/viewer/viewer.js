@@ -563,11 +563,11 @@ function openMenu(name, e) {
   nameProblem = '';
   drawMenu();
   checkName();
-  $('isolate').textContent = isolated?.part === name ? 'Show all' : 'Isolate';
+  $('isolate').lastChild.textContent = isolated?.part === name ? 'Show all' : 'Isolate';
   menu.hidden = false;
   menu.style.left = `${Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)}px`;
   menu.style.top = `${Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)}px`;
-  $('export-stl').focus();
+  $('isolate').focus();
 }
 
 // asked again when the state changes while the menu is open: a part can be renamed as soon as the model is built
@@ -606,6 +606,7 @@ $('rename').onclick = () => {
   $('menu').hidden = true;
   renamer.open(exportName, { left: at.left + 15, top: at.top + 13 });
 };
+$('delete-part').onclick = () => { $('menu').hidden = true; deletePart(exportName); };
 $('test-part').onclick = () => { $('menu').hidden = true; tester.add(exportName); };
 $('export-stl').onclick = () => download('stl');
 $('export-step').onclick = () => download('step');
@@ -809,6 +810,48 @@ async function addPart(shape, name) {
   await steps;
   return problem;
 }
+// ---- a part taken out with its file, by the menu or the Delete key. The files' text is in the history, so ⌘Z writes them back
+
+function deletePart(part) {
+  if (shown.report?.focus) return picker.say('Show all parts first, then delete it');
+  const label = part.replaceAll(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase());
+  const alone = isolated;
+  steps = steps.then(async () => {
+    const problem = await saveAll();
+    if (problem) return picker.say(`${label} isn't deleted: ${problem}`);
+    if (alone) isolate();  // else only the part that is gone would be built
+    const reply = await post('/delete', { part });
+    const answer = reply.ok ? await reply.json() : { problem: reply.status === 409 ? await reply.text() : 'Restart c2c, then reload: the one running is older than this page' };
+    if (!answer.deleted) {
+      if (alone) isolate(alone);
+      picker.say(`${label} isn't deleted. ${answer.problem}`);
+      const line = answer.place && code.get(answer.place.file)?.split('\n')[answer.place.line - 1];
+      if (line) showCode(answer.place.file, line);
+      return;
+    }
+    const { edits, files, type, shows } = answer.deleted;
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, deleted: { part, label, file: files[0] ?? shows, shows, type } }], []);
+    await deleted(shows, `Deleted ${label}. ⌘Z brings it back`);
+  }).catch(() => picker.say(`${label} isn't deleted, the builder isn't running`));
+}
+async function deleted(shows, text) {
+  added = undefined;
+  select();
+  await loadCode(codeVersion);
+  showCode(shows, `Assembly {`);
+  sayShortly(text);
+}
+function sayShortly(text) {
+  picker.say(text);
+  setTimeout(() => { if (picker.said() === text) picker.say(''); }, 6000);
+}
+addEventListener('keydown', e => {
+  if (!['Delete', 'Backspace'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || !selected || editing) return;
+  if (e.target.closest('#code, textarea, select, [contenteditable], dialog, .menu, input:not([type=range], [type=checkbox])') || bevel.on() || tester.picking()) return;
+  e.preventDefault();
+  deletePart(selected);
+});
+
 // gives what is wrong, or nothing
 async function writeBevel(asked) {
   let problem;
@@ -825,7 +868,7 @@ async function writeBevel(asked) {
   return problem;
 }
 async function stepRename(step, back) {
-  const not = !step.added && !step.bevel ? 'Not renamed' : back ? 'Not undone' : 'Not redone';
+  const not = !step.added && !step.bevel && !step.deleted ? 'Not renamed' : back ? 'Not undone' : 'Not redone';
   const typed = step.edits.map(e => (back ? e.to ?? e.file : e.file).split('/').pop()).find(f => drafts.has(f));
   if (typed) { notice = `Save or discard what you typed in ${typed} first`; return false; }
   await tester.allSaved();
@@ -835,8 +878,10 @@ async function stepRename(step, back) {
     notice = !reply ? `${not}, the builder isn't running` : reply.status === 409 ? `${not}: ${await reply.text()}` : `${not}, restart the viewer first`;
     return false;
   }
-  added = back ? undefined : step.added;
+  added = back ? step.deleted : step.added;
   renamed({ parts: turned(step.parts), labels: turned(step.labels), files: turned(step.files), type: step.type && (back ? [...step.type].reverse() : step.type) });
+  if (step.deleted && back) sayShortly(`${step.deleted.label} is back`);
+  else if (step.deleted) { if (isolated) isolate(); await deleted(step.deleted.shows, `Deleted ${step.deleted.label}. ⌘Z brings it back`); }
   return true;
 }
 // the model with the new names is about to be shown: what is hidden, alone, see-through or selected stays so
@@ -1246,7 +1291,7 @@ function drawTiming() {
     const begin = report.started * 1000;
     if (begin - at > 50) add(phase === 'draft' && cycle.compiled ? 'compile' : 'other', phase === 'draft' && cycle.compiled ? 'Compiling Swift' : 'waiting for the builder', begin - at, phase);
     let sum = 0;
-    for (const [key, label] of [['shapes', 'shapes'], ['mesh', 'meshing'], ['references', 'bought parts'], ['checks', 'clash checks']]) {
+    for (const [key, label] of [['shapes', 'shapes'], ['mesh', 'meshing'], ['references', 'reference parts'], ['checks', 'clash checks']]) {
       const t = report.steps?.[key];
       if (t == null || t < 0.005) continue;
       segments.push({ key, label, ms: t * 1000, phase });
@@ -1442,7 +1487,7 @@ function showSketch(tree) {
 function placeSketch() {
   const names = sketchView.show(sketchView.tree, part => {
     const piece = pieces.find(p => p.name === part.name);
-    const group = piece?.group ?? groups.find(g => g.label === (part.ghost ? 'Not printed' : 'Parts'));
+    const group = piece?.group ?? groups.find(g => g.label === (part.ghost ? 'Reference' : 'Parts'));
     return {
       color: piece?.tint ?? part.color ?? group?.color ?? (part.ghost ? 0xd9c65a : 0x5b8ec4),
       clear: group?.clear ?? 0,
@@ -2238,7 +2283,7 @@ function makeLayers(report) {
   $('layers').replaceChildren();
   for (const printed of [true, false]) {
     const list = groups.filter(g => g.printed === printed);
-    if (list.length) $('layers').append(Object.assign(document.createElement('h2'), { textContent: printed ? 'Printed' : 'Not printed' }));
+    if (list.length) $('layers').append(Object.assign(document.createElement('h2'), { textContent: printed ? 'Parts' : 'Reference', title: printed ? '' : 'Only shown, not made: bought or existing parts, .ghost() in the code' }));
     for (const g of list) {
       const row = Object.assign(document.createElement('div'), { className: 'layer' });
       const show = Object.assign(document.createElement('button'), { className: 'eye', innerHTML: eye });
@@ -2266,6 +2311,13 @@ function makeLayers(report) {
         const mine = pieces.filter(p => p.group === g), at = name.getBoundingClientRect();
         if (mine.length === 1) renamer.open(mine[0].name, at);
         else renamer.tell('Several parts are in this row. To rename one, right-click it on the model', at);
+      };
+      // selected as on the model, for its code or the Delete key
+      name.onclick = () => {
+        const mine = pieces.filter(p => p.group === g);
+        if (mine.length !== 1) return;
+        select(mine[0].name);
+        if (g.file) showCode(g.file, g.find);
       };
       row.oncontextmenu = e => {
         const mine = pieces.filter(p => p.group === g);

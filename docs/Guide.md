@@ -10,7 +10,8 @@ Back to the [README](../README.md).
 - The code next to the model: click a part to see its code, click a number to change it. Moving a slider writes its value into your Swift file when you let go, so git shows the file as changed (⌘Z undoes)
 - Double-click a part's name in the list, or right-click it, to rename it: its struct, its file, `code2cad.json`, `simulation.json` and the `requirement` marks change with it (⌘Z undoes it all)
 - **+** in the list of parts, or a right-click beside the model, adds a cube or a cylinder beside the model: a Swift file with sliders for its sizes, and a line in the assembly, which is made if there is none (⌘Z takes it away again)
-- The chamfer and round icons beside the model: click an edge or a face, ⇧-click for more, double-click for the whole part, then Enter. It writes `.chamfer(chamfer, edges: …)` in the part's code and gives it a slider, `var chamfer = 1`; rounding writes `.fillet(rounding, edges: …)`. Untick Variable for the number itself (⌘Z undoes)
+- Right-click a part and choose Delete, or select it and press ⌫: its lines in the assembly, its struct with its file, and its name in `code2cad.json`, `simulation.json` and the requirements go in one step, and ⌘Z brings all of it back. A part that other code still uses stays, and the viewer shows where that is
+- The chamfer and round icons under the list of parts: click an edge or a face, ⇧-click for more, double-click for the whole part, then Enter. It writes `.chamfer(chamfer, edges: …)` in the part's code and gives it a slider, `var chamfer = 1`; rounding writes `.fillet(rounding, edges: …)`. Untick Variable for the number itself (⌘Z undoes)
 - The hollow icon beside them: click the face to leave open, ⇧-click for more, and give the wall. It writes `.hollow(wall: wall, open: .top)`; `Closed inside` leaves none open. Rounded or chamfered edges can make it fail, so hollow first, then round
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page
 - Thin lines along the parts' edges over the shaded faces, as CAD apps draw them, fainter where a fillet runs into its face
@@ -49,7 +50,7 @@ c2c
 opens your browser at http://localhost:8787. Inside a project it shows the project. Anywhere else it shows a page to choose one: a folder picker, your recent projects, or a path to paste. Any folder or file inside a project works. If another model is already shown on that port, it uses the next free one; the same model just opens again. The first time a project is opened takes a minute or two, to compile OpenCascade.
 
 - `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
-- `c2c build [project] [folder] [--params file] [--draft]`: writes the STL files to `project/out/stl` and the STEP files to `project/out/step` and runs the checks, without the viewer. Bought parts go in a `reference/` folder in each, and a draft writes no STEP. The lines the viewers draw along the edges are in `project/out/edges`. It also writes `project/out/assembly.step`, the whole model for a CAD app: one assembly named after the model's `title`, every part an instance named after it and in the colour the viewer paints it (a colour in the code, then `code2cad.json`'s for the part, then its layer's), and the bought parts in a `reference` sub-assembly. It is in millimetres, as AP214 like the part STEPs, since OCCTSwift doesn't write AP242 yet. A focused build, of only some parts, writes none
+- `c2c build [project] [folder] [--params file] [--draft]`: writes the STL files to `project/out/stl` and the STEP files to `project/out/step` and runs the checks, without the viewer. Reference parts, `.ghost()` in the code, go in a `reference/` folder in each, and a draft writes no STEP. The lines the viewers draw along the edges are in `project/out/edges`. It also writes `project/out/assembly.step`, the whole model for a CAD app: one assembly named after the model's `title`, every part an instance named after it and in the colour the viewer paints it (a colour in the code, then `code2cad.json`'s for the part, then its layer's), and the bought parts in a `reference` sub-assembly. It is in millimetres, as AP214 like the part STEPs, since OCCTSwift doesn't write AP242 yet. A focused build, of only some parts, writes none
 
 Try it on the examples: `c2c Examples/cube`, `Examples/cube-in-box`, `Examples/box`, `Examples/battery-case`, `Examples/plug`, `Examples/cam-cover`, `Examples/pen-cup`, `Examples/wrench`, `Examples/phone-stand`, `Examples/key-cover` and `Examples/bottle` for ones written with letCAD, and `Examples/controller` for one built on Parts (`plug` and `cam-cover` use its `Hole.drilled` for their panels). Without installing, run `swift run c2c Examples/box` in this folder.
 
@@ -96,7 +97,7 @@ struct BatteryCase: Assembly {
     var radius: Double { battery.radius + clearance }
 
     var body: some Assembly {
-        battery.offset(z: wall).ghost()  // bought, not printed
+        battery.offset(z: wall).ghost()  // bought, only for reference
         Cup(radius: radius, height: battery.height, wall: wall)
         Cap(radius: radius, wall: wall).offset(z: wall + battery.height)
     }
@@ -178,7 +179,7 @@ let thinnestWall = 1.0
 let batteryRoom = 0.4
 ```
 
-That's `// requirement: <Label>`, followed by a `let` or `var` with a number, not a formula, at the top level or in any type. Its group is the type it is in, `Strap` here, or the one written in front of the label, like `Print:`. A plain one drives the geometry, like the strap width your code reads, and is only shown. `wall(parts)` checks that the parts are nowhere thinner, `wall()` every printed part. `gap(a / b)` checks that the two are at least that far apart, a single name every pair it's in, several separated by commas, `*` matches anything. The viewer lists them in a **Requirements** panel above the sliders, read-only: changing one is done in the code, on purpose. After each exact build a checked one gets ✓ with the thinnest wall or the nearest gap found, or ✗ with where it fails, drawn on the model; click it to look there and to see its line in the code. A requirement not met is a problem, so `c2c build` exits with 1 and CI fails. Drafts and focused builds don't check them.
+That's `// requirement: <Label>`, followed by a `let` or `var` with a number, not a formula, at the top level or in any type. Its group is the type it is in, `Strap` here, or the one written in front of the label, like `Print:`. A plain one drives the geometry, like the strap width your code reads, and is only shown. `wall(parts)` checks that the parts are nowhere thinner, `wall()` every part you make. `gap(a / b)` checks that the two are at least that far apart, a single name every pair it's in, several separated by commas, `*` matches anything. The viewer lists them in a **Requirements** panel above the sliders, read-only: changing one is done in the code, on purpose. After each exact build a checked one gets ✓ with the thinnest wall or the nearest gap found, or ✗ with where it fails, drawn on the model; click it to look there and to see its line in the code. A requirement not met is a problem, so `c2c build` exits with 1 and CI fails. Drafts and focused builds don't check them.
 
 The wall is measured with rays sent straight into each part from points all over its surface, about half the wall apart: how far each goes before it comes out on the other side. A place counts only when it is thin over a few mm², so the tip of a sharp corner, such as where two strokes of an engraved letter meet, is left out. Long sharp edges still count, such as a knife edge, a thread's crest or a narrow ridge between engraved letters, so list the parts to check rather than every one when a part has those. In a model's own tests, `built.walls(of: "cup", thinnerThan: 1.2)` from letCAD gives the same answer.
 
@@ -229,7 +230,7 @@ A part gets the colour of a `// color:` that names it first, then letCAD's, then
 
 ### Clearance and clashes
 
-Every exact build measures every pair of parts: each printed part against the others and against the bought ones. A pair that overlaps fails the build, `c2c build` exits with 1, so CI catches it. In the viewer the shared volume is drawn in red, through the parts in front, and parts nearer than the gap you keep (0.2 mm by default, set in the panel's **Fit** list) get orange dots on their nearest points, with a line between them. Click a line of the list to look at it. Drafts and focused builds aren't checked.
+Every exact build measures every pair of parts: each part you make against the others and against the ones shown for reference. A pair that overlaps fails the build, `c2c build` exits with 1, so CI catches it. In the viewer the shared volume is drawn in red, through the parts in front, and parts nearer than the gap you keep (0.2 mm by default, set in the panel's **Fit** list) get orange dots on their nearest points, with a line between them. Click a line of the list to look at it. Drafts and focused builds aren't checked.
 
 In `code2cad.json`, `clearance` takes:
 
@@ -238,9 +239,9 @@ In `code2cad.json`, `clearance` takes:
 - `touching`: pairs meant to touch or sit close, such as a lid on its box, shown in grey. `"lid / body"` is that pair either way round, a single name every pair it's in, `*` matches anything.
 - `pressed`: pairs meant to overlap a little, such as ribs that grip a hole or a barb that snaps under a rim. Their overlap is drawn and listed in grey, and doesn't fail the build.
 - `skip`: pairs or parts never measured, such as a thread that is meant to bite.
-- `references`: `true` also measures bought parts against each other.
+- `references`: `true` also measures reference parts against each other.
 
-The pairs in `Assembly.clashes` are still checked for overlap when they aren't already, such as two bought parts.
+The pairs in `Assembly.clashes` are still checked for overlap when they aren't already, such as two reference parts.
 
 In a model's own tests, `built.fits(within: 0.2)` from letCAD gives the same list: `#expect(built.fits(within: 0.2).filter { $0.kind == .overlap }.isEmpty)`.
 

@@ -110,7 +110,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
             }
             return label
         }
-        let label = printed ? "Parts" : "Not printed"
+        let label = printed ? "Parts" : "Reference"
         if !layers.contains(where: { $0.label == label }) {
             layers.append(Layer(label: label, color: printed ? 0x5b8ec4 : 0xd9c65a, printed: printed, visible: true, file: nil, find: nil))
         }

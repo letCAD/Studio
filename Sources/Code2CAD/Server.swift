@@ -415,7 +415,7 @@ final class Server<D: Design>: @unchecked Sendable {
             let f = line.split(separator: "\t").map(String.init)
             if f.count == 5 { at = (f[1], Int(f[2]) ?? 0, Int(f[3]) ?? 0, Double(f[4]) ?? 0) }
         }
-        let names = [("shapes", "Building shapes in OpenCascade"), ("mesh", "Meshing parts"), ("references", "Meshing bought parts")]
+        let names = [("shapes", "Building shapes in OpenCascade"), ("mesh", "Meshing parts"), ("references", "Meshing reference parts")]
             + (draft ? [] : [("assembly", "Writing the assembly STEP"), ("checks", "Checking for clashes")]) + (draft || !latest.checksRequirements ? [] : [("requirements", "Checking requirements")])
         let current = stage == "code" ? -1 : names.firstIndex { $0.0 == at?.key } ?? 0
         for (i, (key, label)) in names.enumerated() {
@@ -1174,6 +1174,17 @@ final class Server<D: Design>: @unchecked Sendable {
         }
     }
 
+    // Takes a part out with its file and all that goes by its name, or says what still uses it
+    private func delete(_ part: String, _ connection: NWConnection) {
+        editing(connection, "delete", known: "CODE2CAD_DELETES") { report, code, config, tests in
+            DeleteRequest(part: part, module: project.module, parts: (report.parts + report.references).map { .init(name: $0.name, owner: $0.owner) }, printed: report.parts.map(\.name),
+                          code: code, config: config, tests: tests)
+        } done: { [self] (answer: DeleteAnswer) in
+            // with a place in the code the page shows it, so it isn't only a text
+            answer.place == nil ? answer.problem ?? answer.deleted.flatMap { change($0.edits, parts: [:]) } : nil
+        }
+    }
+
     // `.chamfer(1, edges: .top)` at the end of the body of the struct that makes a part, for edges clicked on the model
     private func bevel(_ asked: BevelRequest, _ connection: NWConnection) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
@@ -1239,10 +1250,15 @@ final class Server<D: Design>: @unchecked Sendable {
     // ones that are shown alone
     private func change(_ edits: [FileEdit], parts: [String: String]) -> String? {
         let mine = Set(codeFiles() + settingsFiles().map(fromRoot))
-        let folders = Set(codeFiles().map { ($0 as NSString).deletingLastPathComponent })
+        let top = fromRoot(sources)
+        // also one that its last file was just deleted from
+        func isFolder(_ path: String) -> Bool {
+            var isOne: ObjCBool = false
+            return (path == top || path.hasPrefix(top + "/")) && !path.split(separator: "/").contains("..") && FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path, isDirectory: &isOne) && isOne.boolValue
+        }
         let allowed = edits.allSatisfy { edit in
             if edit.before.isEmpty {  // a new file, beside the others
-                return folders.contains((edit.file as NSString).deletingLastPathComponent) && (edit.file as NSString).lastPathComponent.wholeMatch(of: /\w+\.swift/) != nil
+                return isFolder((edit.file as NSString).deletingLastPathComponent) && (edit.file as NSString).lastPathComponent.wholeMatch(of: /\w+\.swift/) != nil
             }
             return mine.contains(edit.file) && edit.to.map { to in
                 edit.file.hasSuffix(".swift") && (to as NSString).deletingLastPathComponent == (edit.file as NSString).deletingLastPathComponent
@@ -1468,6 +1484,11 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             add(asked, connection)
+        case ("POST", "/delete"):
+            guard headers["content-type"] == "application/json", let part = try? JSONDecoder().decode([String: String].self, from: body)["part"] else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            delete(part, connection)
         case ("POST", "/bevel"):
             guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(BevelRequest.self, from: body) else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))

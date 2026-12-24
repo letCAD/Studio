@@ -4,6 +4,9 @@
 // Each part is a box with a shader of its own, which is many times faster than one shader for all of them.
 // The server makes each part's GLSL with Code2CADCore's SketchShader (the Mac app makes Metal of the same tree),
 // its numbers in a uniform array, so a shader is compiled again only when the part changes shape, not when a size changes.
+//
+// The distances to a cone and to an outline (sdCone, sdOutline) are after Inigo Quilez, https://iquilezles.org/articles/distfunctions
+// and distfunctions2d, under the MIT licence: see vendor/LICENSE-distance-functions
 
 import * as THREE from 'three';
 import { lineColor, strengths, widths } from './edges.js';

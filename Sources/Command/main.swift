@@ -25,6 +25,7 @@ if arguments.first == "simulate", let folder = arguments.dropFirst().first { sim
 // a part's new name, asked by the server too: only this program has the Swift parser
 if arguments == ["rename"] { rename() }
 if arguments == ["add"] { add() }
+if arguments == ["delete"] { delete() }
 let command = ["view", "build"].contains(arguments.first) ? arguments.removeFirst() : "view"
 // the viewer's Open: the start page, with the models of the package it came from
 var from: URL?

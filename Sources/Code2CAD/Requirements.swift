@@ -41,7 +41,7 @@ func checkRequirements(_ marks: [RequirementMark], _ a: Assembly, since: Date) -
             let parts = mark.parts.isEmpty ? a.parts : a.parts.filter { p in mark.parts.contains { matches($0, p.0) } }
             if parts.isEmpty {
                 r.status = "failed"
-                r.note = "No printed part is named \(mark.parts.joined(separator: ", "))"
+                r.note = "No part that is made is named \(mark.parts.joined(separator: ", "))"
                 break
             }
             var spots: [Report.Spot] = []

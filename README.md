@@ -80,6 +80,17 @@ The first time takes a minute or two, while it compiles. `Examples/cube` is the 
 - [Guide](docs/Guide.md): the viewer, the Mac app, what a project needs, clearances, requirements and `code2cad.json`
 - [letCAD reference](https://github.com/letCAD/letCAD/blob/main/docs/Reference.md): shapes, modifiers and standard parts
 
+## Credits
+
+letCAD Studio stands on open-source projects:
+
+- **Open CASCADE Technology**, the geometry kernel: [website](https://occt3d.com), [repository](https://github.com/Open-Cascade-SAS/OCCT).
+- **OCCTSwift** by SecondMouseAU, which brings it to Swift: [website](https://secondmouseau.github.io/OCCTSwift/), [repository](https://github.com/SecondMouseAU/OCCTSwift). Studio uses a [frozen copy](https://github.com/letCAD/OCCTSwift) of it.
+- **three.js**, which draws the model in the browser: [website](https://threejs.org), [repository](https://github.com/mrdoob/three.js).
+- **SwiftSyntax** by the Swift project, which changes your code safely: [repository](https://github.com/swiftlang/swift-syntax).
+- **Gmsh** by Christophe Geuzaine and Jean-François Remacle, and **CalculiX** by Guido Dhondt and Klaus Wittig, which work out how far a part bends: [Gmsh](https://gmsh.info), [CalculiX](https://www.calculix.de).
+- **Inigo Quilez**, whose [distance functions](https://iquilezles.org/articles/distfunctions) help draw the instant preview.
+
 ## Licence
 
-MIT. The viewer includes three.js (MIT, see its [licence](Sources/Code2CAD/viewer/vendor/LICENSE)). OCCTSwift and OpenCascade are LGPL 2.1 with an exception.
+Studio is MIT. It includes three.js ([MIT](Sources/Code2CAD/viewer/vendor/LICENSE)) and formulas by Inigo Quilez ([MIT](Sources/Code2CAD/viewer/vendor/LICENSE-distance-functions)). OCCTSwift and Open CASCADE are LGPL 2.1 with an exception, and SwiftSyntax is Apache 2.0. Gmsh and CalculiX are GPL 2 or later: they aren't included, and Studio runs them as separate programs if you install them.

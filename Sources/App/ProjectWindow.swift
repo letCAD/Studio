@@ -197,8 +197,8 @@ private struct LayersPanel: View {
                 VStack(alignment: .leading, spacing: 1) {
                     let printed = report.layers.filter { layer in report.parts.contains { $0.layer == layer.label } }
                     let bought = report.layers.filter { layer in !printed.contains(layer) && report.references.contains { $0.layer == layer.label } }
-                    section("Printed", printed, first: true)
-                    section("Not printed", bought, first: printed.isEmpty)
+                    section("Parts", printed, first: true)
+                    section("Reference", bought, first: printed.isEmpty)
                 }
             }
             .frame(maxHeight: 340)

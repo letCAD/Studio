@@ -17,3 +17,11 @@ func add() -> Never {
     FileHandle.standardOutput.write(answer)
     exit(0)
 }
+
+// the same with a DeleteRequest and a DeleteAnswer
+func delete() -> Never {
+    guard let asked = try? JSONDecoder().decode(DeleteRequest.self, from: FileHandle.standardInput.readDataToEndOfFile()),
+          let answer = try? JSONEncoder().encode(deletePart(asked)) else { exit(1) }
+    FileHandle.standardOutput.write(answer)
+    exit(0)
+}
