@@ -32,10 +32,9 @@ struct CamCover: Solid {
 
     var body: some Solid {
         Revolved(halfSection)
-            .subtracting {
-                Box(diameter, 1.2, length * 0.8)
-                    .offset(z: -length - 0.01)
-                    .repeated(2, over: 180)
+            .cut(on: .bottom, depth: .mm(length * 0.8)) {
+                Rectangle(diameter, 1.2)
+                Rectangle(1.2, diameter)
             }
     }
 }

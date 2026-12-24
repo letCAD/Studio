@@ -19,18 +19,14 @@ struct KeyCover: Solid {
         let underLid = height - wall
 
         Cylinder(d: diameter, h: height)
-            .subtracting {
-                Box(2 * diameter, 2 * diameter, wall)
-                    .offset(x: lidEdge - diameter, z: underLid)
-                Cylinder(d: ringHole, h: height)
-                    .offset(x: ringOffset + ringHole / 2 - diameter / 2)
-            }
+            .cut(on: .top, depth: .mm(wall)) { Rectangle(2 * diameter, 2 * diameter).at(x: lidEdge - diameter) }
+            .cut(on: .top, depth: .all) { Circle(d: ringHole).at(x: ringOffset + ringHole / 2 - diameter / 2) }
             .fillet(0.4, edges: [.top, .circles])
+            .cut(on: .bottom, start: wall, depth: .mm(underLid - wall)) {
+                Circle(d: pocket)
+                Rectangle(diameter, slot).at(x: diameter / 2)
+            }
             .subtracting {
-                Cylinder(d: pocket, h: underLid - wall)
-                    .offset(z: wall)
-                Box(diameter, slot, underLid - wall)
-                    .offset(x: diameter / 2, z: wall)
                 Cylinder(d: pocket, h: height).intersecting {
                     Box(diameter, 2, slope)
                         .placed(on: Plane(at: [lidEdge + slope, 0, underLid], facing: [-1, 0, -1]))

@@ -34,6 +34,6 @@ struct Plug: Solid {
                 .repeated(2, over: 180)
                 .rotated(45)
         }
-        .subtracting { Box(1, hole + 2, length * 0.6).offset(z: -0.01) }  // so it squeezes in
+        .cut(on: .bottom, depth: .mm(length * 0.6)) { Rectangle(1, hole + 2) }  // so it squeezes in
     }
 }

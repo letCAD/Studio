@@ -19,9 +19,7 @@ struct Cap: Solid {
             Cylinder(r: lip, h: lipDepth)
             Cylinder(r: radius + wall, h: height + wall)
         }
-        .subtracting {
-            Cylinder(r: lip - lipWall, h: lipDepth + height + 1).offset(z: -1)
-        }
+        .cut(on: .bottom, depth: .mm(lipDepth + height)) { Circle(r: lip - lipWall) }
         .chamfer(0.8, edges: .top)
         .cut(on: .top, depth: .mm(labelDepth)) {
             Text("D CELL", size: radius * 0.45)

@@ -13,7 +13,7 @@ struct Panel: Solid {
             .subtracting { Hole.drilled(d: hole, depth: 12).offset(z: thickness) }
         // the cam, with its slot
         Cylinder(d: hole - 0.5, h: 12 - depth)
-            .subtracting { Box(hole * 0.6, 1.2, 2).offset(z: 10.5 - depth) }
+            .cut(on: .top, depth: 1.5) { Rectangle(hole * 0.6, 1.2) }
             .offset(z: thickness - 12)
     }
 }

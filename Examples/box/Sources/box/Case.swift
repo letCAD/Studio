@@ -10,6 +10,6 @@ struct Case: Solid {
     var body: some Solid {
         Box(width + 2 * wall, depth + 2 * wall, height + wall)
             .fillet(3, edges: .vertical)
-            .subtracting { Box(width, depth, height + 1).offset(z: wall) }
+            .cut(on: .top, depth: .mm(height)) { Rectangle(width, depth) }
     }
 }
