@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Code2CAD
 
-private struct Lid { var open = true }
+private struct Lid { var open = true; var screws: Int = 4 }
 
 // a model whose pilot is written 2 deep in the code, under a slider that starts at 3
 private struct Pilot: Design {
@@ -13,6 +13,7 @@ private struct Pilot: Design {
         .size("depth", "Cover", "Screw pilot depth", 3...10, \.depth),
         .size("width", "Cover", "Width", 4...20, \.width),
         .toggle("open", "Lid", "Open", \.lid.open),
+        .size("screws", "Lid", "Screws", 2...8, \.lid.screws),
     ] }
     func assemble(draft: Bool, only: Set<String>?) throws -> Assembly { throw BuildError("not built in tests") }
 }
@@ -34,6 +35,14 @@ private struct Pilot: Design {
         try Data(#"{"open": false, "width": 6}"#.utf8).write(to: file)
         let read = try Pilot(overrides: file)
         #expect(read.lid.open == false && read.width == 6)
+    }
+
+    @Test func anIntOnlyTakesWholeNumbers() throws {
+        let screws = Pilot.parameters[3]
+        #expect(screws.isWhole && Pilot()[keyPath: screws.path] == 4 && Pilot.place(of: screws.written) == ("Lid", "screws"))
+        #expect(try Pilot(values: ["screws": 6]).lid.screws == 6)
+        #expect(throws: BuildError.self) { try Pilot(values: ["screws": 6.5]) }
+        #expect(!Pilot.parameters[1].whole().allows(5.5))
     }
 
     @Test func onlyASwitchChanged() {

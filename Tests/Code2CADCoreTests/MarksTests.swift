@@ -300,10 +300,28 @@ import Testing
             """
         let scan = scanSizes(["Cube.swift": "import Foundation\nimport Parts\n" + code])
         #expect(scan.problems.isEmpty)
-        #expect(scan.marks.map(\.label) == ["Side", "Rounding", "Open"] && scan.marks.map(\.value) == [34, 7.35, 0])
-        // without LetCAD Swift makes the whole ones Int
+        #expect(scan.marks.map(\.label) == ["Side", "Rounding", "Open", "Count"] && scan.marks.map(\.value) == [34, 7.35, 0, 3])
+        #expect(scan.marks.map(\.isWhole) == [false, false, false, true])
+        // without LetCAD Swift makes the whole ones Int, which only `: Int` asks for
         let plain = scanSizes(["Cube.swift": "import OCCTSwift\n" + code])
-        #expect(plain.marks.map(\.label) == ["Rounding"] && plain.problems.count == 1)
+        #expect(plain.marks.map(\.label) == ["Rounding", "Count"] && plain.problems.count == 1)
+    }
+
+    @Test func anIntMovesInWholeSteps() {
+        let scan = scanSizes(["Bin.swift": """
+            import LetCAD
+            struct Bin: Solid {
+                var rows: Int = 2      // 1...5
+                var holes: Int = 4     // 2, 4, 6 Screws
+                var columns: Int = 3.35  // 1...5
+                var width: Double = 3  // 1...5
+            }
+            """])
+        #expect(scan.problems.isEmpty)  // Swift says what is wrong with 3.35
+        #expect(scan.marks.map(\.field) == ["rows", "holes", "width"] && scan.marks.map(\.isWhole) == [true, true, false])
+        #expect(scan.marks[1].choices == [2, 4, 6])
+        let halves = scanSizes(["Bin.swift": "struct Bin {\n    var rows: Int = 2  // 0.5...5\n    var holes: Int = 2  // 1, 2.5\n}"])
+        #expect(halves.marks.isEmpty && halves.problems.count == 2)
     }
 
     @Test func commentsWithNumbersAreNotSliders() {

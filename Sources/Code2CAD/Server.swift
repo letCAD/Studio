@@ -624,8 +624,8 @@ final class Server<D: Design>: @unchecked Sendable {
         guard stage != "draft", stage != "code", let shown,
               let report = try? JSONDecoder().decode(Report.self, from: Data(contentsOf: shown.folder.appendingPathComponent("report.json"))),
               let size = report.values.first(where: { $0.key == key }) else { return send(connection, 409, "text/plain", Data("not now".utf8)) }
-        let step = min(1, max(0.4, 0.04 * (size.max - size.min)))
-        var tries = [step, -step, step / 2, -step / 2].map { size.value + $0 }.filter((size.min...size.max).contains)
+        let whole = size.whole == true, step = whole ? 1 : min(1, max(0.4, 0.04 * (size.max - size.min)))
+        var tries = (whole ? [step, -step] : [step, -step, step / 2, -step / 2]).map { size.value + $0 }.filter((size.min...size.max).contains)
         if let choices = size.choices {  // the next choice up, then down
             tries = Array(choices.filter { $0 > size.value }.prefix(1) + choices.filter { $0 < size.value }.suffix(1))
         }
