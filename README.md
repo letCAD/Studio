@@ -51,6 +51,7 @@ struct CubeInBox: Assembly {
 - **Click an edge, get the rule.** ⌥-click writes the `edges:` that a rounding or chamfer needs.
 - **Checked every time.** Watertight solids, clashes, clearances, and your own requirements such as the thinnest wall.
 - **See how far it bends.** Press or pinch a part in the browser viewer and see how much it gives, with the parts that hold it up, using Gmsh and CalculiX. See [Tests](docs/Guide.md#tests).
+- **Ask for a part in words.** An AI model of your choice writes the letCAD code with your own API key, and you see it before it runs. See [Ask](docs/Guide.md#ask).
 - **Ready to print.** STL and STEP for each part, and one STEP assembly for other CAD apps.
 - **Not locked in.** Your model is a plain Swift package in git. `c2c build` exports and checks it in CI too.
 

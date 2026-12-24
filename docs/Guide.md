@@ -18,6 +18,7 @@ Back to the [README](../README.md).
 - Thin lines along the parts' edges over the shaded faces, as CAD apps draw them, fainter where a fillet runs into its face
 - Pink marks on what a size changes, layers with an opacity slider, a section cut, an exploded view, STL export
 - Checks: each part is one valid, watertight solid, and no two parts overlap
+- A part or a change described in words, written by the AI model you choose with your own key, see [Ask](#ask)
 - Tests of how far a part bends when it is pressed or pinched, set up by clicking the model, see [Tests](#tests)
 - Requirements written in the code, such as a thinnest wall or the room around a battery, listed with ✓ or ✗ after each exact build, first under Constants in the browser and above the sliders in the Mac app, and ✗ fails `c2c build` and CI
 
@@ -307,6 +308,19 @@ make simulation-tools
 ```
 
 Both go in `~/Library/Application Support/code2CAD/tools`, about 160 MB, or in the folder `CODE2CAD_TOOLS` says; delete the folder to remove them. Gmsh is its makers' package on PyPI, CalculiX comes from conda-forge. Ones you already have are found on the `PATH`, in Homebrew's folder, or where `CODE2CAD_GMSH` and `CODE2CAD_CCX` say.
+
+## Ask
+
+The sparkle icon in the browser viewer takes a part or a change in your own words, such as "a key cover for a 26 mm key" or "make the walls thicker", and an AI model writes the letCAD code. The Mac app doesn't have it yet.
+
+Choose xAI, OpenAI, Anthropic, Google Gemini or OpenRouter and paste your own API key. "Another address" takes any service with OpenAI's chat completions, also one on your Mac such as Ollama. The model's name can be changed, as providers replace them often.
+
+- **What is sent:** your words, the model's Swift files, letCAD's reference and a few examples go to that provider, which charges your key. Nothing is sent before you press Ask.
+- **The key** is kept in the macOS Keychain, not in the project or the page. Other programs you run can ask the Keychain for it too, so give it a spending limit.
+- **Before you see it as done**, Studio compiles the code without running it, and sends what is wrong back, up to 3 tries in all. After that it says what still fails, and the code can't be used.
+- **Nothing is written or run until you press Use this code.** The suggestion is shown next to your files first. ⌘Z takes it all out again.
+- **Read it first.** Code that reaches for files, the network or other programs is refused, but that is a filter and not a sandbox: a model is a Swift program that runs on your Mac.
+- If the build then finds something, such as a rounding that doesn't fit, "Ask to fix it" sends that back.
 
 ## letCAD: the model written like SwiftUI
 

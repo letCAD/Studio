@@ -115,6 +115,7 @@ final class Server<D: Design>: @unchecked Sendable {
 
     private let project: Project
     private let code2cad: URL  // the package, to compile the runner
+    private let asker: Asker  // a part described in words
 
     private let open: Bool  // the browser, once listening
     private var listener: NWListener?
@@ -135,6 +136,7 @@ final class Server<D: Design>: @unchecked Sendable {
         self.port = port
         previews = root.appendingPathComponent(".build/preview-\(project.module)-\(port)")  // one per viewer, as several can be open
         sources = project.sources
+        asker = Asker(queue)
     }
 
     // every uncommitted file under a folder, by full path, nil outside a git repository
@@ -1213,6 +1215,22 @@ final class Server<D: Design>: @unchecked Sendable {
         } catch { refuse("\(error)") }
     }
 
+    // A language model writes or changes the code, see Asker. The page has saved what was typed first
+    private func ask(_ prompt: String, _ connection: NWConnection) {
+        func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
+        guard !prompt.allSatisfy(\.isWhitespace), prompt.count < 20_000 else { return refuse("Say what you want in a few words") }
+        guard !asker.isWorking else { return refuse("It is still writing") }
+        let folder = fromRoot(sources)
+        var files: [String: String] = [:]
+        for path in codeFiles() where (path as NSString).lastPathComponent != "main.swift" {
+            // only what is the same bytes again when it's written
+            guard let data = try? Data(contentsOf: root.appendingPathComponent(path)), let text = String(data: data, encoding: .utf8), Data(text.utf8) == data else { return refuse("\((path as NSString).lastPathComponent) can't be read") }
+            files[String(path.dropFirst(folder.count + 1))] = text
+        }
+        asker.start(prompt, files, project: project, code2cad: code2cad, folder: folder, scratch: previews)
+        send(connection, 200, "application/json", Data("{}".utf8))
+    }
+
     // asks c2c with what the model's files say now. done: makes the changes, and says what is wrong
     private func editing<Request: Encodable, Answer: Codable & Sendable>(_ connection: NWConnection, _ word: String, known: String,
                                                                          _ request: (Report, [RenameRequest.File], RenameRequest.File?, RenameRequest.File?) -> Request, done: @escaping @Sendable (Answer) -> String?) {
@@ -1361,6 +1379,7 @@ final class Server<D: Design>: @unchecked Sendable {
                 stopLiveCompiler()
                 child?.terminate()
                 simulation?.process.terminate()
+                asker.stop()
                 listener?.cancel()
             }
         case ("POST", "/reveal"):
@@ -1516,6 +1535,26 @@ final class Server<D: Design>: @unchecked Sendable {
             }
             let problem = change(asked.back ? asked.edits.map(\.reversed) : asked.edits, parts: asked.parts)
             send(connection, problem == nil ? 200 : 409, "text/plain; charset=utf-8", Data((problem ?? "").utf8))
+        case ("GET", "/ask"):
+            asker.page { [self] page in send(connection, 200, "application/json", (try? JSONEncoder().encode(page)) ?? Data()) }
+        case ("POST", "/ask"):
+            guard headers["content-type"] == "application/json", let prompt = try? JSONDecoder().decode([String: String].self, from: body)["prompt"] else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            ask(prompt, connection)
+        case ("POST", "/ask/stop"), ("POST", "/ask/clear"):
+            guard headers["content-type"] == "application/json" else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
+            path == "/ask/stop" ? asker.stop() : asker.clear()
+            send(connection, 200, "application/json", Data("{}".utf8))
+        case ("POST", "/ask/settings"):
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(Asker.Change.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            asker.change(asked) { [self] problem in send(connection, problem == nil ? 200 : 409, "text/plain; charset=utf-8", Data((problem ?? "").utf8)) }
+        case ("GET", "/ask/models"):
+            asker.models { [self] names, problem in
+                problem.map { send(connection, 409, "text/plain; charset=utf-8", Data($0.utf8)) } ?? send(connection, 200, "application/json", (try? JSONEncoder().encode(names)) ?? Data())
+            }
         case ("POST", "/simulate"):
             guard headers["content-type"] == "application/json", let id = try? JSONDecoder().decode([String: String].self, from: body)["id"] else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))

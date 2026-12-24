@@ -7,6 +7,7 @@ import { picking } from './pick.js';
 import { testing } from './test.js';
 import { renaming } from './rename.js';
 import { beveling } from './bevel.js';
+import { asking as askPanel } from './ask.js';
 
 const $ = id => document.getElementById(id);
 
@@ -494,6 +495,15 @@ const tester = testing({
   found: () => offer('tests'), show: () => showSide('tests'),
 });
 
+// a part or a change described in words, whose code a language model writes (see ask.js)
+const asker = askPanel({
+  post: (...a) => post(...a), found: () => offer('ask'),
+  // what is typed or slid is in the files first, so that it is sent, and nothing of it is lost
+  ready: () => { let problem; steps = steps.then(async () => { problem = await saveAll(); }).catch(() => { problem = "The builder isn't running"; }); return steps.then(() => problem); },
+  show: file => { toggleCode(true); showProposed(file); }, hide: () => showProposed(),
+  use: (id, edits, file) => useAnswer(id, edits, file), taken: id => history.undo.some(step => step.asked === id),
+});
+
 // ---- the left panel: one thing at a time, chosen by its icon
 
 const sideButton = name => document.querySelector(`#sides [data-side=${name}]`);
@@ -890,8 +900,35 @@ async function writeBevel(asked) {
   await steps;
   return problem;
 }
+// ---- code a language model wrote: shown read-only beside the model's own, and one step of the undo history once it's taken
+
+function showProposed(file) {
+  for (const key of [...others.keys()]) if (others.get(key).proposed) others.delete(key);
+  if (file) {
+    others.clear();
+    others.set('ask:' + file.name, { text: file.text, label: file.name.replace('.swift', ''), note: file.kind === 'deleted' ? 'to delete' : 'suggested', proposed: true, git: { added: file.added, changed: [], deleted: [] } });
+    [shownFile, shownLine] = ['ask:' + file.name, undefined];
+  } else if (!shownFile?.startsWith('ask:')) return;
+  drawCode();
+}
+// gives what is wrong, or nothing
+async function useAnswer(id, edits, file) {
+  let problem;
+  steps = steps.then(async () => {
+    if ((problem = await saveAll())) return;
+    if (isolated) isolate();  // else only that part would be built
+    const reply = await post('/edits', { edits, parts: {}, back: false });
+    if (!reply.ok) { problem = await reply.text(); return; }
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, asked: id }], []);
+    showProposed();
+    await loadCode(codeVersion);
+    if (code.has(file)) showCode(file);
+  }).catch(() => { problem = "The builder isn't running"; });
+  await steps;
+  return problem;
+}
 async function stepRename(step, back) {
-  const not = !step.added && !step.bevel && !step.deleted && !step.refers ? 'Not renamed' : back ? 'Not undone' : 'Not redone';
+  const not = !step.asked && !step.added && !step.bevel && !step.deleted && !step.refers ? 'Not renamed' : back ? 'Not undone' : 'Not redone';
   const typed = step.edits.map(e => (back ? e.to ?? e.file : e.file).split('/').pop()).find(f => drafts.has(f));
   if (typed) { notice = `Save or discard what you typed in ${typed} first`; return false; }
   await tester.allSaved();
@@ -903,6 +940,7 @@ async function stepRename(step, back) {
   }
   added = back ? step.deleted : step.added;
   renamed({ parts: turned(step.parts), labels: turned(step.labels), files: turned(step.files), type: step.type && (back ? [...step.type].reverse() : step.type) });
+  if (step.asked) asker.moved(step.asked, !back);
   if (step.deleted && back) sayShortly(`${step.deleted.label} is back`);
   else if (step.deleted) { if (isolated) isolate(); await deleted(step.deleted.shows, `Deleted ${step.deleted.label}. ⌘Z brings it back`); }
   return true;
@@ -1615,6 +1653,7 @@ async function poll() {
     drawMenu();
     if (moved && !$('menu').hidden) checkName();
     tester.state(state);
+    asker.state(state);
     findChanges();
     const stale = report && report.values.some(v => Number(inputs.get(v.key).number.value) !== v.value);
     const status = $('status');
@@ -1758,7 +1797,7 @@ function drawCode(scroll) {
   if (editing) { drawLater = true; return; }
   if (!code.has(shownFile) && !others.has(shownFile)) shownFile = [...code.keys()][0];
   const tabs = [...code.keys()].map(name => [name, name.replace('.swift', '')]);
-  if (others.has(shownFile)) tabs.push([shownFile, `${others.get(shownFile).label} (read-only)`]);
+  if (others.has(shownFile)) tabs.push([shownFile, `${others.get(shownFile).label} (${others.get(shownFile).note ?? 'read-only'})`]);
   // the same buttons stay while the files do, so a click isn't lost to a redraw between press and release
   if ([...$('files').children].map(b => b.dataset.file).join('\n') !== tabs.map(t => t[0]).join('\n')) {
     $('files').replaceChildren(...tabs.map(([name, label]) => {
@@ -1782,7 +1821,7 @@ function drawCode(scroll) {
   typingAt = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null;  // kept if the text is set again
   const lines = (draft?.text ?? code.get(shownFile) ?? others.get(shownFile)?.text ?? '').trimEnd().split('\n');
   const on = shownLine ? lines.findIndex(l => l.includes(shownLine)) : -1;
-  const git = draft ? null : gitLines.get(shownFile);  // its lines are the saved file's
+  const git = draft ? null : gitLines.get(shownFile) ?? others.get(shownFile)?.git;  // its lines are the saved file's
   const rows = lines.map((text, i) => {
     const row = document.createElement('div');
     row.innerHTML = paint(text, i);
@@ -2546,6 +2585,7 @@ function forget() {
   gitLines = new Map();
   drafts.clear();
   others.clear();
+  asker.reset();
   codeVersion = shownFile = shownLine = wrong = typingAt = undefined;
   editing = drawLater = typed = saveFailed = false;
   delete editor.dataset.file;
