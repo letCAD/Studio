@@ -215,7 +215,7 @@ private func writeSolids(_ project: Project) throws {
     if (try? files.destinationOfSymbolicLink(atPath: folder.path)) != nil { try files.removeItem(at: folder) }
     try files.createDirectory(at: folder, withIntermediateDirectories: true)
     let sizes = SizeAsking(sizeMarks(project), in: project.texts())
-    try writeCopy(of: project, sizes.texts, ["code2cadSizes.swift": sizes.answers], to: folder)
+    try writeCopy(of: project, sizes.texts.mapValues(EdgeStep.marking), ["code2cadSizes.swift": sizes.answers], to: folder)
 }
 
 // the sizes in the order they're listed, which is their number

@@ -6,6 +6,7 @@ import { creases, edgeLines, lineColor, strengths } from './edges.js';
 import { picking } from './pick.js';
 import { testing } from './test.js';
 import { renaming } from './rename.js';
+import { beveling } from './bevel.js';
 
 const $ = id => document.getElementById(id);
 
@@ -244,7 +245,8 @@ function makePiece(part, geometry, lines, order) {
   const tint = tintOf(name, part.color, group);
   const root = new THREE.Group();
   const solid = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: tint, roughness: 0.65, side: THREE.DoubleSide }));
-  const edges = edgeLines(lines ?? creases(geometry));
+  lines ??= creases(geometry);
+  const edges = edgeLines(lines);
   const counters = [stencil(geometry, THREE.BackSide, THREE.IncrementWrapStencilOp), stencil(geometry, THREE.FrontSide, THREE.DecrementWrapStencilOp)];
   const face = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({
     color: new THREE.Color(tint).multiplyScalar(0.75), roughness: 0.9, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0,
@@ -256,7 +258,7 @@ function makePiece(part, geometry, lines, order) {
   solid.renderOrder = edges.renderOrder = 100;
   root.add(solid, edges, ...counters);
   scene.add(root, face);
-  return { marks: [], name, group, tint, json: part.color, move: part.explode, root, solid, edges, counters, face, box: new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position')) };
+  return { marks: [], lines, name, group, tint, json: part.color, move: part.explode, root, solid, edges, counters, face, box: new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position')) };
 }
 
 function removePiece(p) {
@@ -471,6 +473,18 @@ const picker = picking({
 });
 addEventListener('keydown', e => { if (e.key === 'Escape') { picker.clear(); picker.say(''); } });
 
+// chamfers, roundings and hollows made by clicking the model: the call is written in the code of the part, one step of the undo history (see bevel.js)
+let shapeTools = ['chamfered', 'rounded', 'hollow'];  // those the running c2c can write
+const bevel = beveling({
+  knows: tool => shapeTools.includes(tool),
+  camera, renderer, redraw, post: (...a) => post(...a), sizes: () => current(), hit: e => hitAt(e),
+  pieces: () => pieces.filter(p => tester.shows(p.name) ?? seen(p)),
+  owner: name => [...(shown.report?.parts ?? []), ...(shown.report?.references ?? [])].find(p => p.name === name)?.owner,
+  twins: name => { const all = [...(shown.report?.parts ?? []), ...(shown.report?.references ?? [])], owner = all.find(p => p.name === name)?.owner; return all.filter(p => p.owner === owner).length; },
+  entered: () => { tester.cancel(); picker.clear(); picker.say(''); select(); },
+  apply: asked => writeBevel(asked),
+});
+
 // tests of the parts: what holds one, what presses on it, and how far it bends (see test.js)
 const tester = testing({
   renderer, scene, plane, redraw, post: (...a) => post(...a), pieces: () => pieces, bounds: () => bounds,
@@ -521,6 +535,7 @@ let pressed;
 renderer.domElement.addEventListener('pointerdown', e => { pressed = [e.clientX, e.clientY]; });
 renderer.domElement.addEventListener('pointerup', e => {
   if (!pressed || Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) > 4) return;
+  if (bevel.on()) return e.button === 0 && !e.ctrlKey ? bevel.click(hitAt(e), e.shiftKey) : undefined;
   if (e.button === 0 && e.altKey) {
     const found = hitAt(e);
     if (found) picker.click(found.piece, found.hit, e.shiftKey);
@@ -658,6 +673,7 @@ async function show(state) {
   const first = pieces.length === 0;
   if (state.current !== false) followNames();
   makeLayers(report);
+  bevel.model();
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], lines[i], i + 1));
   if (sketchView.tree && !typedShown && builtAsShown(report)) hideSketch();  // the model for these sizes is here
@@ -793,8 +809,23 @@ async function addPart(shape, name) {
   await steps;
   return problem;
 }
+// gives what is wrong, or nothing
+async function writeBevel(asked) {
+  let problem;
+  steps = steps.then(async () => {
+    if ((problem = await saveAll())) return;
+    const reply = await post('/bevel', asked);
+    if (!reply.ok) { problem = reply.status === 409 ? await reply.text() : 'Restart the viewer to change shapes'; return; }
+    const { edits, file, find } = await reply.json();
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, bevel: true }], []);
+    await loadCode(codeVersion);
+    showCode(file, find);
+  }).catch(() => { problem = "The builder isn't running"; });
+  await steps;
+  return problem;
+}
 async function stepRename(step, back) {
-  const not = !step.added ? 'Not renamed' : back ? 'Not undone' : 'Not redone';
+  const not = !step.added && !step.bevel ? 'Not renamed' : back ? 'Not undone' : 'Not redone';
   const typed = step.edits.map(e => (back ? e.to ?? e.file : e.file).split('/').pop()).find(f => drafts.has(f));
   if (typed) { notice = `Save or discard what you typed in ${typed} first`; return false; }
   await tester.allSaved();
@@ -1479,6 +1510,7 @@ async function poll() {
       setTimeout(rebuild);
     }
     codeBuilt = state.current !== false;
+    shapeTools = state.tools ?? ['chamfered', 'rounded'];  // one from before it said so knows these
     if (state.code !== codeVersion) {
       sketchable = true;
       await loadCode(state.code);
@@ -2401,6 +2433,7 @@ function forget() {
   renamer.close();
   newNames = [];
   added = undefined;
+  bevel.stop();
   newFiles.clear();
   picker.clear();
   picker.say('');

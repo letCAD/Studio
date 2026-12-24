@@ -443,6 +443,13 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 #pick-note { position: absolute; z-index: 1; top: 14px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100% - 300px)); padding: 8px 14px; border: 1px solid var(--line); border-left: 3px solid #f97316; border-radius: 10px; background: var(--panel); backdrop-filter: blur(12px); box-shadow: var(--shadow); font-size: 12.5px; overflow-wrap: anywhere; }
 #pick-note.bad { border-left-color: #dc2626; }
 #pick-note[hidden] { display: none; }
+.segmented button[aria-pressed=true] { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line); }
+#bevel { position: absolute; z-index: 2; bottom: 64px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 28px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-left: 3px solid #f97316; border-radius: 10px; background: var(--panel); backdrop-filter: blur(12px); box-shadow: var(--shadow); font-size: 12.5px; }
+#bevel[hidden] { display: none; }
+#bevel p { margin: 0 4px 0 0; max-width: 360px; overflow-wrap: anywhere; }
+#bevel p.bad { color: light-dark(#b91c1c, #f87171); }
+#bevel button { height: 28px; padding: 0 10px; }
+#bevel input[type=number] { width: 58px; height: 28px; }
 
 /* tests of the parts: the list and one test's settings in the panel, the result over the model */
 #side-tests { padding-top: 12px; display: grid; gap: 8px; align-content: start; font-size: 12.5px; }

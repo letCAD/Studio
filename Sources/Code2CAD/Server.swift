@@ -18,6 +18,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let colors: [ColorMark]  // marked in the code, painted by the page over the report's colours
         var testable = false  // the parts' exact files are there, so a test can run
         var simulating: Simulating?
+        var tools = EdgeStep.words  // the shape tools it can write, so a newer page can say to restart
         var installing: String?  // the step of installing Gmsh and CalculiX
     }
     private struct Simulating: Encodable {
@@ -1171,6 +1172,24 @@ final class Server<D: Design>: @unchecked Sendable {
         }
     }
 
+    // `.chamfered(1, edges: .top)` at the end of the body of the struct that makes a part, for edges clicked on the model
+    private func bevel(_ asked: BevelRequest, _ connection: NWConnection) {
+        func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
+        guard EdgeStep.words.contains(asked.step) else { return refuse("Restart c2c: it is older than this page and doesn't know .\(asked.step) yet") }
+        guard asked.size > 0, asked.size < 1000 else { return refuse("The size has to be above 0 and under 1000 mm, not \(asked.size)") }
+        guard !(asked.rule ?? "").contains(where: \.isNewline) else { return refuse("The rule for these edges can't be written, choose others") }
+        guard codeError == nil else { return refuse("The code has a mistake, fix that first") }
+        guard shownCurrent else { return refuse("Wait until the model is built, then try again") }
+        let files = codeFiles().compactMap { path in
+            (try? Data(contentsOf: root.appendingPathComponent(path))).flatMap { data in String(data: data, encoding: .utf8).flatMap { Data($0.utf8) == data ? (path: path, text: $0) : nil } }
+        }
+        do {
+            let made = try EdgeStep.edits(asked.step, asked.size, rule: asked.rule, named: asked.variable == true, below: asked.limit, to: asked.owner, in: files)
+            if let problem = change(made.edits, parts: [:]) { return refuse(problem) }
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(BevelAnswer(edits: made.edits, file: (made.file as NSString).lastPathComponent, find: made.call))) ?? Data())
+        } catch { refuse("\(error)") }
+    }
+
     // asks c2c with what the model's files say now. done: makes the changes, and says what is wrong
     private func editing<Request: Encodable, Answer: Codable & Sendable>(_ connection: NWConnection, _ word: String, known: String,
                                                                          _ request: (Report, [RenameRequest.File], RenameRequest.File?, RenameRequest.File?) -> Request, done: @escaping @Sendable (Answer) -> String?) {
@@ -1447,6 +1466,11 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             add(asked, connection)
+        case ("POST", "/bevel"):
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(BevelRequest.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            bevel(asked, connection)
         case ("POST", "/edits"):
             // undoes such a change, or makes it again
             guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(EditsRequest.self, from: body) else {
@@ -1531,6 +1555,19 @@ private struct NewPartRequest: Decodable {
     let shape: AddRequest.Shape?
     let name: String?
     let right: Double?
+}
+
+private struct BevelRequest: Decodable {
+    let owner, step: String
+    let size: Double
+    let rule: String?  // none for all the edges, or no side left open
+    let limit: Double?  // the size has to stay below it
+    let variable: Bool?  // its size gets a name and a slider
+}
+
+private struct BevelAnswer: Encodable {
+    let edits: [FileEdit]
+    let file, find: String
 }
 
 private struct EditsRequest: Decodable {
