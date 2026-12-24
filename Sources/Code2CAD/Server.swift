@@ -1072,10 +1072,10 @@ final class Server<D: Design>: @unchecked Sendable {
     private func simulate(_ id: String, _ connection: NWConnection) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
         guard simulation == nil else { return refuse("Another test is running") }
-        guard let command = ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] else { return refuse("Start the viewer with c2c to run tests") }
+        guard let command = ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] else { return refuse("Start the viewer with letcad to run tests") }
         // the viewer is compiled from the current files with each project, c2c only by `make install`: after a `git pull` it can be older
         guard ProcessInfo.processInfo.environment["CODE2CAD_SIMULATES"] != nil else {
-            return refuse("The c2c command is older than Studio and can't run tests. Run make install in \(code2cad.path), then start Studio again")
+            return refuse("The letcad command is older than Studio and can't run tests. Run make install in \(code2cad.path), then start Studio again")
         }
         guard let file = try? SimulationFile.load(project.folder), let test = file.tests.first(where: { $0.id == id }) else { return refuse("The test isn't in simulation.json") }
         guard let exact = exactFiles(), let report = shownReport() else { return refuse("Wait for the exact model, then run it again") }
@@ -1200,7 +1200,7 @@ final class Server<D: Design>: @unchecked Sendable {
     // `.chamfer(1, edges: .top)` at the end of the body of the struct that makes a part, for edges clicked on the model
     private func bevel(_ asked: BevelRequest, _ connection: NWConnection) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
-        guard EdgeStep.words.contains(asked.step) else { return refuse("Restart c2c: it is older than this page and doesn't know .\(asked.step) yet") }
+        guard EdgeStep.words.contains(asked.step) else { return refuse("Restart letcad: it is older than this page and doesn't know .\(asked.step) yet") }
         guard asked.size > 0, asked.size < 1000 else { return refuse("The size has to be above 0 and under 1000 mm, not \(asked.size)") }
         guard !(asked.rule ?? "").contains(where: \.isNewline) else { return refuse("The rule for these edges can't be written, choose others") }
         guard codeError == nil else { return refuse("The code has a mistake, fix that first") }
@@ -1235,9 +1235,9 @@ final class Server<D: Design>: @unchecked Sendable {
     private func editing<Request: Encodable, Answer: Codable & Sendable>(_ connection: NWConnection, _ word: String, known: String,
                                                                          _ request: (Report, [RenameRequest.File], RenameRequest.File?, RenameRequest.File?) -> Request, done: @escaping @Sendable (Answer) -> String?) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
-        guard let command = ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] else { return refuse("Start the viewer with c2c to \(word) parts") }
+        guard let command = ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] else { return refuse("Start the viewer with letcad to \(word) parts") }
         guard ProcessInfo.processInfo.environment[known] != nil else {
-            return refuse("The c2c command is older than Studio. Run make install in \(code2cad.path), then start Studio again")
+            return refuse("The letcad command is older than Studio. Run make install in \(code2cad.path), then start Studio again")
         }
         guard codeError == nil else { return refuse("The code has a mistake, fix that first") }
         guard shownCurrent, let report = shownReport() else { return refuse("Wait until the model is built, then try again") }

@@ -1,4 +1,4 @@
-// What the case must meet, whatever the sliders say. `c2c build` fails when one isn't met.
+// What the case must meet, whatever the sliders say. `letcad build` fails when one isn't met.
 
 // requirement: wall(cup, cap)
 let thinnestWall = 1.0

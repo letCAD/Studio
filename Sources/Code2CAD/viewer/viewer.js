@@ -836,7 +836,7 @@ function deletePart(part) {
     if (problem) return picker.say(`${label} isn't deleted: ${problem}`);
     if (alone) isolate();  // else only the part that is gone would be built
     const reply = await post('/delete', { part });
-    const answer = reply.ok ? await reply.json() : { problem: reply.status === 409 ? await reply.text() : 'Restart c2c, then reload: the one running is older than this page' };
+    const answer = reply.ok ? await reply.json() : { problem: reply.status === 409 ? await reply.text() : 'Restart letcad, then reload: the one running is older than this page' };
     if (!answer.deleted) {
       if (alone) isolate(alone);
       picker.say(`${label} isn't deleted. ${answer.problem}`);
@@ -857,7 +857,7 @@ function referPart(part) {
     const problem = await saveAll();
     if (problem) return picker.say(`${label} isn't changed: ${problem}`);
     const reply = await post('/reference', { part });
-    if (!reply.ok) return picker.say(`${label} isn't changed. ${reply.status === 409 ? await reply.text() : 'Restart c2c, then reload: the one running is older than this page'}`);
+    if (!reply.ok) return picker.say(`${label} isn't changed. ${reply.status === 409 ? await reply.text() : 'Restart letcad, then reload: the one running is older than this page'}`);
     const { edits, isReference, place, notes } = (await reply.json()).changed;
     keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, refers: true }], []);
     await loadCode(codeVersion);

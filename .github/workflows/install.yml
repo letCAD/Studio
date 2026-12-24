@@ -3,7 +3,7 @@ name: Install
 
 on:
   pull_request:
-    paths: [install.sh, Makefile, .github/workflows/install.yml]
+    paths: [install.sh, Makefile, Package.swift, Sources/Launcher/**, .github/workflows/install.yml]
   workflow_dispatch:
 
 concurrency:
@@ -28,9 +28,15 @@ jobs:
 
       - name: Build an example from a new terminal
         run: |
-          time zsh -ic 'c2c build ~/letCAD-Studio/Examples/cube'
+          time zsh -ic 'letcad build ~/letCAD-Studio/Examples/cube'
           ls -R ~/letCAD-Studio/Examples/cube/out
           du -sh ~/letCAD-Studio/.build ~/letCAD-Studio/Examples/cube/.build
+
+      - name: Open the app, which lists the examples
+        run: |
+          open "$HOME/Applications/letCAD Studio.app"
+          for i in $(seq 30); do curl -fsS http://localhost:8787/launch -o launch.json && break; sleep 2; done
+          jq -e '.top.children | map(.name) | index("cube")' launch.json
 
       - name: Run it again to update
         run: |

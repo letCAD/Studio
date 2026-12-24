@@ -22,7 +22,7 @@ public func modelTree(_ top: URL, depth: Int = 6) -> Folder? {
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         let isFolder = { (url: URL) in (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
         let root = packageRoot(of: folder)
-        let withModels = root.map { r in packages[r.path] ?? { let has = !((try? Project.models(in: r)) ?? []).isEmpty || isModel(r); packages[r.path] = has; return has }() } ?? false
+        let withModels = root.map { r in packages[r.path] ?? { let has = isModel(r) || !((try? Project.models(in: r)) ?? []).isEmpty; packages[r.path] = has; return has }() } ?? false
         let code = withModels ? entries.filter { !isFolder($0) && treeFiles.contains($0.pathExtension) }.map(\.lastPathComponent) : []
         let children = depth == 0 ? [] : entries.filter { isFolder($0) && !skip.contains($0.lastPathComponent) }.compactMap { walk($0, depth - 1) }
         let model = isModel(folder)
