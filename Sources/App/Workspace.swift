@@ -666,7 +666,7 @@ final class Workspace: ObservableObject {
                 if status == 0 {
                     NSWorkspace.shared.activateFileViewerSelecting([out])
                 } else {
-                    self.notice = "Export: " + (output.split(separator: "\n").last { $0.contains("PROBLEMS") || $0.contains("FAILED") || $0.contains("error") }.map(String.init) ?? "c2c build failed")
+                    self.notice = "Export: " + (output.split(separator: "\n").last { $0.contains("PROBLEMS") || $0.contains("FAILED") || $0.contains("error") }.map(String.init) ?? "letcad build failed")
                 }
             }
         }
@@ -683,7 +683,7 @@ final class Workspace: ObservableObject {
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
-        guard (try? process.run()) != nil else { return (1, "could not start c2c") }
+        guard (try? process.run()) != nil else { return (1, "could not start letcad") }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         return (process.terminationStatus, String(decoding: data, as: UTF8.self))

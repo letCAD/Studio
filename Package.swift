@@ -13,13 +13,15 @@ let parser: [Package.Dependency] = isHarness ? [] : [.package(url: "https://gith
 let editing: [Target] = isHarness ? [] : [
     .target(name: "Code2CADEditing", dependencies: ["Code2CADCore", .product(name: "SwiftSyntax", package: "swift-syntax"), .product(name: "SwiftParser", package: "swift-syntax")]),
     .executableTarget(name: "Command", dependencies: ["Code2CADCore", "Code2CADEditing"]),
+    // the letCAD Studio icon, which runs c2c and opens the browser: `make launcher`
+    .executableTarget(name: "Launcher", exclude: ["Info.plist", "icon.icns"]),
     .testTarget(name: "Code2CADEditingTests", dependencies: ["Code2CADEditing", "Code2CADCore"]),
 ]
 
 let package = Package(
     name: "code2CAD",
     platforms: [.macOS(.v13)],
-    products: (isHarness ? [] : [.executable(name: "c2c", targets: ["Command"])]) + [
+    products: (isHarness ? [] : [.executable(name: "c2c", targets: ["Command"]), .executable(name: "StudioLauncher", targets: ["Launcher"])]) + [
         // the Mac app: `swift run code2CADApp`, or `make app` for code2CAD.app
         .executable(name: "code2CADApp", targets: ["App"]),
         .library(name: "Code2CAD", targets: ["Code2CAD"]),

@@ -23,7 +23,7 @@ export function beveling(ctx) {
   const byFace = () => !!kinds[kind]?.faces;
   const idle = () => byFace() ? 'Click the face to leave open, ⇧-click for more' : 'Click an edge or a face, ⇧-click for more, double-click for the whole part';
   const words = piece => piece.name.replaceAll('_', ' ');
-  const stale = () => kind && !ctx.knows(kind) ? `Restart c2c, then reload: the one running is older than this page and can't ${kinds[kind].verb} yet` : undefined;
+  const stale = () => kind && !ctx.knows(kind) ? `Restart letcad, then reload: the one running is older than this page and can't ${kinds[kind].verb} yet` : undefined;
   function tell(text, bad = false) { say.textContent = text; say.classList.toggle('bad', bad); }
 
   // ---- the part's lines, and which of them are round each face

@@ -1,0 +1,44 @@
+# Runs install.sh as on a new Mac: no Xcode, only Apple's command line tools, and nothing cached
+name: Install
+
+on:
+  pull_request:
+    paths: [install.sh, Makefile, Package.swift, Sources/Launcher/**, .github/workflows/install.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the command line tools, not Xcode
+        run: |
+          sudo xcode-select --switch /Library/Developer/CommandLineTools
+          swift --version
+          git switch -C main  # what the script downloads, and updates from
+
+      - name: Install
+        run: cat install.sh | STUDIO_REPO="$GITHUB_WORKSPACE" SHELL=/bin/zsh sh
+
+      - name: Build an example from a new terminal
+        run: |
+          time zsh -ic 'letcad build ~/letCAD-Studio/Examples/cube'
+          ls -R ~/letCAD-Studio/Examples/cube/out
+          du -sh ~/letCAD-Studio/.build ~/letCAD-Studio/Examples/cube/.build
+
+      - name: Open the app, which lists the examples
+        run: |
+          open "$HOME/Applications/letCAD Studio.app"
+          for i in $(seq 30); do curl -fsS http://localhost:8787/launch -o launch.json && break; sleep 2; done
+          jq -e '.top.children | map(.name) | index("cube")' launch.json
+
+      - name: Run it again to update
+        run: |
+          cat install.sh | STUDIO_REPO="$GITHUB_WORKSPACE" SHELL=/bin/zsh sh
+          [ "$(grep -c '.local/bin' ~/.zshrc)" = 1 ]

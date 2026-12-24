@@ -65,7 +65,7 @@ public struct Project: Sendable {
         do { return try Project(root, model: try Config.load(root).model) } catch let problem as ModelProblem { throw ConfigError(problem.description) } catch {}
         let models = try models(in: root)
         if models.isEmpty { return nil }
-        throw ConfigError("Several models here, open one: " + models.map { "c2c \($0.folder.path.dropFirst(root.path.count + 1))" }.joined(separator: ", "))
+        throw ConfigError("Several models here, open one: " + models.map { "letcad \($0.folder.path.dropFirst(root.path.count + 1))" }.joined(separator: ", "))
     }
 
     // every model in the package: targets whose folder has a code2cad.json

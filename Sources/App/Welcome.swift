@@ -22,7 +22,7 @@ struct WelcomeView: View {
                 .keyboardShortcut("o")
                 Text("Or drop a project folder here").font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                Text("The browser viewer keeps working too: run c2c in a project folder.").font(.caption).foregroundStyle(.tertiary)
+                Text("The browser viewer keeps working too: run letcad in a project folder.").font(.caption).foregroundStyle(.tertiary)
             }
             .padding(28)
             .frame(width: 300, alignment: .leading)

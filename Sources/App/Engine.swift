@@ -64,7 +64,7 @@ final class Engine: ObservableObject {
     func start() {
         guard process == nil else { return }
         guard let command = Paths.command else {
-            phase = .failed("c2c was not found. Build it with `make install` in the code2CAD folder, or `swift build`.")
+            phase = .failed("The letcad command was not found. Build it with `make install` in the code2CAD folder, or `swift build`.")
             return
         }
         let process = Process()
@@ -124,7 +124,7 @@ final class Engine: ObservableObject {
         if case .running = phase, port != nil, status == 0 { return }
         if case .failed = phase { return }
         let errors = log.filter { $0.contains("error:") }
-        phase = .failed(errors.first ?? log.last ?? "c2c stopped")
+        phase = .failed(errors.first ?? log.last ?? "letcad stopped")
     }
 
     // a port nothing listens on now; c2c moves to the next free one if it is taken meanwhile, and says so

@@ -177,7 +177,11 @@ struct SimulationGroup {
     // A part that only leans on others could drift, so weak springs hold it, giving 1% of the load for each mm
     private func anchors(_ body: SimulationBody) -> [Int] {
         let corners = Set(body.mesh.skin.flatMap { $0.prefix(3) }).sorted(), p = body.mesh.points
-        return [\V3.x, \V3.y, \V3.z].flatMap { axis in [corners.min { p[$0][keyPath: axis] < p[$1][keyPath: axis] }!, corners.max { p[$0][keyPath: axis] < p[$1][keyPath: axis] }!] }.map { body.start + $0 }
+        let axes: [KeyPath<V3, Double>] = [\.x, \.y, \.z]
+        return axes.flatMap { axis -> [Int] in
+            let ends = [corners.min { p[$0][keyPath: axis] < p[$1][keyPath: axis] }!, corners.max { p[$0][keyPath: axis] < p[$1][keyPath: axis] }!]
+            return ends.map { body.start + $0 }
+        }
     }
     private var weak: Double { load * 0.01 / 6 }
     // N that these springs take, which nothing else would

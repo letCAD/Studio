@@ -53,28 +53,27 @@ struct CubeInBox: Assembly {
 - **See how far it bends.** Press or pinch a part in the browser viewer and see how much it gives, with the parts that hold it up, using Gmsh and CalculiX. See [Tests](docs/Guide.md#tests).
 - **Ask for a part in words.** An AI model of your choice writes the letCAD code with your own API key, and you see it before it runs. See [Ask](docs/Guide.md#ask).
 - **Ready to print.** STL and STEP for each part, and one STEP assembly for other CAD apps.
-- **Not locked in.** Your model is a plain Swift package in git. `c2c build` exports and checks it in CI too.
+- **Not locked in.** Your model is a plain Swift package in git. `letcad build` exports and checks it in CI too.
 
 ## Install
 
-It needs Xcode 26, or its command line tools.
-
 ```bash
-git clone https://github.com/letCAD/Studio.git
-cd Studio
-make install    # the c2c command
-make app        # the Mac app, in .build/code2CAD.app
+curl -fsSL https://raw.githubusercontent.com/letCAD/Studio/main/install.sh | sh
 ```
 
-Keep the folder: both run from it. There is a Homebrew formula too, see the [guide](docs/Guide.md#install).
+This downloads Studio and its examples to `~/letCAD-Studio`, builds the `letcad` command there and links it into `~/.local/bin`, and puts the letCAD Studio app in the Applications folder of your home folder. It needs Swift 6.2: Xcode 26, or its command line tools, which it asks to install on a Mac without them. The first build takes a few minutes. [The script](install.sh) doesn't use sudo; run it again to update.
+
+Keep the folder: the command and the app run from it. `make app` in it also builds a native Mac app, which shows the model without the browser, in `.build/code2CAD.app`. For other ways to install, see the [guide](docs/Guide.md#install).
 
 ## Try it
 
+Open **letCAD Studio** and choose an example, or in a new terminal window:
+
 ```bash
-c2c Examples/bottle
+letcad ~/letCAD-Studio/Examples/cube
 ```
 
-The first time takes a minute or two, while it compiles. `Examples/cube` is the smallest model to start from, `Examples/cube-in-box` the smallest with two parts, and the Mac app's ⌘N copies any example as a new project.
+The first time takes a minute or two, while it compiles. `cube` is the smallest model to start from, `cube-in-box` the smallest with two parts, `bottle` shows most of what letCAD can do, and the Mac app's ⌘N copies any example as a new project.
 
 ## Learn more
 

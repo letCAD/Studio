@@ -1,18 +1,34 @@
-# make install: builds c2c and links it into ~/.local/bin, it keeps using this folder
+# make install: builds c2c and links it into ~/.local/bin as letcad, and as c2c, its first name. It keeps using this folder
+# make launcher: puts the letCAD Studio app in ~/Applications, which opens the browser viewer without a terminal and also keeps using this folder
 # make app: builds code2CAD.app in .build, which also keeps using this folder; drag it to Applications
 PREFIX ?= $(HOME)/.local
 APP = .build/code2CAD.app
+APPLICATIONS ?= $(HOME)/Applications
+LAUNCHER = $(APPLICATIONS)/letCAD Studio.app
 
-.PHONY: install uninstall app simulation-tools gmsh-tool calculix-tool
+.PHONY: install uninstall launcher app simulation-tools gmsh-tool calculix-tool
 
 install:
 	swift build --configuration release --product c2c
 	mkdir -p "$(PREFIX)/bin"
 	ln -sf "$(CURDIR)/.build/release/c2c" "$(PREFIX)/bin/c2c"
-	@echo "c2c installed in $(PREFIX)/bin, run it in a project folder"
+	ln -sf "$(CURDIR)/.build/release/c2c" "$(PREFIX)/bin/letcad"
+	@echo "letcad installed in $(PREFIX)/bin, run it in a project folder"
 
 uninstall:
-	rm -f "$(PREFIX)/bin/c2c"
+	rm -f "$(PREFIX)/bin/c2c" "$(PREFIX)/bin/letcad"
+	rm -rf "$(LAUNCHER)"
+
+# built on this Mac, so macOS opens it without asking whether to trust it
+launcher:
+	swift build --configuration release --product StudioLauncher
+	rm -rf "$(LAUNCHER)"
+	mkdir -p "$(LAUNCHER)/Contents/MacOS" "$(LAUNCHER)/Contents/Resources"
+	cp Sources/Launcher/Info.plist "$(LAUNCHER)/Contents/Info.plist"
+	cp Sources/Launcher/icon.icns "$(LAUNCHER)/Contents/Resources/"
+	cp .build/release/StudioLauncher "$(LAUNCHER)/Contents/MacOS/"
+	codesign --force --sign - "$(LAUNCHER)"
+	@echo "letCAD Studio is in $(APPLICATIONS)"
 
 # the app runs .build/release/c2c from this folder, so c2c keeps itself as the command the browser's Open comes back to
 app:

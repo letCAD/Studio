@@ -59,7 +59,7 @@ final class StartPage: @unchecked Sendable {
                     do { try listen() } catch { print("FAILED: port \(port), \(error)"); exit(1) }
                 }
             case .failed(.posix(.EADDRINUSE)), .waiting(.posix(.EADDRINUSE)):
-                print("Port \(port) is in use, try c2c \(port + 1)")
+                print("Port \(port) is in use, try letcad \(port + 1)")
                 exit(1)
             case .failed(let error): print("FAILED: port \(port), \(error)"); exit(1)
             case .cancelled:  // the port is free now

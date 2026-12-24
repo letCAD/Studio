@@ -174,7 +174,8 @@ extension SimulationProblem {
         func found(_ triangles: [Int], along way: V3?) -> SimulationResult.Found {
             let shares = mesh.shares(triangles)
             let moved = shares.reduce(0.0) { $0 + (way.map(moves[$1.key].dot) ?? moves[$1.key].length) * $1.value }
-            return .init(point: middle(shares).array, area: mesh.area(triangles), moved: moved, triangles: triangles.flatMap { [$0 * 4, $0 * 4 + 1, $0 * 4 + 2, $0 * 4 + 3] })
+            let drawn = triangles.flatMap { (t: Int) -> [Int] in Array(t * 4 ..< t * 4 + 4) }
+            return .init(point: middle(shares).array, area: mesh.area(triangles), moved: moved, triangles: drawn)
         }
         let furthest = order.max { moves[$0].length < moves[$1].length }!
         result.most = spot(furthest, moves[furthest].length)
@@ -190,8 +191,8 @@ extension SimulationProblem {
         let places = held + presses.map(\.triangles)
         let near = Set(places.flatMap { $0.flatMap { mesh.skin[$0] } })
         let edge = max(1, 0.01 * Box3(mesh.points).size.length)
-        let rim = places.flatMap { rim(of: $0) }
-        let away = order.filter { n in !near.contains(n) && !rim.contains { (mesh.points[$0] - mesh.points[n]).length < edge } }
+        let rims = places.flatMap { rim(of: $0) }
+        let away = order.filter { n in !near.contains(n) && !rims.contains { (mesh.points[$0] - mesh.points[n]).length < edge } }
         if let worst = away.max(by: { stress[$0] < stress[$1] }) { result.worst = spot(worst, stress[worst]) }
 
         result.room = alone
