@@ -11,7 +11,9 @@ final class Asker: @unchecked Sendable {
         let provider: String
         let host: String  // where the request and the code go
         let hasKey, needsKey: Bool
+        let thinking: String?  // low, medium or high, nil if this one can't be told
         let step: String?  // while it is working
+        let written: String?  // so far
         let seconds: Int?
         let id: Int  // of the request, for the page to tell a new answer
         let asked: String?
@@ -22,13 +24,14 @@ final class Asker: @unchecked Sendable {
         let provider: String
         let model, address: String?
         let key: String?  // a new one, "" to forget it, nil to leave it
+        let thinking: AskProvider.Thinking?
     }
 
     private let queue: DispatchQueue
     private var settings = AskSettings.load()
     private var hasKey: [String: Bool] = [:]  // by address
     private var talk: Asking.Talk?
-    private var work: (task: Task<Void, Never>, step: String, since: Date)?
+    private var work: (task: Task<Void, Never>, step: String, written: String, since: Date)?
     private var id = 0
     private var asked: String?, answer: Asking.Answer?, problem: String?
 
@@ -60,7 +63,7 @@ final class Asker: @unchecked Sendable {
             own.provider = one.id
             return Page.Provider(id: one.id, name: one.name, address: own.chosen.address, model: own.chosen.model, keys: one.keys)
         }
-        return Page(providers: providers, provider: chosen.id, host: chosen.host, hasKey: hasKey[chosen.address] ?? false, needsKey: !chosen.isHere, step: work?.step,
+        return Page(providers: providers, provider: chosen.id, host: chosen.host, hasKey: hasKey[chosen.address] ?? false, needsKey: !chosen.isHere, thinking: chosen.thinks ? (settings.thinking ?? .low).rawValue : nil, step: work?.step, written: work?.written,
                     seconds: work.map { Int(Date().timeIntervalSince($0.since)) }, id: id, asked: asked, answer: answer, problem: problem)
     }
 
@@ -71,6 +74,7 @@ final class Asker: @unchecked Sendable {
         var new = AskSettings.load()  // another window may have changed it
         new.provider = asked.provider
         if let model = asked.model?.trimmingCharacters(in: .whitespacesAndNewlines) { new.models[asked.provider] = model }
+        if let thinking = asked.thinking { new.thinking = thinking }
         if asked.provider == AskProvider.own, let typed = asked.address {
             guard let address = AskProvider.address(typed) else { return done("The address has to start with https://, or be on this Mac, like http://localhost:11434/v1") }
             new.address = address
@@ -104,12 +108,12 @@ final class Asker: @unchecked Sendable {
 
     func start(_ prompt: String, _ files: [String: String], project: Project, code2cad: URL, folder: String, scratch: URL) {
         let earlier = talk?.going(on: files) ?? Asking.Talk(files: files)  // afresh once the code was changed otherwise
-        let provider = settings.chosen
+        let provider = settings.chosen, thinking = settings.thinking ?? .low
         id = max(id + 1, Int(Date().timeIntervalSince1970 * 1000))  // the page remembers which answer was taken, also after a restart
         let turn = id
         (asked, answer, problem) = (prompt, nil, nil)
         let task = Task.detached { [self] in
-            @Sendable func say(_ step: String) { queue.async { [self] in if id == turn { work?.step = step } } }
+            @Sendable func say(_ step: String, _ written: String) { queue.async { [self] in if id == turn { work?.step = step; work?.written = written } } }
             do {
                 let key = AskKey.read(for: provider.address)
                 guard key != nil || provider.isHere else { throw AskProblem("There is no key for \(provider.name) yet") }
@@ -117,7 +121,7 @@ final class Asker: @unchecked Sendable {
                 let parts = (try? PackageInfo.load(project.root))?.targets.first { $0.name == project.module }?.products.contains("Parts") ?? false
                 let asking = Asking(provider: provider, key: key,
                                     instructions: AskInstructions.text(sources: Picking.sources, examples: code2cad.appendingPathComponent("Examples"), parts: parts),
-                                    check: AskCheck(project), parts: parts, named: (try? Config.load(project.folder))?.model, folder: folder,
+                                    thinking: thinking, check: AskCheck(project), parts: parts, named: (try? Config.load(project.folder))?.model, folder: folder,
                                     scratch: scratch.appendingPathComponent("ask-\(turn)"))
                 let (answer, talk) = try await asking.answer(prompt, earlier, step: say)
                 finish(turn, answer, talk, nil)
@@ -125,7 +129,7 @@ final class Asker: @unchecked Sendable {
                 finish(turn, nil, nil, "\(error)")
             }
         }
-        work = (task, "Starting", Date())
+        work = (task, "Starting", "", Date())
     }
 
     private func finish(_ turn: Int, _ answer: Asking.Answer?, _ talk: Asking.Talk?, _ problem: String?) {

@@ -29,6 +29,7 @@ public enum AskInstructions {
         - One part is a `struct Name: Solid`, in Name.swift. Several parts are a file each, and one `struct …: Assembly` in Assembly.swift that puts them in place with `.offset`. The model has exactly one Assembly, or exactly one Solid and no Assembly: a helper that is a Solid too is `private struct`.
         - Asked for something new, keep the parts that are there and add yours beside them, at least 10 mm away. Take parts out only when asked to replace them or start over.
         - Asked for a change, change only what it needs. Keep names, comments, order and the numbers that weren't mentioned.
+        - Don't work sizes out at length first: choose sensible ones, and leave sums to the code, such as `let height = volume * 1000 / (.pi * radius * radius)` for a cup that holds `volume` ml.
         - The part has to be one closed solid that can be made: joined shapes overlap a little, cuts go past the surface, walls are at least 1.2 mm unless asked otherwise.
 
         # Style

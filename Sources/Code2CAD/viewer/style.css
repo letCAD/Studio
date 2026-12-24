@@ -485,6 +485,7 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 #side-ask :is(textarea, input) { width: 100%; min-width: 0; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--input); border-radius: 6px; padding: 0 8px; height: 28px; }
 #side-ask textarea { height: auto; padding: 8px 10px; resize: vertical; min-height: 76px; line-height: 1.45; }
 #side-ask :is(textarea, input):focus { outline: none; border-color: var(--tint); box-shadow: 0 0 0 3px var(--ring); }
+#side-ask .buttons select { height: 28px; }
 #side-ask .setup { padding: 0; border: 0; }
 #side-ask .setup summary { font-size: 12.5px; font-weight: 500; color: var(--dim); }
 #side-ask .setup form { display: grid; gap: 8px; margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
@@ -493,6 +494,7 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 #side-ask .asked { padding: 7px 10px; border-radius: 6px; background: var(--muted); }
 #side-ask .busy { display: flex; align-items: center; gap: 8px; color: var(--accent); }
 #side-ask .busy::before { content: ''; flex: none; width: 10px; height: 10px; border: 2px solid var(--line); border-top-color: var(--tint); border-radius: 50%; animation: turn .7s linear infinite; }
+#side-ask pre { margin: 0; max-height: 220px; overflow: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); }
 #side-ask ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 #side-ask ul:empty { display: none; }
 #side-ask li button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-color: transparent; background: var(--muted); box-shadow: none; }

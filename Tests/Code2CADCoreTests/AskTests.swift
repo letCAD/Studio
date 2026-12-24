@@ -34,6 +34,32 @@ import Testing
         #expect(throws: AskProblem.self) { try provider("google").reply(200, Data(#"{"choices":[{"finish_reason":"length","message":{"content":"Hi"}}]}"#.utf8), key: nil) }
     }
 
+    @Test func saysHowLongToThink() throws {
+        let said = [AskProvider.Message(.user, "a cube")]
+        #expect(try body(provider("xai").request(system: "", said, key: nil, thinking: .low))["reasoning"] as? [String: String] == ["effort": "low"])
+        #expect(try body(provider("anthropic").request(system: "", said, key: nil, thinking: .low))["output_config"] as? [String: String] == ["effort": "low"])
+        #expect(try body(provider("google").request(system: "", said, key: nil, thinking: .high))["reasoning_effort"] as? String == "high")
+        #expect(try body(provider("xai").request(system: "", said, key: nil))["reasoning"] == nil)
+        #expect(try provider("xai").refusedThinking(400, Data(#"{"error":"This model does not support parameter reasoningEffort."}"#.utf8)))
+        #expect(!provider("xai").refusedThinking(400, Data(#"{"error":"Incorrect API key provided"}"#.utf8)))
+    }
+
+    @Test func putsAStreamTogether() throws {
+        func read(_ id: String, _ lines: String...) throws -> AskProvider.Reply {
+            var stream = AskStream(provider(id), key: "secret")
+            for line in lines { try stream.take(line) }
+            return try stream.reply()
+        }
+        #expect(try read("xai", "event: response.output_text.delta", #"data: {"type":"response.reasoning_summary_text.delta","delta":"Hm"}"#, #"data: {"type":"response.output_text.delta","delta":"H"}"#,
+                         #"data: {"type":"response.completed","response":{"status":"completed","error":null,"output":[{"type":"message","content":[{"type":"output_text","text":"Hi"}]}],"usage":{"input_tokens":5,"output_tokens":2}}}"#) == .init(text: "Hi", tokensIn: 5, tokensOut: 2))
+        #expect(try read("anthropic", #"data: {"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":1}}}"#, #"data: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Hm"}}"#,
+                         #"data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"H"}}"#, #"data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"i"}}"#,
+                         #"data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}"#, #"data: {"type":"message_stop"}"#) == .init(text: "Hi", tokensIn: 5, tokensOut: 2))
+        #expect(try read("google", #"data: {"choices":[{"delta":{"content":"H"}}]}"#, #"data: {"choices":[{"delta":{"content":"i"},"finish_reason":"stop"}]}"#, #"data: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2}}"#, "data: [DONE]") == .init(text: "Hi", tokensIn: 5, tokensOut: 2))
+        for id in ["xai", "anthropic", "google"] { #expect(throws: AskProblem.self) { try read(id, #"data: {"type":"response.output_text.delta","delta":"H"}"#) } }  // broke off
+        #expect { try read("anthropic", #"data: {"type":"error","error":{"message":"Overloaded secret"}}"#) } throws: { "\($0)".hasSuffix("Overloaded …") }
+    }
+
     @Test func errorsDontRepeatTheKey() {
         for text in [#"{"error":{"message":"Incorrect API key provided: secret-1"}}"#, #"[{"error":{"message":"Incorrect API key provided: secret-1"}}]"#, #"{"error":"Incorrect API key provided: secret-1"}"#] {
             #expect { try provider("xai").reply(401, Data(text.utf8), key: "secret-1") } throws: { "\($0)" == "xAI didn't accept the key: Incorrect API key provided: …" }
