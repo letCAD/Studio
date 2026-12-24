@@ -8,13 +8,13 @@ public func renamePart(_ asked: RenameRequest) -> RenameAnswer {
     do { return try Renaming(asked).answer() } catch let refusal as Refusal { return RenameAnswer(problem: refusal.text) } catch { return RenameAnswer(problem: "\(error)") }
 }
 
-private struct Refusal: Error { let text: String }
+struct Refusal: Error { let text: String }
 
 // names in the program that runs a model, and the one Studio looks for
-private let studioNames: Set<String> = ["Model", "Main", "Design", "Parameter", "Assembly", "Layer", "View", "Report", "PartPaint", "PartMaterial", "Code2CAD", "Code2CADModel", "Code2CADSizes"]
+let studioNames: Set<String> = ["Model", "Main", "Design", "Parameter", "Assembly", "Layer", "View", "Report", "PartPaint", "PartMaterial", "Code2CAD", "Code2CADModel", "Code2CADSizes"]
 private let swiftWords: Set<String> = ["Self", "Any", "Type", "Protocol"]
 
-private struct Renaming {
+struct Renaming {
     private enum Source {
         case type(String)
         case text(SwiftNames.Text)

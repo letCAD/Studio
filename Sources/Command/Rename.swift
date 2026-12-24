@@ -9,3 +9,11 @@ func rename() -> Never {
     FileHandle.standardOutput.write(answer)
     exit(0)
 }
+
+// the same with an AddRequest and an AddAnswer
+func add() -> Never {
+    guard let asked = try? JSONDecoder().decode(AddRequest.self, from: FileHandle.standardInput.readDataToEndOfFile()),
+          let answer = try? JSONEncoder().encode(addPart(asked)) else { exit(1) }
+    FileHandle.standardOutput.write(answer)
+    exit(0)
+}

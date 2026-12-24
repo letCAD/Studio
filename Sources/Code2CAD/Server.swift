@@ -1153,9 +1153,30 @@ final class Server<D: Design>: @unchecked Sendable {
     // Gives a part another name wherever it is known by it, see Code2CADEditing. c2c works it out, as only that has the Swift
     // parser, and answers with the edits, for undo. Without `to` it only says whether the part can be renamed
     private func rename(_ asked: PartNameRequest, _ connection: NWConnection) {
+        editing(connection, "rename", known: "CODE2CAD_RENAMES") { report, code, config, tests in
+            RenameRequest(part: asked.part, to: asked.to, module: project.module, parts: (report.parts + report.references).map { .init(name: $0.name, owner: $0.owner) },
+                          code: code, config: config, tests: tests, taken: libraryColorNames().globals)
+        } done: { [self] (answer: RenameAnswer) in
+            answer.problem ?? answer.rename.flatMap { change($0.edits, parts: $0.parts) }
+        }
+    }
+
+    // A cube or a cylinder beside the model, in a file of its own. Without a shape it only says whether one can be added
+    private func add(_ asked: NewPartRequest, _ connection: NWConnection) {
+        editing(connection, "add", known: "CODE2CAD_ADDS") { report, code, config, _ in
+            AddRequest(shape: asked.shape, name: asked.name, right: asked.right ?? 0, module: project.module, parts: (report.parts + report.references).map(\.name),
+                       code: code, config: config, taken: libraryColorNames().globals)
+        } done: { [self] (answer: AddAnswer) in
+            answer.problem ?? answer.added.flatMap { change($0.edits, parts: [:]) }
+        }
+    }
+
+    // asks c2c with what the model's files say now. done: makes the changes, and says what is wrong
+    private func editing<Request: Encodable, Answer: Codable & Sendable>(_ connection: NWConnection, _ word: String, known: String,
+                                                                         _ request: (Report, [RenameRequest.File], RenameRequest.File?, RenameRequest.File?) -> Request, done: @escaping @Sendable (Answer) -> String?) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
-        guard let command = ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] else { return refuse("Start the viewer with c2c to rename parts") }
-        guard ProcessInfo.processInfo.environment["CODE2CAD_RENAMES"] != nil else {
+        guard let command = ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] else { return refuse("Start the viewer with c2c to \(word) parts") }
+        guard ProcessInfo.processInfo.environment[known] != nil else {
             return refuse("The c2c command is older than Studio. Run make install in \(code2cad.path), then start Studio again")
         }
         guard codeError == nil else { return refuse("The code has a mistake, fix that first") }
@@ -1168,39 +1189,41 @@ final class Server<D: Design>: @unchecked Sendable {
         let paths = codeFiles(), code = paths.compactMap(file)
         guard code.count == paths.count else { return refuse("A Swift file can't be read") }
         let settings = settingsFiles().map { file(fromRoot($0)) }
-        let request = RenameRequest(part: asked.part, to: asked.to, module: project.module, parts: (report.parts + report.references).map { .init(name: $0.name, owner: $0.owner) },
-                                    code: code, config: settings[0], tests: settings[1], taken: libraryColorNames().globals)
+        guard let asked = try? JSONEncoder().encode(request(report, code, settings[0], settings[1])) else { return refuse("That can't be worked out") }
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let answer = Self.ask(command, request)
+            let answer = Self.ask(command, word, asked).flatMap { try? JSONDecoder().decode(Answer.self, from: $0) }
             queue.async { [self] in
-                guard let answer else { return refuse("The new name couldn't be worked out") }
-                if let problem = answer.problem { return refuse(problem) }
-                if let rename = answer.rename, let problem = change(rename.edits, parts: rename.parts) { return refuse(problem) }
+                guard let answer else { return send(connection, 409, "text/plain; charset=utf-8", Data("That couldn't be worked out".utf8)) }
+                if let problem = done(answer) { return send(connection, 409, "text/plain; charset=utf-8", Data(problem.utf8)) }
                 send(connection, 200, "application/json", (try? JSONEncoder().encode(answer)) ?? Data())
             }
         }
     }
 
-    private static func ask(_ command: String, _ request: RenameRequest) -> RenameAnswer? {
+    private static func ask(_ command: String, _ word: String, _ asked: Data) -> Data? {
         signal(SIGPIPE, SIG_IGN)
         let process = Process(), input = Pipe(), output = Pipe()
         process.executableURL = URL(fileURLWithPath: command)
-        process.arguments = ["rename"]
+        process.arguments = [word]
         (process.standardInput, process.standardOutput, process.standardError) = (input, output, FileHandle.nullDevice)
-        guard let asked = try? JSONEncoder().encode(request), (try? process.run()) != nil else { return nil }
+        guard (try? process.run()) != nil else { return nil }
         try? input.fileHandleForWriting.write(contentsOf: asked)  // it reads all of it before it answers
         try? input.fileHandleForWriting.close()
         let answer = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return try? JSONDecoder().decode(RenameAnswer.self, from: answer)
+        return answer
     }
 
     // All the files or none, and only the model's own; says what is wrong. parts: the names of parts it changes, for the
     // ones that are shown alone
     private func change(_ edits: [FileEdit], parts: [String: String]) -> String? {
         let mine = Set(codeFiles() + settingsFiles().map(fromRoot))
+        let folders = Set(codeFiles().map { ($0 as NSString).deletingLastPathComponent })
         let allowed = edits.allSatisfy { edit in
-            mine.contains(edit.file) && edit.to.map { to in
+            if edit.before.isEmpty {  // a new file, beside the others
+                return folders.contains((edit.file as NSString).deletingLastPathComponent) && (edit.file as NSString).lastPathComponent.wholeMatch(of: /\w+\.swift/) != nil
+            }
+            return mine.contains(edit.file) && edit.to.map { to in
                 edit.file.hasSuffix(".swift") && (to as NSString).deletingLastPathComponent == (edit.file as NSString).deletingLastPathComponent
                     && (to as NSString).lastPathComponent.wholeMatch(of: /\w+\.swift/) != nil
             } ?? true
@@ -1419,6 +1442,11 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             rename(asked, connection)
+        case ("POST", "/add"):
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(NewPartRequest.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            add(asked, connection)
         case ("POST", "/edits"):
             // undoes such a change, or makes it again
             guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(EditsRequest.self, from: body) else {
@@ -1497,6 +1525,12 @@ private struct CompleteRequest: Decodable {
 private struct PartNameRequest: Decodable {
     let part: String
     let to: String?
+}
+
+private struct NewPartRequest: Decodable {
+    let shape: AddRequest.Shape?
+    let name: String?
+    let right: Double?
 }
 
 private struct EditsRequest: Decodable {

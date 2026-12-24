@@ -1,12 +1,12 @@
 // A part's name, typed over the one shown. The server says whether it can have another and changes the code
-// ctx: { post, rename(part, to) }, which gives what is wrong, or nothing
+// ctx: { post, rename(part, to) }, which gives what is wrong, or nothing. The same box takes a new part's name, see type
 export function renaming(ctx) {
   const box = Object.assign(document.createElement('form'), { id: 'rename-box', className: 'menu', hidden: true });
   const input = Object.assign(document.createElement('input'), { type: 'text', ariaLabel: 'New name', autocomplete: 'off', spellcheck: false, maxLength: 60 });
   const say = Object.assign(document.createElement('small'), { role: 'status' });
   box.append(input, say);
   document.querySelector('main').append(box);
-  let part, busy = false, turn = 0;
+  let save, busyText, busy = false, turn = 0;
 
   // whether it can be renamed: { name } as it is now, or { problem }
   async function check(name) {
@@ -27,7 +27,13 @@ export function renaming(ctx) {
     const { name: now, problem } = await check(name);
     if (mine !== turn) return;
     if (problem) return tell(problem, at);
-    part = name;
+    type(now, at, to => ctx.rename(name, to), 'Renaming…');
+  }
+
+  // a name to type, from the one given. saves: gives what is wrong with it, or nothing
+  function type(now, at, saves, meanwhile) {
+    turn++;
+    [save, busyText] = [saves, meanwhile];
     input.hidden = false;
     input.value = now;
     say.textContent = '';
@@ -52,8 +58,8 @@ export function renaming(ctx) {
     e.preventDefault();
     if (busy || input.hidden) return;
     busy = input.readOnly = true;
-    say.textContent = 'Renaming…';
-    const problem = await ctx.rename(part, input.value);
+    say.textContent = busyText;
+    const problem = await save(input.value);
     busy = input.readOnly = false;
     say.textContent = problem ?? '';
     if (problem) input.focus(); else close();
@@ -65,5 +71,5 @@ export function renaming(ctx) {
     close();
   }, true);
   addEventListener('pointerdown', e => { if (!box.contains(e.target)) close(); }, true);
-  return { open, tell, check, close };
+  return { open, type, tell, check, close };
 }

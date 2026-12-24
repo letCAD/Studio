@@ -29,6 +29,7 @@ func startRunner(_ project: Project, _ arguments: [String]) -> Never {
     if let me = Bundle.main.executablePath { setenv("CODE2CAD_COMMAND", me, 1) }
     setenv("CODE2CAD_SIMULATES", "1", 1)  // an older c2c doesn't know `simulate`, and would show the project again instead
     setenv("CODE2CAD_RENAMES", "1", 1)  // nor `rename`
+    setenv("CODE2CAD_ADDS", "1", 1)  // nor `add`
     become(project.runner.path, arguments)
     print("FAILED: could not start \(project.runner.path)")
     exit(1)

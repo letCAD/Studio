@@ -516,7 +516,7 @@ function markChecks() {
   $('constants').querySelector('em').textContent = failed ? `${failed} not met` : '';
 }
 
-// without dragging, a click shows the code of that part and a right-click its menu
+// without dragging, a click shows the code of that part and a right-click its menu, or the one to add a part where there is none
 let pressed;
 renderer.domElement.addEventListener('pointerdown', e => { pressed = [e.clientX, e.clientY]; });
 renderer.domElement.addEventListener('pointerup', e => {
@@ -529,8 +529,9 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (tester.picking()) return e.button === 0 ? tester.click(hitAt(e)) : undefined;
   const piece = pieceAt(e);
   select(piece?.name);
-  if (!piece) return;
-  if (e.button === 2 || (e.button === 0 && e.ctrlKey)) openMenu(piece.name, e);
+  const menu = e.button === 2 || (e.button === 0 && e.ctrlKey);
+  if (!piece) return menu ? openAddMenu(e.clientX, e.clientY) : undefined;
+  if (menu) openMenu(piece.name, e);
   else if (e.button === 0 && piece.group.file) showCode(piece.group.file, piece.group.find);
 });
 
@@ -594,7 +595,7 @@ $('test-part').onclick = () => { $('menu').hidden = true; tester.add(exportName)
 $('export-stl').onclick = () => download('stl');
 $('export-step').onclick = () => download('step');
 addEventListener('pointerdown', e => {
-  for (const id of ['menu', 'file-menu']) if (!$(id).contains(e.target)) $(id).hidden = true;
+  for (const id of ['menu', 'file-menu', 'add-menu']) if (!$(id).contains(e.target)) $(id).hidden = true;
 }, true);
 
 // right-click a file or folder in the tree
@@ -625,7 +626,7 @@ $('copy-path').onclick = () => {
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (tester.cancel()) return;
-  if (!$('menu').hidden || !$('file-menu').hidden) $('menu').hidden = $('file-menu').hidden = true;
+  if (!$('menu').hidden || !$('file-menu').hidden || !$('add-menu').hidden) $('menu').hidden = $('file-menu').hidden = $('add-menu').hidden = true;
   else if (e.target.matches('#source input, #code-slider input, #source textarea')) return;
   else if (selected) select();
   else if (isolated) isolate();
@@ -665,7 +666,14 @@ async function show(state) {
   fit = report.clearance && { ...report.clearance, title: report.title };
   needs = report.requirements ?? [];
   drawConstants(report.constants ?? []);
-  arrange();
+  if (added && pieces.some(p => p.name === added.part)) {
+    selected = added.part;
+    [shownFile, shownLine] = [added.file, undefined];
+    drawCode();
+    arrange();
+    look(camera.position.clone().sub(controls.target));  // it's beside what was in view
+    added = undefined;
+  } else arrange();
   drawFit();
   loadFits();
   loadView();
@@ -682,20 +690,24 @@ const renamer = renaming({ post: (...a) => post(...a), rename: renamePart });
 let newNames = [];  // { parts, labels } of renames the model on screen was built before
 const newFiles = new Map();  // the model's files with another name, until the code is read again
 
+// what is typed or tried here goes into the files first, so that nothing is lost; gives what is wrong, or nothing
+async function saveAll() {
+  notice = '';
+  for (const name of [...drafts.keys()]) if (!(await saveDraft(name))) return notice;
+  clearTimeout(writeTimer);
+  const edits = unsaved();
+  if (edits.length) {
+    if (!(await saveNumbers(edits))) return notice;
+    keepHistory([...history.undo, edits], []);
+  }
+  await tester.allSaved();
+}
+
 // gives what is wrong, or nothing
 async function renamePart(part, to) {
   let problem;
   steps = steps.then(async () => {
-    // what is typed or tried here goes into the files first, so that nothing is lost
-    notice = '';
-    for (const name of [...drafts.keys()]) if (!(await saveDraft(name))) { problem = notice; return; }
-    clearTimeout(writeTimer);
-    const edits = unsaved();
-    if (edits.length) {
-      if (!(await saveNumbers(edits))) { problem = notice; return; }
-      keepHistory([...history.undo, edits], []);
-    }
-    await tester.allSaved();
+    if ((problem = await saveAll())) return;
     const reply = await post('/rename', { part, to });
     if (!reply.ok) { problem = reply.status === 409 ? await reply.text() : 'Restart the viewer to rename parts'; return; }
     const { rename } = await reply.json();
@@ -728,16 +740,71 @@ function renamed({ parts, labels, files, type }) {
   tester.renamed(parts);
   drawFolders();
 }
+// ---- a new part beside the model: its shape, then its name, and the server writes its file and its line in the assembly
+
+let added;  // { part, file } of one the model is being built with, to select when it's there
+const addButton = Object.assign(document.createElement('button'), { id: 'add-part', textContent: '+', title: 'Add a part', ariaLabel: 'Add a part', ariaHasPopup: 'menu' });
+addButton.onclick = () => {
+  const at = addButton.getBoundingClientRect();
+  openAddMenu(at.left, at.bottom + 4);
+};
+// also by a right-click where there is no part, on the model's background and in the list
+$('layers').addEventListener('contextmenu', e => {
+  if (e.defaultPrevented || e.target.closest('.layer, label, button')) return;
+  e.preventDefault();
+  openAddMenu(e.clientX, e.clientY);
+});
+async function openAddMenu(left, top) {
+  if (!shown.report) return;
+  const menu = $('add-menu'), choices = [...menu.querySelectorAll('button')];
+  menu.hidden = false;
+  menu.style.left = `${left = Math.min(left, innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${top = Math.min(top, innerHeight - menu.offsetHeight - 8)}px`;
+  menu.lastChild.textContent = '';
+  for (const b of choices) b.disabled = true;
+  const { names, problem } = isolated || shown.report?.focus ? { problem: 'Show all parts first' } : await askToAdd({});
+  menu.lastChild.textContent = problem ?? '';
+  for (const b of choices) {
+    b.disabled = !!problem;
+    b.onclick = () => {
+      menu.hidden = true;
+      renamer.type(names[b.dataset.shape], { left: left + 15, top: top + 13 }, name => addPart(b.dataset.shape, name), 'Adding…');
+    };
+  }
+  if (!problem && !menu.hidden) choices[0].focus();
+}
+async function askToAdd(what) {
+  const reply = await post('/add', what).catch(() => undefined);
+  if (reply?.ok) return reply.json();
+  return { problem: !reply ? "The builder isn't running" : reply.status === 409 ? await reply.text() : 'Restart the viewer to add parts' };
+}
+
+// gives what is wrong, or nothing
+async function addPart(shape, name) {
+  let problem;
+  steps = steps.then(async () => {
+    if ((problem = await saveAll())) return;
+    const answer = await askToAdd({ shape, name, right: Math.max(...pieces.map(p => p.box.max.x)) });
+    if ((problem = answer.problem)) return;
+    const { edits, part, file } = answer.added;
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, added: { part, file } }], []);
+    added = { part, file };
+  }).catch(() => { problem = "The builder isn't running"; });
+  await steps;
+  return problem;
+}
 async function stepRename(step, back) {
+  const not = !step.added ? 'Not renamed' : back ? 'Not undone' : 'Not redone';
   const typed = step.edits.map(e => (back ? e.to ?? e.file : e.file).split('/').pop()).find(f => drafts.has(f));
   if (typed) { notice = `Save or discard what you typed in ${typed} first`; return false; }
   await tester.allSaved();
   const turned = o => back ? Object.fromEntries(Object.entries(o ?? {}).map(([a, b]) => [b, a])) : o;
   const reply = await post('/edits', { edits: step.edits, parts: turned(step.parts), back }).catch(() => undefined);
   if (!reply?.ok) {
-    notice = !reply ? "Not renamed, the builder isn't running" : reply.status === 409 ? `Not renamed: ${await reply.text()}` : 'Not renamed, restart the viewer first';
+    notice = !reply ? `${not}, the builder isn't running` : reply.status === 409 ? `${not}: ${await reply.text()}` : `${not}, restart the viewer first`;
     return false;
   }
+  added = back ? undefined : step.added;
   renamed({ parts: turned(step.parts), labels: turned(step.labels), files: turned(step.files), type: step.type && (back ? [...step.type].reverse() : step.type) });
   return true;
 }
@@ -2180,7 +2247,7 @@ function makeLayers(report) {
       $('layers').append(row);
     }
   }
-  $('layers').append(fadeRow);
+  $('layers').append(fadeRow, addButton);
   drawIsolation();
   // views along an axis name a cube face, the first is the home button, the rest stay buttons
   cubeLabels = ['Right', 'Left', 'Top', 'Bottom', 'Front', 'Back'];
@@ -2330,9 +2397,10 @@ async function opened(from) {
 }
 // everything about the model that was open, as on a fresh page; the layout, the tree and the page's own settings stay
 function forget() {
-  $('menu').hidden = $('file-menu').hidden = true;
+  $('menu').hidden = $('file-menu').hidden = $('add-menu').hidden = true;
   renamer.close();
   newNames = [];
+  added = undefined;
   newFiles.clear();
   picker.clear();
   picker.say('');

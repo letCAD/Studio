@@ -231,6 +231,8 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 #layers { top: 14px; left: 14px; width: min(304px, 52% - 18px); display: grid; gap: 1px; }
 #layers h2 { margin: 10px 0 4px; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
 #layers h2:first-child { margin-top: 0; }
+#add-part { position: absolute; top: 6px; right: 8px; width: 28px; height: 28px; padding: 0; border-color: transparent; background: none; box-shadow: none; color: var(--dim); font-size: 18px; line-height: 1; }
+#add-part:hover { color: var(--text); }
 .layer { display: grid; grid-template-columns: var(--hit) 16px 1fr var(--hit) clamp(44px, 26%, 72px); gap: 8px; align-items: center; margin: 0 -6px; padding: 2px 6px; border-radius: 6px; font-size: 12.5px; transition: background .12s; }
 .layer:hover { background: var(--hover); }
 .layer[hidden] { display: none; }
