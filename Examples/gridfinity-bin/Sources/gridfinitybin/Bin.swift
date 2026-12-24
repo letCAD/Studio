@@ -13,10 +13,10 @@ struct Bin: Solid {
     let lip = 3.8     // 4.4 would end in a sharp edge
     let rim = 2.6     // how far the lip reaches in
 
-    var columns = 2       // 1...5
-    var rows = 1          // 1...5
-    var units = 3         // 2...12
-    var compartments = 2  // 1...8
+    var columns: Int = 2       // 1...5
+    var rows: Int = 1          // 1...5
+    var units: Int = 3         // 2...12
+    var compartments: Int = 2  // 1...8
     var magnets = true
 
     var width: Double { columns * cell - gap }

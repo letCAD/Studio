@@ -64,7 +64,7 @@ struct SizeAsking {
                   let found = lines[mark.line].firstMatch(of: value) else { continue }
             let written = String(found.1)
             defaults[i] = mark.isBool ? "\(written) ? 1 : 0" : written
-            lines[mark.line].replaceSubrange(found.1.startIndex..<found.1.endIndex, with: "\(mark.isBool ? "code2cadSwitch" : "code2cadSize")(\(i), \(written))")
+            lines[mark.line].replaceSubrange(found.1.startIndex..<found.1.endIndex, with: "\(mark.isBool ? "code2cadSwitch" : mark.isWhole ? "code2cadCount" : "code2cadSize")(\(i), \(written))")
             self.texts[mark.file] = lines.joined(separator: "\n")
         }
     }
@@ -77,6 +77,10 @@ struct SizeAsking {
 
         func code2cadSize(_ place: Int, _ written: @autoclosure () -> Double) -> Double {
             code2cadSizes.indices.contains(place) ? code2cadSizes[place] : written()
+        }
+
+        func code2cadCount(_ place: Int, _ written: @autoclosure () -> Int) -> Int {
+            code2cadSizes.indices.contains(place) ? Int(code2cadSizes[place].rounded()) : written()
         }
 
         func code2cadSwitch(_ place: Int, _ written: @autoclosure () -> Bool) -> Bool {

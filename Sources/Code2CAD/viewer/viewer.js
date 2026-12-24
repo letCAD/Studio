@@ -1136,14 +1136,14 @@ function makeSizes(values) {
     const row = Object.assign(document.createElement('div'), { className: 'size' });
     const label = Object.assign(document.createElement('label'), { textContent: v.label, htmlFor: v.key });
     const limits = { min: v.min, max: v.max, value: v.value };
-    const number = Object.assign(document.createElement('input'), { type: 'number', id: v.key, step: 'any', ...limits });
-    const slider = Object.assign(document.createElement('input'), { type: 'range', step: v.max - v.min > 20 ? 0.1 : 0.05, ...limits });
+    const number = Object.assign(document.createElement('input'), { type: 'number', id: v.key, step: v.whole ? 1 : 'any', ...limits });
+    const slider = Object.assign(document.createElement('input'), { type: 'range', step: v.whole ? 1 : v.max - v.min > 20 ? 0.1 : 0.05, ...limits });  // an Int moves in whole steps
     slider.setAttribute('aria-label', v.label);
     slider.value = v.value;
     slider.addEventListener('input', () => { edited = true; number.value = slider.value; mark(); sketch(); });
     slider.addEventListener('change', changed);
     number.addEventListener('change', () => {
-      const n = Number.parseFloat(number.value);
+      const typed = Number.parseFloat(number.value), n = v.whole ? Math.round(typed) : typed;
       number.value = Number.isFinite(n) ? Math.min(v.max, Math.max(v.min, n)) : v.standard;
       slider.value = number.value;
       changed();
@@ -1187,7 +1187,7 @@ function makeSizes(values) {
       advanced.set(v.group, fold);
     }
     (v.advanced ? advanced.get(v.group) : sections.get(v.group)).append(row);
-    inputs.set(v.key, { row, number, slider, box, pick, restore, tick, label: v.label, min: v.min, max: v.max, choices: v.choices, standard: v.standard });
+    inputs.set(v.key, { row, number, slider, box, pick, restore, tick, label: v.label, min: v.min, max: v.max, choices: v.choices, whole: v.whole, standard: v.standard });
   }
   for (const [group, fold] of advanced) sections.get(group).append(fold);  // after the group's other sizes
   mark();
@@ -1626,11 +1626,12 @@ async function poll() {
     setColors(state.colors ?? []);
     markError(error);
     if (report) {
-      const now = JSON.stringify(report.values.map(v => [v.key, v.group, v.label, v.min, v.max, v.standard, v.choices])); // the JSON order varies
+      const now = JSON.stringify(report.values.map(v => [v.key, v.group, v.label, v.min, v.max, v.standard, v.choices, v.whole])); // the JSON order varies
       if (now !== definitions && !holding) {
         const kept = edited && current();
         definitions = now;
-        makeSizes(report.values.map(v => ({ ...v, value: kept ? kept[v.key] ?? v.standard : v.value })));
+        // a size that became an Int may still be held at a number with decimals
+        makeSizes(report.values.map(v => ({ ...v, value: kept ? (v.whole ? Math.round(kept[v.key] ?? v.standard) : kept[v.key] ?? v.standard) : v.value })));
       }
       const matches = report.values.every(v => Number(inputs.get(v.key).number.value) === v.value);
       if (matches) edited = false;
@@ -2145,7 +2146,7 @@ function editNumber(number) {
     const text = input.value.trim().replace(',', '.');
     return old.includes('.') && /^\d+$/.test(text) && !typed ? text + '.0' : text; // else Swift may divide whole numbers
   };
-  const isNumber = text => /^\d{1,6}(\.\d{1,6})?$/.test(text);
+  const isNumber = text => (size?.whole ? /^\d{1,6}$/ : /^\d{1,6}(\.\d{1,6})?$/).test(text);
   // the file with the number as it is now, for the preview; a size's slider that has it already shows it itself
   const attempt = () => {
     const text = written(), lines = code.get(place.file)?.split('\n');
@@ -2168,7 +2169,7 @@ function editNumber(number) {
     number.textContent = change && valid ? text : shown;
     input.replaceWith(number);
     editing = false;
-    if (change && !valid) notice = `"${input.value}" is not a positive number, the code still says ${old}`;
+    if (change && !valid) notice = `"${input.value}" is not a positive ${size?.whole ? 'whole ' : ''}number, the code still says ${old}`;
     if (change && valid) {
       const edit = { ...place, new: text };
       if (await saveNumbers([edit])) keepHistory([...history.undo, [edit]], []);

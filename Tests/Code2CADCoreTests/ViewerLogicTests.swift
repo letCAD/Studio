@@ -98,6 +98,15 @@ private let model = """
         #expect(numberText(2.1) == "2.1")
     }
 
+    @Test func anIntIsOnlyWrittenWhole() {
+        let sizes = [(key: "rows", owner: "Bin", field: "rows")]
+        let hunk = GitHunk(at: 1, count: 1, old: ["    var rows = 3.35  // 1...5"])  // the last commit had it as a Double
+        let places = SizePlaces.find(texts: ["Bin.swift": "struct Bin {\n    var rows: Int = 2  // 1...5\n}"], sizes: sizes, hunks: ["Bin.swift": [hunk]])
+        #expect(places["rows"]?.old == "2" && places["rows"]?.committed == 3)
+        #expect(SizePlaces.unsaved(values: ["rows": 3.6], standard: ["rows": 2], places: places).map(\.new) == ["4"])
+        #expect(SizePlaces.unsaved(values: ["rows": 2.2], standard: ["rows": 2], places: places).isEmpty)
+    }
+
     @Test func aSwitchIsWrittenAsTrueOrFalse() {
         let sizes = [(key: "round", owner: "Cube", field: "round"), (key: "open", owner: "Cube", field: "open")]
         let code = "struct Cube {\n    var round = true  // toggle\n    var open: Bool = false\n}"

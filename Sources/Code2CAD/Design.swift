@@ -62,9 +62,10 @@ public struct Parameter<D> {
     public let key, group, label: String
     public let range: ClosedRange<Double>
     public let path: WritableKeyPath<D, Double>
-    let written: PartialKeyPath<D>  // the property in the code, which `path` reads as a number when it is a Bool
+    let written: PartialKeyPath<D>  // the property in the code, which `path` reads as a Double when it is a Bool or an Int
     public let toggle: Bool  // 0 or 1, or false or true, shown as a switch
     public let choices: [Double]?  // the only values allowed, shown as buttons or a menu
+    public private(set) var isWhole = false  // a count, an Int in the code
     public var isAdvanced = false  // a tuning size, folded away in the viewer until asked for
 
     public init(_ key: String, _ group: String, _ label: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<D, Double>, toggle: Bool = false, choices: [Double]? = nil) {
@@ -79,9 +80,16 @@ public struct Parameter<D> {
         return p
     }
 
+    // `.size(…).whole()`: only whole numbers, for a count
+    public func whole() -> Self {
+        var p = self
+        p.isWhole = true
+        return p
+    }
+
     private var isBool: Bool { written is WritableKeyPath<D, Bool> }
 
-    public func allows(_ value: Double) -> Bool { isBool ? value == 0 || value == 1 : choices?.contains(value) ?? range.contains(value) }
+    public func allows(_ value: Double) -> Bool { isBool ? value == 0 || value == 1 : isWhole && value != value.rounded() ? false : choices?.contains(value) ?? range.contains(value) }
 
     public static func size(_ key: String, _ group: String, _ label: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<D, Double>) -> Self {
         Self(key, group, label, range, path)
@@ -104,6 +112,32 @@ public struct Parameter<D> {
     // choices from small to large, at least two
     public static func choice(_ key: String, _ group: String, _ label: String, _ choices: [Double], _ path: WritableKeyPath<D, Double>) -> Self {
         Self(key, group, label, choices.first!...choices.last!, path, choices: choices)
+    }
+
+    // the same for an Int, told and reported as a Double
+    public static func size(_ key: String, _ group: String, _ label: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<D, Int>) -> Self {
+        Self(key, group, label, range, count: path)
+    }
+
+    public static func toggle(_ key: String, _ group: String, _ label: String, _ path: WritableKeyPath<D, Int>) -> Self {
+        Self(key, group, label, 0...1, count: path, toggle: true)
+    }
+
+    public static func choice(_ key: String, _ group: String, _ label: String, _ choices: [Double], _ path: WritableKeyPath<D, Int>) -> Self {
+        Self(key, group, label, choices.first!...choices.last!, count: path, choices: choices)
+    }
+
+    private init(_ key: String, _ group: String, _ label: String, _ range: ClosedRange<Double>, count: WritableKeyPath<D, Int>, toggle: Bool = false, choices: [Double]? = nil) {
+        written = count
+        isWhole = true
+        (self.key, self.group, self.label, self.range, path, self.toggle, self.choices) = (key, group, label, range, count.appending(path: \.asNumber), toggle, choices)
+    }
+}
+
+extension Int {
+    fileprivate var asNumber: Double {
+        get { Double(self) }
+        set { self = Int(newValue.rounded()) }
     }
 }
 
@@ -155,7 +189,8 @@ extension Design {
                     throw BuildError("\(p.group), \(p.label): \(value) is not one of \(choices.map { "\($0)" }.joined(separator: ", "))")
                 }
                 if p.toggle { throw BuildError("\(p.group), \(p.label): \(value) is not true or false, 1 or 0") }
-                throw BuildError("\(p.group), \(p.label): \(value) is outside \(p.range.lowerBound) to \(p.range.upperBound) mm")
+                if p.isWhole, p.range.contains(value) { throw BuildError("\(p.group), \(p.label): \(value) is not a whole number") }
+                throw BuildError("\(p.group), \(p.label): \(value) is outside \(p.range.lowerBound) to \(p.range.upperBound)\(p.isWhole ? "" : " mm")")
             }
             self[keyPath: p.path] = value
         }

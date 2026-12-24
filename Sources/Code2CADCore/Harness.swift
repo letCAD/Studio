@@ -306,7 +306,7 @@ private func runnerMain(_ project: Project, code2cad: URL, live: Bool = false) t
             problems.append("\(mark.file): \(mark.owner) is not a `var x = \(mark.owner)()` in \(model), so \(mark.field) can't be changed")
             continue
         }
-        let keyPath = "\\.\((path + [mark.field]).joined(separator: "."))"  // a Bool has a `toggle` of its own
+        let keyPath = "\\.\((path + [mark.field]).joined(separator: "."))"  // a Bool and an Int have functions of their own
         sizes.append(parameter(mark, keyPath))
     }
     let axes = (config.anchors ?? [:]).sorted { $0.key < $1.key }
@@ -346,7 +346,7 @@ private func parameter(_ mark: SizeMark, _ keyPath: String) -> String {
     let kind = mark.toggle ? "toggle(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), \(keyPath))"
         : mark.choices.map { list in "choice(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), [\(list.map { "\($0)" }.joined(separator: ", "))], \(keyPath))" }
         ?? "size(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), (\(mark.min))...(\(mark.max)), \(keyPath))"
-    return "            .\(kind)\(mark.advanced ? ".advanced()" : ""),"
+    return "            .\(kind)\(mark.isWhole ? ".whole()" : "")\(mark.advanced ? ".advanced()" : ""),"
 }
 
 // what the viewer asks of the letCAD tree, `body` being how to reach it

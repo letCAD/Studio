@@ -852,6 +852,9 @@ private struct SizeRow: View {
 
     private var was: String { value.toggle ? (committed != 0 ? "on" : "off") : committed.formatted() }
 
+    // an Int only takes whole numbers
+    private func allowed(_ n: Double) -> Double { value.whole == true ? n.rounded() : n }
+
     var body: some View {
         let edited = current != committed
         VStack(alignment: .leading, spacing: 6) {
@@ -877,7 +880,7 @@ private struct SizeRow: View {
                     .disabled(!edited)
                     .help("Back to \(was), as in the last commit")
                 if !value.toggle {
-                    TextField("", value: Binding(get: { current }, set: { changed(min(max($0, value.min), value.max), true) }),
+                    TextField("", value: Binding(get: { current }, set: { changed(min(max(allowed($0), value.min), value.max), true) }),
                               format: .number.precision(.fractionLength(0...2)))
                         .textFieldStyle(.plain)
                         .font(Theme.small.monospacedDigit())
@@ -910,7 +913,7 @@ private struct SizeRow: View {
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.line))
             } else if !value.toggle {
                 // the last value is built when the slider is let go, see Workspace.slide
-                WebSlider(value: Binding(get: { current }, set: { changed($0, false) }), range: value.min...max(value.max, value.min + 0.001),
+                WebSlider(value: Binding(get: { current }, set: { changed(allowed($0), false) }), range: value.min...max(value.max, value.min + 0.001),
                           fill: edited ? Theme.warn : (tint ?? Theme.tint), tick: edited ? committed : nil, editing: sliding)
             }
         }

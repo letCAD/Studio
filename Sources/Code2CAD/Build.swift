@@ -19,6 +19,7 @@ public struct Report: Codable {
         public let min, max, value, standard: Double
         public let toggle: Bool
         public var choices: [Double]? = nil  // the only values allowed
+        public var whole: Bool? = nil  // true for a count, an Int in the code
         public var advanced: Bool? = nil  // true for a tuning size, folded away in the viewer
     }
     // how near two parts come, for the viewer to colour and list
@@ -81,7 +82,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         let place = D.place(of: $0.written)
         return .init(key: $0.key, group: $0.group, label: $0.label, owner: place.owner, field: place.field, min: $0.range.lowerBound,
                      max: $0.range.upperBound, value: model[keyPath: $0.path], standard: standard[keyPath: $0.path], toggle: $0.toggle, choices: $0.choices,
-                     advanced: $0.isAdvanced ? true : nil)
+                     whole: $0.isWhole ? true : nil, advanced: $0.isAdvanced ? true : nil)
     }
 
     progress("shapes", 0, 1, since: stepStart)

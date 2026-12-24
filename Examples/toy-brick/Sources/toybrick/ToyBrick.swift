@@ -11,8 +11,8 @@ struct ToyBrick: Solid {
     let wall = 1.5
     let gap = 0.1       // to the brick next to it
 
-    var studs = 4       // 2...12
-    var rows = 2        // 2...8
+    var studs: Int = 4  // 2...12
+    var rows: Int = 2   // 2...8
     var height = 9.6    // 3.2, 9.6, 19.2
     var play = 0.0      // 0...0.2
 
@@ -30,7 +30,7 @@ struct ToyBrick: Solid {
             }
     }
 
-    func grid(_ columns: Double, _ rows: Double, _ solid: () -> some Solid) -> some Solid {
+    func grid(_ columns: Int, _ rows: Int, _ solid: () -> some Solid) -> some Solid {
         solid()
             .at(Pattern.row(columns, spacing: pitch))
             .at(Pattern.row(rows, spacing: pitch, along: .y))

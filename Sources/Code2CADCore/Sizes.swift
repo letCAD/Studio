@@ -22,6 +22,7 @@ public struct SizeMark: Sendable, Equatable {
     public var choices: [Double]? = nil  // the only values allowed, from small to large, nil for a range or a toggle
     public var line: Int  // of the var, from 0
     public var advanced = false  // tuning, folded away in the viewer until asked for
+    public var isWhole = false  // an `Int`, a count of something: its slider moves in whole steps
     public var isPlain = false  // a switch without a comment: when it can't be changed, nothing is said about it
 }
 
@@ -103,17 +104,20 @@ nonisolated(unsafe) private let bareLine = /^\s*\/\/\s*(-?[0-9.]+\s*\.\.\.\s*-?[
 nonisolated(unsafe) private let unlabelled = /^(?:|toggle|(?:wall|gap)\s*\([^)]*\)|-?[0-9.]+\s*\.\.\.\s*-?[0-9.]+|-?[0-9.]+(?:\s*,\s*-?[0-9.]+)+)$/
 nonisolated(unsafe) private let partList = /^[^\s,]+(?:\s*,\s*[^\s,]+)*$/
 nonisolated(unsafe) private let typedSizeLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+):\s*Double\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)/
+// a count, `var rows: Int = 2`. One with decimals doesn't compile, and Swift says so better than a slider would
+nonisolated(unsafe) private let countLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+):\s*Int\s*=\s*(-?[0-9]+)(?![0-9_.])/
 nonisolated(unsafe) private let untypedSizeLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+)\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)\s*(?:\/\/.*)?$/
 nonisolated(unsafe) private let boolLine = /^\s*(?:(public|private|fileprivate|internal)\s+)?var\s+(\w+)(?:\s*:\s*Bool)?\s*=\s*(true|false)\s*(?:\/\/.*)?$/
 nonisolated(unsafe) private let letCADImport = /(?m)^\s*(?:@\w+\s+)*import\s+(?:LetCAD|Parts)\b/
 
-// a `var` that holds a Double or a Bool, with its name and value. Without `: Double`, a whole number is one only where LetCAD is
-// imported: elsewhere Swift makes `var side = 34` an Int, which a slider can't change
-private func sizeLine(_ line: String, wholeIsDouble: Bool) -> (name: String, value: Double, isBool: Bool)? {
-    if let found = line.firstMatch(of: boolLine) { return (String(found.2), sizeNumber(String(found.3)), true) }
-    if let found = line.firstMatch(of: typedSizeLine) { return (String(found.1), Double(found.2)!, false) }
+// a `var` that holds a Double, an Int or a Bool, with its name and value. Without a type, a whole number is a Double only where
+// LetCAD is imported: elsewhere Swift makes `var side = 34` an Int nobody asked for, so it gets no slider
+private func sizeLine(_ line: String, wholeIsDouble: Bool) -> (name: String, value: Double, isBool: Bool, isWhole: Bool)? {
+    if let found = line.firstMatch(of: boolLine) { return (String(found.2), sizeNumber(String(found.3)), true, false) }
+    if let found = line.firstMatch(of: typedSizeLine) { return (String(found.1), Double(found.2)!, false, false) }
+    if let found = line.firstMatch(of: countLine) { return (String(found.1), Double(found.2)!, false, true) }
     guard let found = line.firstMatch(of: untypedSizeLine), wholeIsDouble || found.2.contains(".") else { return nil }
-    return (String(found.1), Double(found.2)!, false)
+    return (String(found.1), Double(found.2)!, false, false)
 }
 
 // a member that is a switch without a comment, since only on and off make sense for it. A private one is the code's own business
@@ -360,9 +364,13 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
                 scan.problems.append(choices == nil ? "\(at): the range must go from small to large" : "\(at): give at least two different choices")
                 continue
             }
+            guard !size.isWhole || (choices ?? [low, high]).allSatisfy({ $0 == $0.rounded() }) else {
+                scan.problems.append("\(at): \(size.name) is an Int, so its \(choices == nil ? "range" : "choices") must be whole numbers too")
+                continue
+            }
             let field = size.name
             scan.marks.append(SizeMark(key: field, owner: owner, field: field, file: file, group: spec.4.map(String.init) ?? owner,
-                                       label: String(spec.5), min: low, max: high, value: size.value, toggle: toggle, isBool: size.isBool, choices: choices, line: i, advanced: advanced))
+                                       label: String(spec.5), min: low, max: high, value: size.value, toggle: toggle, isBool: size.isBool, choices: choices, line: i, advanced: advanced, isWhole: size.isWhole))
         }
         if let mark = pending { scan.problems.append("\(file), line \(mark.line + 1): nothing after the code2cad: comment") }
     }
