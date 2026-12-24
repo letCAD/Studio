@@ -57,24 +57,21 @@ struct CubeInBox: Assembly {
 
 ## Install
 
-It needs Xcode 26, or its command line tools.
-
 ```bash
-git clone https://github.com/letCAD/Studio.git
-cd Studio
-make install    # the c2c command
-make app        # the Mac app, in .build/code2CAD.app
+curl -fsSL https://raw.githubusercontent.com/letCAD/Studio/main/install.sh | sh
 ```
 
-Keep the folder: both run from it. There is a Homebrew formula too, see the [guide](docs/Guide.md#install).
+This downloads Studio and its examples to `~/letCAD-Studio`, builds the `c2c` command there and links it into `~/.local/bin`. It needs Swift 6.2: Xcode 26, or its command line tools, which it asks to install on a Mac without them. The first build takes a few minutes. [The script](install.sh) doesn't use sudo; run it again to update.
+
+Keep the folder: `c2c` runs from it. `make app` in it builds the Mac app too, in `.build/code2CAD.app`. For other ways to install, see the [guide](docs/Guide.md#install).
 
 ## Try it
 
 ```bash
-c2c Examples/bottle
+c2c ~/letCAD-Studio/Examples/cube
 ```
 
-The first time takes a minute or two, while it compiles. `Examples/cube` is the smallest model to start from, `Examples/cube-in-box` the smallest with two parts, and the Mac app's ⌘N copies any example as a new project.
+The first time takes a minute or two, while it compiles. `cube` is the smallest model to start from, `cube-in-box` the smallest with two parts, `bottle` shows most of what letCAD can do, and the Mac app's ⌘N copies any example as a new project.
 
 ## Learn more
 

@@ -24,6 +24,12 @@ Back to the [README](../README.md).
 
 ## Install
 
+```bash
+curl -fsSL https://raw.githubusercontent.com/letCAD/Studio/main/install.sh | sh
+```
+
+[The script](../install.sh) downloads Studio to `~/letCAD-Studio`, or to `STUDIO_DIR` (`curl … | STUDIO_DIR=~/elsewhere sh`), runs `make install` there, and adds `~/.local/bin` to your PATH if it isn't in it. On a Mac without Swift it opens Apple's installer for the command line tools and waits for it. Run it again to update.
+
 With Homebrew:
 
 ```bash
