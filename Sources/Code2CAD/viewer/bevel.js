@@ -345,5 +345,9 @@ export function beveling(ctx) {
     drawn = { selected: [], hover: [] };
     if (kind && part) clear(`The model changed, click the ${byFace() ? 'faces' : 'edges'} again`);
   }
-  return { on: () => !!kind, click, model, stop: () => kind && start() };
+  return {
+    on: () => !!kind, click, model, stop: () => kind && start(),
+    // for holes: the outer flat side a triangle is in, those of its face, and what letCAD calls the edges there
+    side: (piece, f) => topology(piece).side(f), face: (piece, f) => topology(piece).round(f).triangles, ask,
+  };
 }

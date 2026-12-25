@@ -16,7 +16,7 @@ public struct EdgeStep {
     // The code with each such body ending in a chamfer of 0 mm, which does nothing but lets Picking say which edges are there
     // at that step. Only for the copy that is compiled; nothing else moves on its line
     static func marking(_ text: String) -> String {
-        guard text.contains(/(?m)^\s*(?:@\w+\s+)*import\s+LetCAD\b/) else { return text }
+        guard text.contains(letCADImport) else { return text }
         var units = Array(text.utf16)
         for chain in chains(text).sorted(by: { $0.end > $1.end }) {
             units.insert(contentsOf: ".chamfer(0, file: \"\(place(chain.owner))\", line: 1)".utf16, at: chain.end)
@@ -53,7 +53,7 @@ public struct EdgeStep {
     }
 
     // a slider's range around the size, `0...10`, that stays below what fits, when that is known
-    private static func range(_ size: Double, _ least: Double, _ limit: Double?) -> String {
+    static func range(_ size: Double, _ least: Double, _ limit: Double?) -> String {
         func text(_ v: Double) -> String { v == v.rounded() ? "\(Int(v))" : "\((v * 1000).rounded() / 1000)" }
         var most = size <= 1 ? 5 : size <= 5 ? 10 : (size / 5).rounded(.up) * 10
         if least > 0 { most = max(most, 10) }
@@ -62,7 +62,7 @@ public struct EdgeStep {
     }
 
     // the name, or with a number after it, that nothing in the struct goes by
-    private static func free(_ base: String, in owner: String, _ files: [(path: String, text: String)]) -> String {
+    static func free(_ base: String, in owner: String, _ files: [(path: String, text: String)]) -> String {
         var used = Set<String>()
         for file in files {
             let clean = masked(file.text)
@@ -75,14 +75,14 @@ public struct EdgeStep {
 
     // a line of its own after the struct's last size, else after its colour and constants, else at its top. It has a
     // value, so calls such as `Cup(radius: 17)` go on without it
-    private static func declare(_ name: String, _ number: String, _ range: String, in owner: String, _ files: [(path: String, text: String)]) -> (file: String, change: FileEdit.Change)? {
+    static func declare(_ name: String, _ number: String, _ range: String, in owner: String, _ files: [(path: String, text: String)]) -> (file: String, change: FileEdit.Change)? {
         let found = files.flatMap { file in types(masked(file.text)).filter { $0.name == owner && $0.isStruct && $0.close > $0.open }.map { (file, $0) } }
         guard found.count == 1 else { return nil }
         let (file, type) = found[0], end = file.text.contains("\r\n") ? "\r\n" : "\n"
         let lines = file.text.components(separatedBy: "\n"), scan = scanSizes([file.path: file.text])
         func line(_ at: Int) -> Int { file.text.utf16.prefix(at).count { $0 == 10 } }
         let top = line(type.open), inside = top + 1..<max(top + 1, line(type.close))
-        let whole = file.text.contains(/(?m)^\s*(?:@\w+\s+)*import\s+(?:LetCAD|Parts)\b/)
+        let whole = file.text.contains(letCADImport)
         let code = "var \(name) = \(whole || number.contains(".") ? number : number + ".0")  // \(range)"
         func after(_ i: Int, _ new: [String]) -> (String, FileEdit.Change) {
             var at = lines[...i].reduce(0) { $0 + $1.utf8.count + 1 } - 1
@@ -134,7 +134,7 @@ public struct EdgeStep {
         return (file.path, .init(at: bytes, old: "", new: new))
     }
 
-    private static func types(_ clean: String) -> [(name: String, isStruct: Bool, open: Int, close: Int)] {
+    static func types(_ clean: String) -> [(name: String, isStruct: Bool, open: Int, close: Int)] {
         let units = Units(clean)
         return clean.matches(of: /\b(struct|extension)\s+(\w+)[^{}]*\{/).map { found in
             let open = clean.utf16Offset(of: found.range.upperBound) - 1

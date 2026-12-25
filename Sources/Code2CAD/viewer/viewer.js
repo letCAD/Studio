@@ -10,6 +10,7 @@ import { picking } from './pick.js';
 import { testing } from './test.js';
 import { renaming } from './rename.js';
 import { beveling } from './bevel.js';
+import { holing } from './hole.js';
 import { asking as askPanel } from './ask.js';
 
 const $ = id => document.getElementById(id);
@@ -599,14 +600,27 @@ const maker = madeBy({
 
 // chamfers, roundings and hollows made by clicking the model: the call is written in the code of the part, one step of the undo history (see bevel.js)
 let shapeTools = ['chamfer', 'fillet', 'hollow'];  // those the running c2c can write
-const bevel = beveling({
-  knows: tool => shapeTools.includes(tool),
+const shaping = {
   camera, renderer, redraw, post: (...a) => post(...a), sizes: () => current(), hit: e => hitAt(e),
   pieces: () => pieces.filter(p => tester.shows(p.name) ?? seen(p)),
   owner: name => [...(shown.report?.parts ?? []), ...(shown.report?.references ?? [])].find(p => p.name === name)?.owner,
   twins: name => { const all = [...(shown.report?.parts ?? []), ...(shown.report?.references ?? [])], owner = all.find(p => p.name === name)?.owner; return all.filter(p => p.owner === owner).length; },
-  entered: () => { tester.cancel(); picker.clear(); picker.say(''); select(); },
-  apply: asked => writeBevel(asked),
+};
+const bevel = beveling({
+  ...shaping, knows: tool => shapeTools.includes(tool),
+  entered: () => { hole.stop(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  apply: asked => writeShape('/bevel', asked),
+});
+
+// holes and cutouts placed on a surface, written the same way (see hole.js)
+const hole = holing({
+  ...shaping, knows: () => shapeTools.includes('hole'), side: bevel.side, face: bevel.face, ask: bevel.ask,
+  entered: () => { bevel.stop(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  async look(owner) {
+    const reply = await post('/hole', { owner }).catch(() => undefined);
+    return !reply ? "The builder isn't running" : reply.ok ? reply.json() : reply.status === 409 ? reply.text() : 'Restart the viewer to cut holes';
+  },
+  apply: (owner, asked) => writeShape('/hole', { owner, hole: asked }),
 });
 
 // tests of the parts: what holds one, what presses on it, and how far it bends (see test.js)
@@ -669,6 +683,7 @@ renderer.domElement.addEventListener('pointerdown', e => { pressed = [e.clientX,
 renderer.domElement.addEventListener('pointerup', e => {
   if (!pressed || Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) > 4) return;
   if (bevel.on()) return e.button === 0 && !e.ctrlKey ? bevel.click(hitAt(e), e.shiftKey) : undefined;
+  if (hole.on()) return e.button === 0 && !e.ctrlKey ? hole.click(hitAt(e)) : undefined;
   if (e.button === 0 && e.altKey) {
     const found = hitAt(e);
     if (found) picker.click(found.piece, found.hit, e.shiftKey);
@@ -816,6 +831,7 @@ async function show(state) {
   if (state.current !== false) followNames();
   makeLayers(report);
   bevel.model();
+  hole.model();
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], lines[i], i + 1));
   if (sketchView.tree && !typedShown && builtAsShown(report)) hideSketch();  // the model for these sizes is here
@@ -1006,17 +1022,17 @@ function sayShortly(text) {
 }
 addEventListener('keydown', e => {
   if (!['Delete', 'Backspace'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || !selected || editing) return;
-  if (e.target.closest('#code, textarea, select, [contenteditable], dialog, .menu, input:not([type=range], [type=checkbox])') || bevel.on() || tester.picking()) return;
+  if (e.target.closest('#code, textarea, select, [contenteditable], dialog, .menu, input:not([type=range], [type=checkbox])') || bevel.on() || hole.on() || tester.picking()) return;
   e.preventDefault();
   deletePart(selected);
 });
 
 // gives what is wrong, or nothing
-async function writeBevel(asked) {
+async function writeShape(path, asked) {
   let problem;
   steps = steps.then(async () => {
     if ((problem = await saveAll())) return;
-    const reply = await post('/bevel', asked);
+    const reply = await post(path, asked);
     if (!reply.ok) { problem = reply.status === 409 ? await reply.text() : 'Restart the viewer to change shapes'; return; }
     const { edits, file, find } = await reply.json();
     keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, bevel: true }], []);
@@ -2816,6 +2832,7 @@ function forget() {
   newNames = [];
   added = undefined;
   bevel.stop();
+  hole.stop();
   newFiles.clear();
   picker.clear();
   picker.say('');
