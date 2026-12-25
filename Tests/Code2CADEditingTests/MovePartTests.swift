@@ -52,6 +52,15 @@ import Testing
         ] { #expect(after("        Cup()\n        \(line)", "cap", by: by) == "        Cup()\n        \(new)") }
     }
 
+    // what Duplicate, Mirror and Repeat write (CopyPart)
+    @Test func aCopyMovesOnItsOwn() {
+        let caps: [(String, String?)] = [("cup", "Cup"), ("cap", "Cap"), ("cap-2", "Cap")], two = "        Cup()\n        Cap()\n        Cap().offset(x: 20)"
+        #expect(after(two, "cap-2", by: [5, 0, 1], parts: caps) == "        Cup()\n        Cap()\n        Cap().offset(x: 25, z: 1)")
+        #expect(after(two, "cap", by: [5, 0, 0], parts: caps) == "        Cup()\n        Cap().offset(x: 5)\n        Cap().offset(x: 20)")
+        #expect(after("        Cup()\n        Cap()\n        Cap().mirrored(.x)", "cap-2", by: [5, 0, 0], parts: caps) == "        Cup()\n        Cap()\n        Cap().mirrored(.x).offset(x: 5)")
+        #expect(ask("        Cup()\n        Cap().at(Pattern.row(2, spacing: 9))", "cap-2", parts: caps).problem == "A pattern places it with its copies. Move them in the code")
+    }
+
     @Test func aModifierALine() {
         #expect(after("        Cap()\n            .rotated(90)\n            .ghost()", "cap", by: [0, 0, 1]) == "        Cap()\n            .rotated(90)\n            .offset(z: 1)\n            .ghost()")
         #expect(after("        Cap()\n            .offset(z: 1)\n            .ghost()", "cap", by: [0, 0, -1]) == "        Cap()\n            .ghost()")

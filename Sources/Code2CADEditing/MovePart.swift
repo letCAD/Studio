@@ -11,7 +11,7 @@ public func movePart(_ asked: MoveRequest) -> MoveAnswer {
 
 extension Deleting {
     // one solid in the body of an assembly, with what is done to it
-    private struct Line {
+    private struct Placed {
         let file: Int
         let item: CodeBlockItemSyntax
         let base: ExprSyntax  // `Cup(radius: 3)` or `cup`
@@ -20,11 +20,6 @@ extension Deleting {
         let assembly: String
         let inside: [Int]  // the lines of the containers around it
         let repeats: Bool  // in a loop
-    }
-    private struct Step {
-        let name: String
-        let call: FunctionCallExprSyntax
-        let access: MemberAccessExprSyntax
     }
     private static let axes = ["x", "y", "z"]
     private static let moving: Set<String> = ["offset", "up", "down"]
@@ -75,8 +70,8 @@ extension Deleting {
 
     // MARK: - its line
 
-    private func lines() -> [Line] {
-        var found: [Line] = []
+    private func lines() -> [Placed] {
+        var found: [Placed] = []
         func read(_ list: CodeBlockItemListSyntax, _ file: Int, _ assembly: String, _ inside: [Int], _ repeats: Bool) {
             for item in list { read(item, Syntax(item.item), file, assembly, inside, repeats) }
         }
@@ -95,11 +90,11 @@ extension Deleting {
             guard var expression = node.as(ExprSyntax.self) else { return }
             var steps: [Step] = []
             while let call = expression.as(FunctionCallExprSyntax.self), let access = call.calledExpression.as(MemberAccessExprSyntax.self), let base = access.base {
-                steps.insert(Step(name: access.declName.baseName.text, call: call, access: access), at: 0)
+                steps.insert((access.declName.baseName.text, call, access), at: 0)
                 expression = base
             }
             let type = type(of: expression, assembly)
-            found.append(Line(file: file, item: item, base: expression, steps: steps, type: type, assembly: assembly, inside: inside, repeats: repeats))
+            found.append(Placed(file: file, item: item, base: expression, steps: steps, type: type, assembly: assembly, inside: inside, repeats: repeats))
             if let type, let content = expression.as(FunctionCallExprSyntax.self)?.trailingClosure, takesParts(type) { read(content.statements, file, assembly, inside + [found.count - 1], repeats) }
         }
         for (i, source) in names.files.enumerated() {
@@ -133,13 +128,13 @@ extension Deleting {
     }
 
     // the name in its last `.part("…")` or `.ghost("…")`: "" when it isn't a plain text, nil without one
-    private func givenName(_ line: Line) -> String? {
+    private func givenName(_ line: Placed) -> String? {
         guard let argument = line.steps.last(where: { ["part", "ghost"].contains($0.name) })?.call.arguments.first, argument.label == nil else { return nil }
         guard let segments = argument.expression.as(StringLiteralExprSyntax.self)?.segments, segments.count == 1, case .stringSegment(let text)? = segments.first else { return "" }
         return text.content.text
     }
 
-    private func find(_ part: String, _ lines: [Line]) throws -> Int {
+    private func find(_ part: String, _ lines: [Placed]) throws -> Int {
         let given = lines.map(givenName), called = given.indices.filter { given[$0] == part }
         if called.count == 1 {
             guard !lines[called[0]].repeats else { throw Refusal(text: "A loop in \(lines[called[0]].assembly) places it. Move it in the code") }
@@ -150,6 +145,7 @@ extension Deleting {
         var mine = lines.indices.filter { lines[$0].type == type && given[$0] == nil }
         guard !mine.isEmpty else { throw Refusal(text: given.contains("") ? "A loop places it, or its name is worked out. Move it in the code" : "\(type) has no line of its own in the assembly. Move it in the code") }
         guard !mine.contains(where: { lines[$0].repeats }) else { throw Refusal(text: "A loop in \(lines[mine[0]].assembly) places it. Move it in the code") }
+        guard !mine.contains(where: { i in lines[i].steps.contains { ["at", "repeated"].contains($0.name) } && asked.printed.contains(part) }) else { throw Refusal(text: "A pattern places it with its copies. Move them in the code") }
         // letCAD counts them in the order they're written, cube, cube-2, after one that is only shown
         let base = partName(ofType: type)
         func turn(_ name: String) -> Int? { name == base ? 1 : name.hasPrefix(base + "-") ? Int(name.dropFirst(base.count + 1)) : nil }
@@ -167,8 +163,8 @@ extension Deleting {
     }
 
     // x, y and z on its line are those of the model: nothing around it is turned, or there more than once
-    private func checkUpright(_ line: Line, _ lines: [Line], _ shown: String) throws {
-        func check(_ around: Line, _ type: String) throws {
+    private func checkUpright(_ line: Placed, _ lines: [Placed], _ shown: String) throws {
+        func check(_ around: Placed, _ type: String) throws {
             guard !around.repeats, around.steps.allSatisfy({ Self.moving.contains($0.name) || Self.roles.contains($0.name) || $0.name == "once" }) else {
                 throw Refusal(text: "It's in \(type), which is turned or repeated. Move it in the code")
             }

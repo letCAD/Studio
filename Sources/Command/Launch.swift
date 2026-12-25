@@ -34,6 +34,7 @@ func startRunner(_ project: Project, _ arguments: [String]) -> Never {
     setenv("CODE2CAD_DELETES", "1", 1)  // nor `delete`
     setenv("CODE2CAD_REFERENCES", "1", 1)  // nor `reference`
     setenv("CODE2CAD_MOVES", "1", 1)  // nor `move`
+    setenv("CODE2CAD_COPIES", "1", 1)  // nor `copy`
     become(project.runner.path, arguments)
     print("FAILED: could not start \(project.runner.path)")
     exit(1)

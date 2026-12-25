@@ -28,6 +28,7 @@ if arguments == ["add"] { add() }
 if arguments == ["delete"] { delete() }
 if arguments == ["reference"] { reference() }
 if arguments == ["move"] { move() }
+if arguments == ["copy"] { copy() }
 let command = ["view", "build"].contains(arguments.first) ? arguments.removeFirst() : "view"
 // the viewer's Open: the start page, with the models of the package it came from
 var from: URL?

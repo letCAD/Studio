@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { SketchView } from './sketch.js';
+import { comparing } from './before.js';
 import { declaration, drawnSketches, ruled } from './drawn.js';
 import { influence } from './influence.js';
 import { madeBy } from './made.js';
@@ -12,6 +13,7 @@ import { renaming } from './rename.js';
 import { beveling } from './bevel.js';
 import { holing } from './hole.js';
 import { moving } from './move.js';
+import { besides, crosses, repeating } from './copy.js';
 import { asking as askPanel } from './ask.js';
 
 const $ = id => document.getElementById(id);
@@ -327,6 +329,7 @@ function arrange() {
     plane.constant = -sign * at;
   }
   if (sketchView.tree) placeSketch();
+  compared.place(axis ? plane : null);
   for (const p of pieces) {
     p.root.visible = (tester.shows(p.name) ?? seen(p)) && !sketched.has(p.name);  // the instant preview draws it meanwhile
     p.face.visible = p.root.visible && !!axis;
@@ -609,14 +612,14 @@ const shaping = {
 };
 const bevel = beveling({
   ...shaping, knows: tool => shapeTools.includes(tool),
-  entered: () => { hole.stop(); mover.stop(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  entered: () => { hole.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
   apply: asked => writeShape('/bevel', asked),
 });
 
 // holes and cutouts placed on a surface, written the same way (see hole.js)
 const hole = holing({
   ...shaping, knows: () => shapeTools.includes('hole'), side: bevel.side, face: bevel.face, ask: bevel.ask,
-  entered: () => { bevel.stop(); mover.stop(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  entered: () => { bevel.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
   async look(owner) {
     const reply = await post('/hole', { owner }).catch(() => undefined);
     return !reply ? "The builder isn't running" : reply.ok ? reply.json() : reply.status === 409 ? reply.text() : 'Restart the viewer to cut holes';
@@ -628,7 +631,7 @@ const hole = holing({
 const mover = moving({
   ...shaping, controls, scene, knows: () => shapeTools.includes('move'),
   entered() {
-    bevel.stop(); hole.stop(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select();
+    bevel.stop(); hole.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select();
     if (Number($('explode').value)) { $('explode').value = 0; arrange(); }  // they are moved where they are put together
   },
   async look(part) {
@@ -641,6 +644,12 @@ const mover = moving({
     arrange();
   },
   apply: movePart,
+});
+
+// a pattern of a part, from its menu (see copy.js)
+const repeat = repeating({
+  redraw, pieces: () => pieces, look: part => askToCopy(part, { look: {} }), copy: (part, way) => copyPart(part, way),
+  entered: () => { bevel.stop(); hole.stop(); mover.stop(); tester.cancel(); picker.clear(); picker.say(''); },
 });
 
 // tests of the parts: what holds one, what presses on it, and how far it bends (see test.js)
@@ -740,6 +749,12 @@ function openMenu(name, e) {
   $('reference').lastChild.textContent = isReference ? 'Make this part' : 'Use as reference only';
   $('reference').title = isReference ? 'A part you make: exported, checked and tested' : 'Only shown, not made: the other parts are still checked against it';
   $('reference').classList.toggle('dashed', !isReference);
+  const piece = pieces.find(p => p.name === name);
+  for (const b of menu.querySelectorAll('[data-mirror]')) {
+    const { mirror: axis, title } = b.dataset;
+    b.disabled = !piece || crosses(piece, axis);
+    b.title = b.disabled ? "It's in the middle, so the mirrored one would be in it" : title;
+  }
   menu.hidden = false;
   menu.style.left = `${Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)}px`;
   menu.style.top = `${Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)}px`;
@@ -783,6 +798,17 @@ $('rename').onclick = () => {
   renamer.open(exportName, { left: at.left + 15, top: at.top + 13 });
 };
 $('reference').onclick = () => { $('menu').hidden = true; referPart(exportName); };
+$('duplicate').onclick = () => {
+  $('menu').hidden = true;
+  const piece = pieces.find(p => p.name === exportName);
+  if (piece) sayCopied(exportName, { duplicate: { by: besides(piece, pieces) } });
+};
+for (const b of $('menu').querySelectorAll('[data-mirror]')) b.onclick = () => { $('menu').hidden = true; sayCopied(exportName, { mirror: { axis: b.dataset.mirror } }); };
+$('repeat-part').onclick = async () => {
+  $('menu').hidden = true;
+  const part = exportName, problem = shown.report?.focus ? 'Show all parts first' : await repeat.open(part);
+  if (problem) picker.say(`${spoken(part)} can't be repeated. ${problem}`);
+};
 $('delete-part').onclick = () => { $('menu').hidden = true; deletePart(exportName); };
 $('test-part').onclick = () => { $('menu').hidden = true; tester.add(exportName); };
 $('export-stl').onclick = () => download('stl');
@@ -853,6 +879,7 @@ async function show(state) {
   makeLayers(report);
   bevel.model();
   hole.model();
+  repeat.model();
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], lines[i], i + 1));
   moves = moves.filter(m => m.since === report.id);  // the others are in this model
@@ -872,6 +899,7 @@ async function show(state) {
     added = undefined;
   } else arrange();
   mover.model();
+  compared.built(report, pieces, builtAsShown(report));
   drawFit();
   loadFits();
   loadView();
@@ -1032,6 +1060,35 @@ function referPart(part) {
     const text = `${label} is now ${isReference ? 'only for reference' : 'a part you make'}. ⌘Z undoes it`;
     if (notes.length) picker.say([text, ...notes].join('. ')); else sayShortly(text);
   }).catch(() => picker.say(`${label} isn't changed, the builder isn't running`));
+}
+// ---- another one of a part, or a pattern of it
+const spoken = part => part.replaceAll(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase());
+async function askToCopy(part, way) {
+  const reply = await post('/copy', { part, way }).catch(() => undefined);
+  if (reply?.ok) return reply.json();
+  return { problem: !reply ? "The builder isn't running" : reply.status === 409 ? await reply.text() : 'Restart letcad, then reload: the one running is older than this page' };
+}
+// gives what is wrong, or nothing
+async function copyPart(part, way) {
+  let problem;
+  steps = steps.then(async () => {
+    if ((problem = shown.report?.focus ? 'Show all parts first' : await saveAll())) return;
+    const answer = await askToCopy(part, way);
+    if ((problem = answer.problem)) return;
+    const { edits, part: copy, place } = answer.made;
+    const one = copy === part ? undefined : { part: copy, file: place.file };  // of a pattern none is selected, to see them all
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, added: one, refers: true }], []);
+    await loadCode(codeVersion);
+    const line = code.get(place.file)?.split('\n')[place.line - 1];
+    if (line) showCode(place.file, line);
+    added = one;
+  }).catch(() => { problem = "The builder isn't running"; });
+  await steps;
+  return problem;
+}
+async function sayCopied(part, way) {
+  const problem = await copyPart(part, way);
+  if (problem) picker.say(`${spoken(part)} isn't copied. ${problem}`);
 }
 async function deleted(shows, text) {
   added = undefined;
@@ -1829,15 +1886,17 @@ async function sketch(typed = false) {
   if (!$('instant').checked) return drawn.open ? askDrawn() : undefined;
   if (sketching) { sketchAgain = true; sketchAgainTyped &&= typed; return; }  // one at a time, the latest sizes next
   sketching = true;
+  const answer = askSketch();
+  if (!sketchView.tree && (!typed || trying?.())) compare();
   try {
-    const tree = await askSketch();
+    const tree = await answer;
     if (tree?.none) sketchable = false;
     // shown even when the slider has moved on meanwhile, as it always has during a drag: it is newer than what is
     // on screen, and the next answer, for the latest sizes, follows straight after
     else if (tree && !tree.error && !(typed && tree.code === 'older')) {
       typedShown = tree.code === 'typed' && (drafts.size > 0 || !!trying?.());
       if (typedShown || tree.code === 'saved' || !(shown.report && builtAsShown(shown.report))) showSketch(tree);
-      else if (sketchView.tree) { hideSketch(); arrange(); }
+      else if (sketchView.tree) { compared.clear(); hideSketch(); arrange(); }  // back to how it was
     }
   } catch { /* the builder is away, the poll says so */ }
   sketching = false;
@@ -1848,8 +1907,22 @@ async function sketch(typed = false) {
   }
 }
 
+// the model on screen as it was before the change that begins now, see before.js
+const compared = comparing({
+  scene, renderer, redraw, box: $('before-after'),
+  seen(name) { const piece = pieces.find(p => p.name === name); return piece ? tester.shows(name) ?? seen(piece) : !isolated; },
+  at: name => pieces.find(p => p.name === name)?.root.position ?? new THREE.Vector3(),
+});
+function compare() {
+  const { report, building } = shown;
+  if (!report || !codeBuilt || building === 'code' || building === 'draft' || !pieces.length) return;
+  const values = Object.fromEntries(report.values.filter(v => v.value !== v.standard).map(v => [v.key, v.value]));
+  compared.start(report, pieces, async () => (await post('/sketch', { values, drafts: {} })).json());
+}
+
 function showSketch(tree) {
   sketchView.tree = tree;
+  if (tree) compared.preview(tree);
   arrange();
   if (!sketchView.tree) return;
   loading();  // the preview is what the loader was waiting to show
@@ -1900,7 +1973,7 @@ function hideSketch() {
   $('instant-badge').hidden = true;
   redraw();
 }
-$('instant').onchange = () => { if ($('instant').checked) sketch(); else { hideSketch(); arrange(); } };
+$('instant').onchange = () => { if ($('instant').checked) sketch(); else { compared.clear(); hideSketch(); arrange(); } };
 
 $('build').onclick = rebuild;
 $('reset').onclick = () => { setSizes(committedSizes()); changed(); };  // every size back to the last commit
@@ -1942,7 +2015,7 @@ async function poll() {
       await loadCode(state.code);
       if (shown.report) sketch(true);  // here or in another editor: when only numbers changed, shown while the code compiles
     }
-    if (sketchView.tree && !typedShown && error && !building) { hideSketch(); arrange(); }  // the build failed, the last good model is shown
+    if (sketchView.tree && !typedShown && error && !building) { compared.clear(); hideSketch(); arrange(); }  // the build failed, the last good model is shown
     setColors(state.colors ?? []);
     markError(error);
     if (report) {
@@ -2958,6 +3031,7 @@ function forget() {
   newFiles.clear();
   picker.clear();
   picker.say('');
+  compared.clear();
   hideSketch();
   [sketchable, sketchAgain] = [true, false];
   drawn.clear();

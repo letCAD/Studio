@@ -97,17 +97,20 @@ public enum HoleStep {
             }
             if size.file == file.path { changes.append(size.change) } else { others[size.file] = [size.change] }
         }
-        // `import Parts` brings LetCAD with it
-        if usesParts, !file.text.contains(/(?m)^\s*import\s+Parts\b/), let line = file.text.firstMatch(of: /(?m)^\s*(?:@\w+\s+)*import\s+(LetCAD)\b/) {
-            changes.append(.init(at: file.text[..<line.1.startIndex].utf8.count, old: "LetCAD", new: "Parts"))
-        }
+        if usesParts, let brings = importingParts(file.text) { changes.append(brings) }
         others[file.path] = changes
         let edits = files.compactMap { file in others[file.path].map { FileEdit(file: file.path, text: file.text, changes: $0) } }
         return (edits + [linked].compactMap { $0 }, file.path, find)
     }
 
+    // `import Parts` brings LetCAD with it; nil when it's there
+    public static func importingParts(_ text: String) -> FileEdit.Change? {
+        guard !text.contains(/(?m)^\s*import\s+Parts\b/), let line = text.firstMatch(of: /(?m)^\s*(?:@\w+\s+)*import\s+(LetCAD)\b/) else { return nil }
+        return .init(at: text[..<line.1.startIndex].utf8.count, old: "LetCAD", new: "Parts")
+    }
+
     // nil when it isn't clear where: several models, or a package that isn't written as Studio writes one
-    private static func linkingParts(_ package: (path: String, text: String)) -> FileEdit? {
+    public static func linkingParts(_ package: (path: String, text: String)) -> FileEdit? {
         let found = package.text.matches(of: /\.product\(\s*name:\s*"LetCAD"\s*,\s*package:\s*"letCAD"\s*\)/)
         guard found.count == 1 else { return nil }
         return FileEdit(file: package.path, text: package.text, changes: [.init(at: package.text[..<found[0].range.upperBound].utf8.count, old: "", new: ", .product(name: \"Parts\", package: \"letCAD\")")])

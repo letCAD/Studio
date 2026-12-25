@@ -41,3 +41,11 @@ func move() -> Never {
     FileHandle.standardOutput.write(answer)
     exit(0)
 }
+
+// the same with a CopyRequest and a CopyAnswer
+func copy() -> Never {
+    guard let asked = try? JSONDecoder().decode(CopyRequest.self, from: FileHandle.standardInput.readDataToEndOfFile()),
+          let answer = try? JSONEncoder().encode(copyPart(asked)) else { exit(1) }
+    FileHandle.standardOutput.write(answer)
+    exit(0)
+}

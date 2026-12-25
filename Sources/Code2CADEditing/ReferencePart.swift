@@ -65,7 +65,7 @@ extension Deleting {
     }
 
     // the calls on a line, from the last to the first: offset, ghost
-    private func steps(_ item: CodeBlockItemSyntax) -> [(name: String, call: FunctionCallExprSyntax, access: MemberAccessExprSyntax)] {
+    func steps(_ item: CodeBlockItemSyntax) -> [(name: String, call: FunctionCallExprSyntax, access: MemberAccessExprSyntax)] {
         var found: [(String, FunctionCallExprSyntax, MemberAccessExprSyntax)] = [], node = Syntax(item.item)
         while let call = node.as(FunctionCallExprSyntax.self), let access = call.calledExpression.as(MemberAccessExprSyntax.self), let base = access.base {
             found.append((access.declName.baseName.text, call, access))
