@@ -9,8 +9,17 @@ public func addPart(_ asked: AddRequest) -> AddAnswer {
     do { return try Adding(asked).answer() } catch let refusal as Refusal { return AddAnswer(problem: refusal.text) } catch { return AddAnswer(problem: "\(error)") }
 }
 
+// an assembly of copies of the only solid there is
+func assemble(_ lines: [String], of solid: String, named: String, imports: String, _ asked: AddRequest) throws -> (edits: [FileEdit], shown: String) {
+    let adding = Adding(asked)
+    guard case .alone(let home, _) = try adding.place() else { throw Refusal(text: "\(solid) isn't the only solid. Change it in the code") }
+    let made = try adding.assembly(lines, named: named, imports: imports, home: home)
+    try adding.check(made.edits, shows: made.shown)
+    return made
+}
+
 private struct Adding {
-    private enum Place {
+    enum Place {
         case assembly(file: Int, body: CodeBlockItemListSyntax, block: AccessorBlockSyntax)
         case alone(file: Int, solid: String)
     }
@@ -58,7 +67,7 @@ private struct Adding {
         return try ModelRoot.find(in: Dictionary(code.filter { file($0.0) != "main.swift" }, uniquingKeysWith: { a, _ in a }), named: named)
     }
 
-    private func place() throws -> Place {
+    func place() throws -> Place {
         guard let root = try root(asked.code.map { ($0.path, $0.text) }, asked.config?.text) else { throw Refusal(text: "There is no model to add it to") }
         guard case .solid(let name) = root else { throw Refusal(text: "This model is put together by a build function. Add the part in the code") }
         var home: Int?, isAssembly = false, bodies: [(Int, PatternBindingSyntax)] = []
@@ -98,27 +107,34 @@ private struct Adding {
             edits.append(FileEdit(file: names.files[i].path, text: names.files[i].text, changes: try line(call, in: names.files[i].text, list, block)))
         case .alone(let i, let solid):
             home = i
-            shown = (1...).lazy.map { "\(solid)And\(type)" + ($0 == 1 ? "" : "\($0)") }.first { problem(with: $0) == nil }!
-            let name = fileExists("Assembly") ? shown : "Assembly"
-            edits.append(FileEdit(new: beside(i, name), text: """
-                import LetCAD
-
-                struct \(shown): Assembly {
-                    var body: some Assembly {
-                        \(solid)()
-                        \(call)
-                    }
-                }
-
-                """))
-            if let config = asked.config, let model = JSONText.all(in: config.text).first(where: { !$0.isKey && $0.path == ["model"] }) {
-                edits.append(FileEdit(file: config.path, text: config.text, changes: [.init(at: model.at, old: model.written, new: shown)]))
-            }
+            let made = try assembly([solid + "()", call], named: "\(solid)And\(type)", home: i)
+            shown = made.shown
+            edits += made.edits
         }
         let own = beside(home, type)
         edits.append(FileEdit(new: own, text: text(shape, type)))
         try check(edits, shows: shown)
         return .init(edits: edits, part: partName(ofType: type), file: file(own))
+    }
+
+    // a file with an assembly of these lines, which is then the model that is shown
+    func assembly(_ lines: [String], named: String, imports: String = "LetCAD", home: Int) throws -> (edits: [FileEdit], shown: String) {
+        let shown = (1...).lazy.map { named + ($0 == 1 ? "" : "\($0)") }.first { problem(with: $0) == nil }!
+        let name = fileExists("Assembly") ? shown : "Assembly"
+        var edits = [FileEdit(new: beside(home, name), text: """
+            import \(imports)
+
+            struct \(shown): Assembly {
+                var body: some Assembly {
+            \(lines.map { "        \($0)" }.joined(separator: "\n"))
+                }
+            }
+
+            """)]
+        if let config = asked.config, let model = JSONText.all(in: config.text).first(where: { !$0.isKey && $0.path == ["model"] }) {
+            edits.append(FileEdit(file: config.path, text: config.text, changes: [.init(at: model.at, old: model.written, new: shown)]))
+        }
+        return (edits, shown)
     }
 
     private func text(_ shape: AddRequest.Shape, _ type: String) -> String {
@@ -184,7 +200,7 @@ private struct Adding {
     }
 
     // what was written is one statement more in Swift's eyes too, and the model that is opened is the one with it
-    private func check(_ edits: [FileEdit], shows: String) throws {
+    func check(_ edits: [FileEdit], shows: String) throws {
         var texts = Dictionary(uniqueKeysWithValues: asked.code.map { ($0.path, $0.text) }), config = asked.config?.text
         for edit in edits {
             guard let text = edit.applied(to: edit.before.isEmpty ? "" : edit.file == asked.config?.path ? config ?? "" : texts[edit.file] ?? "") else { throw Refusal(text: "The part can't be added here") }

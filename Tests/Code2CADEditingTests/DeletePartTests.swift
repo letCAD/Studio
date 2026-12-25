@@ -82,11 +82,11 @@ import Testing
 
     @Test func onlyTheStructInASharedFile() throws {
         let shared = "import LetCAD\n\n// For two.\nlet w = 2.0\n\n// The lid.\nstruct Cap: Solid {\n    var body: some Solid { Box(w) }\n}\n\nstruct Cup: Solid {\n    var body: some Solid { Box(w) }\n}\n"
-        let own = "import LetCAD\nstruct Both: Assembly {\n    var body: some Assembly { Cap(); Cup(); Cap().offset(x: 3) }\n}\n"
+        let own = "import LetCAD\nstruct Both: Assembly {\n    var body: some Assembly { Cap().offset(x: 3); Cup() }\n}\n"
         let files = ["Assembly.swift": own, "Parts.swift": shared]
-        let done = try after(files, ask(files, "cap-2", ["cap": "Cap", "cap-2": "Cap", "cup": "Cup"]))
+        let done = try after(files, ask(files, "cap", ["cap": "Cap", "cup": "Cup"]))
         #expect(done["Parts.swift"] == "import LetCAD\n\n// For two.\nlet w = 2.0\n\nstruct Cup: Solid {\n    var body: some Solid { Box(w) }\n}\n")
-        #expect(done["Assembly.swift"]?.contains("{ Cup(); }") == true, "\(done["Assembly.swift"]!)")
+        #expect(done["Assembly.swift"]?.contains("{ Cup() }") == true, "\(done["Assembly.swift"]!)")
     }
 
     private func refer(_ files: [String: String], _ part: String, ghosts: Set<String> = ["battery"], _ parts: [String: String] = ["cup": "Cup", "cap": "Cap", "battery": "Battery"]) -> ReferenceAnswer {

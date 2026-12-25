@@ -12,6 +12,7 @@ import { testing } from './test.js';
 import { renaming } from './rename.js';
 import { beveling } from './bevel.js';
 import { holing } from './hole.js';
+import { besides, crosses, repeating } from './copy.js';
 import { asking as askPanel } from './ask.js';
 
 const $ = id => document.getElementById(id);
@@ -610,19 +611,25 @@ const shaping = {
 };
 const bevel = beveling({
   ...shaping, knows: tool => shapeTools.includes(tool),
-  entered: () => { hole.stop(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  entered: () => { hole.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
   apply: asked => writeShape('/bevel', asked),
 });
 
 // holes and cutouts placed on a surface, written the same way (see hole.js)
 const hole = holing({
   ...shaping, knows: () => shapeTools.includes('hole'), side: bevel.side, face: bevel.face, ask: bevel.ask,
-  entered: () => { bevel.stop(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  entered: () => { bevel.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
   async look(owner) {
     const reply = await post('/hole', { owner }).catch(() => undefined);
     return !reply ? "The builder isn't running" : reply.ok ? reply.json() : reply.status === 409 ? reply.text() : 'Restart the viewer to cut holes';
   },
   apply: (owner, asked) => writeShape('/hole', { owner, hole: asked }),
+});
+
+// a pattern of a part, from its menu (see copy.js)
+const repeat = repeating({
+  redraw, pieces: () => pieces, look: part => askToCopy(part, { look: {} }), copy: (part, way) => copyPart(part, way),
+  entered: () => { bevel.stop(); hole.stop(); tester.cancel(); picker.clear(); picker.say(''); },
 });
 
 // tests of the parts: what holds one, what presses on it, and how far it bends (see test.js)
@@ -721,6 +728,12 @@ function openMenu(name, e) {
   $('reference').lastChild.textContent = isReference ? 'Make this part' : 'Use as reference only';
   $('reference').title = isReference ? 'A part you make: exported, checked and tested' : 'Only shown, not made: the other parts are still checked against it';
   $('reference').classList.toggle('dashed', !isReference);
+  const piece = pieces.find(p => p.name === name);
+  for (const b of menu.querySelectorAll('[data-mirror]')) {
+    const { mirror: axis, title } = b.dataset;
+    b.disabled = !piece || crosses(piece, axis);
+    b.title = b.disabled ? "It's in the middle, so the mirrored one would be in it" : title;
+  }
   menu.hidden = false;
   menu.style.left = `${Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)}px`;
   menu.style.top = `${Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)}px`;
@@ -764,6 +777,17 @@ $('rename').onclick = () => {
   renamer.open(exportName, { left: at.left + 15, top: at.top + 13 });
 };
 $('reference').onclick = () => { $('menu').hidden = true; referPart(exportName); };
+$('duplicate').onclick = () => {
+  $('menu').hidden = true;
+  const piece = pieces.find(p => p.name === exportName);
+  if (piece) sayCopied(exportName, { duplicate: { by: besides(piece, pieces) } });
+};
+for (const b of $('menu').querySelectorAll('[data-mirror]')) b.onclick = () => { $('menu').hidden = true; sayCopied(exportName, { mirror: { axis: b.dataset.mirror } }); };
+$('repeat-part').onclick = async () => {
+  $('menu').hidden = true;
+  const part = exportName, problem = shown.report?.focus ? 'Show all parts first' : await repeat.open(part);
+  if (problem) picker.say(`${spoken(part)} can't be repeated. ${problem}`);
+};
 $('delete-part').onclick = () => { $('menu').hidden = true; deletePart(exportName); };
 $('test-part').onclick = () => { $('menu').hidden = true; tester.add(exportName); };
 $('export-stl').onclick = () => download('stl');
@@ -834,6 +858,7 @@ async function show(state) {
   makeLayers(report);
   bevel.model();
   hole.model();
+  repeat.model();
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], lines[i], i + 1));
   if (sketchView.tree && !typedShown && builtAsShown(report)) hideSketch();  // the model for these sizes is here
@@ -1011,6 +1036,35 @@ function referPart(part) {
     const text = `${label} is now ${isReference ? 'only for reference' : 'a part you make'}. ⌘Z undoes it`;
     if (notes.length) picker.say([text, ...notes].join('. ')); else sayShortly(text);
   }).catch(() => picker.say(`${label} isn't changed, the builder isn't running`));
+}
+// ---- another one of a part, or a pattern of it
+const spoken = part => part.replaceAll(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase());
+async function askToCopy(part, way) {
+  const reply = await post('/copy', { part, way }).catch(() => undefined);
+  if (reply?.ok) return reply.json();
+  return { problem: !reply ? "The builder isn't running" : reply.status === 409 ? await reply.text() : 'Restart letcad, then reload: the one running is older than this page' };
+}
+// gives what is wrong, or nothing
+async function copyPart(part, way) {
+  let problem;
+  steps = steps.then(async () => {
+    if ((problem = shown.report?.focus ? 'Show all parts first' : await saveAll())) return;
+    const answer = await askToCopy(part, way);
+    if ((problem = answer.problem)) return;
+    const { edits, part: copy, place } = answer.made;
+    const one = copy === part ? undefined : { part: copy, file: place.file };  // of a pattern none is selected, to see them all
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, added: one, refers: true }], []);
+    await loadCode(codeVersion);
+    const line = code.get(place.file)?.split('\n')[place.line - 1];
+    if (line) showCode(place.file, line);
+    added = one;
+  }).catch(() => { problem = "The builder isn't running"; });
+  await steps;
+  return problem;
+}
+async function sayCopied(part, way) {
+  const problem = await copyPart(part, way);
+  if (problem) picker.say(`${spoken(part)} isn't copied. ${problem}`);
 }
 async function deleted(shows, text) {
   added = undefined;
