@@ -1338,7 +1338,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let files = codeFiles().compactMap(sameBytes)
         do {
             guard let hole = asked.hole else {
-                return send(connection, 200, "application/json", (try? JSONEncoder().encode(HoleStep.look(asked.owner, in: files))) ?? Data())
+                return send(connection, 200, "application/json", try JSONEncoder().encode(HoleStep.look(asked.owner, in: files)))
             }
             let hasParts = (try? PackageInfo.load(root))?.target(at: sources)?.products.contains("Parts") == true
             let made = try HoleStep.edits(hole, to: asked.owner, in: files, package: sameBytes("Package.swift"), hasParts: hasParts)
@@ -1353,7 +1353,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let place = NameStep.Place(file: folder + asked.file, line: asked.line, column: asked.column)
         do {
             guard let name = asked.name else {
-                return send(connection, 200, "application/json", (try? JSONEncoder().encode(NameStep.look(place, in: files))) ?? Data())
+                return send(connection, 200, "application/json", try JSONEncoder().encode(NameStep.look(place, in: files)))
             }
             let made = try NameStep.edits(place, name: name, slider: asked.slider == true, also: asked.also ?? [], in: files)
             if let problem = change(made.edits, parts: [:]) { throw ConfigError(problem) }

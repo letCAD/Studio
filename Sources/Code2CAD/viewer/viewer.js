@@ -1385,6 +1385,7 @@ let edited = false; // changed here, and not built yet
 
 let definitions; // everything about the sizes except their values
 const openAdvanced = new Set(); // the groups whose advanced sizes are unfolded
+const sizeId = key => `size:${key}`;  // a size can be called `hole` or `fit`, as parts of this page are
 
 // called again when the code adds a size or changes a default
 function makeSizes(values) {
@@ -1402,9 +1403,9 @@ function makeSizes(values) {
       $('sizes').append(section);
     }
     const row = Object.assign(document.createElement('div'), { className: 'size' });
-    const label = Object.assign(document.createElement('label'), { textContent: v.label, htmlFor: v.key });
+    const label = Object.assign(document.createElement('label'), { textContent: v.label, htmlFor: sizeId(v.key) });
     const limits = { min: v.min, max: v.max, value: v.value };
-    const number = Object.assign(document.createElement('input'), { type: 'number', id: v.key, step: v.whole ? 1 : 'any', ...limits });
+    const number = Object.assign(document.createElement('input'), { type: 'number', id: sizeId(v.key), step: v.whole ? 1 : 'any', ...limits });
     const slider = Object.assign(document.createElement('input'), { type: 'range', step: v.whole ? 1 : v.max - v.min > 20 ? 0.1 : 0.05, ...limits });  // an Int moves in whole steps
     slider.setAttribute('aria-label', v.label);
     slider.value = v.value;
@@ -1436,7 +1437,7 @@ function makeSizes(values) {
     row.append(name, restore, number, slider, tick);
     let box, pick;
     if (v.toggle) {
-      box = Object.assign(document.createElement('input'), { type: 'checkbox', id: v.key });
+      box = Object.assign(document.createElement('input'), { type: 'checkbox', id: sizeId(v.key) });
       box.onchange = () => { number.value = slider.value = Number(box.checked); changed(); };
       row.classList.add('switch');
       row.replaceChildren(box, label, restore);  // a switch has no eye: on or off isn't a size to nudge
@@ -1444,7 +1445,7 @@ function makeSizes(values) {
       pick = choicePicker(v, value => { edited = true; number.value = slider.value = value; mark(); changed(); });
       row.classList.add('choices');
       row.replaceChildren(name, restore, pick.element);
-      label.htmlFor = pick.element.tagName === 'SELECT' ? v.key : '';
+      label.htmlFor = pick.element.tagName === 'SELECT' ? sizeId(v.key) : '';
       restore.onclick = () => { number.value = slider.value = committed(v.key); pick.element.focus(); changed(); };
     }
     for (const event of ['focusin', 'pointerdown']) row.addEventListener(event, e => { if (!e.target.closest('.eye')) showSizeCode(v.key); });
@@ -1469,7 +1470,7 @@ function choicePicker(v, choose) {
   let shown = []; // the values on offer: the choices, and the current value when the code has another one
   let element;
   if (many) {
-    element = Object.assign(document.createElement('select'), { id: v.key });
+    element = Object.assign(document.createElement('select'), { id: sizeId(v.key) });
     element.onchange = () => choose(Number(element.value));
   } else {
     element = Object.assign(document.createElement('div'), { className: 'segments', role: 'radiogroup' });
