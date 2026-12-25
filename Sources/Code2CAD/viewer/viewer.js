@@ -468,7 +468,7 @@ sizeNames = influence({
   model: () => [
     ...(shown.report?.values ?? []).map(v => {
       const n = inputs.get(v.key)?.number.value ?? v.value;
-      return { key: v.key, name: v.field, says: v.label, group: v.group, value: v.toggle ? (Number(n) ? 'on' : 'off') : String(+Number(n).toFixed(3)) };
+      return { key: v.key, name: v.field, says: v.label, group: v.group, tint: layerOf(v.key)?.shown, value: v.toggle ? (Number(n) ? 'on' : 'off') : String(+Number(n).toFixed(3)) };
     }),
     ...(shown.report?.constants ?? []).map(c => ({ key: c.key, name: c.field, group: c.group, value: String(+(pulled?.key === c.key ? pulled.value : writtenNow(c)).toFixed(6)), constant: c })),
     // the requirements that drive the shape; the others are shown where they were measured, see drawRequirements
@@ -1398,13 +1398,15 @@ $('size-filter').lastChild.onclick = () => { allSizes = !allSizes; filterSizes()
 
 // a slider takes the colour of the layer whose struct declares its size, changed or not: `var diameter` in `struct Battery`
 // is the Battery layer's. Sizes of a struct that is no layer's, like the model or what parts share, keep the usual one
+const layerOf = key => groups.find(g => g.shown && g.label === view.colors.sizes[key]);
 function tintSizes() {
   for (const [key, i] of inputs) {
-    const layer = groups.find(g => g.shown && g.label === view.colors.sizes[key]);
+    const layer = layerOf(key);
     if (layer) i.slider.style.setProperty('--fill', layer.shown);  // on the slider itself, so its copy in the code has it too
     else i.slider.style.removeProperty('--fill');
     i.slider.title = layer ? `A size of ${layer.label}` : '';
   }
+  sizeNames?.values();  // their names on the model too
 }
 
 // only the sizes that differ from the Swift defaults

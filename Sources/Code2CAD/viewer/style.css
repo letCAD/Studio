@@ -234,6 +234,11 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 #names circle { fill: var(--side); stroke: var(--bg); stroke-width: 1; }
 #names button { position: absolute; left: 0; top: 0; height: 24px; padding: 0 8px; border: 1px solid var(--side); border-radius: 6px; background: var(--bg); color: var(--dim); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; pointer-events: auto; }
 #names button b { font-weight: 500; color: var(--side); }
+/* in its part's colour, a little lighter or darker where it would be lost on the background, and more for the name;
+   the line has an edge, as the arrow has, to be seen over that part */
+#names .tinted { --side: light-dark(oklch(from var(--part) min(l, .8) c h), oklch(from var(--part) max(l, .5) c h)); opacity: 1; }
+#names button.tinted b { color: light-dark(oklch(from var(--part) min(l, .52) c h), oklch(from var(--part) max(l, .74) c h)); }
+#names line.tinted { filter: drop-shadow(0 0 1px var(--bg)) drop-shadow(0 0 1px var(--bg)); }
 #names .constant { border-color: var(--line); }
 #names .constant b { color: var(--text); }
 #names .need { --need: light-dark(#15803d, #4ade80); border-color: var(--need); }

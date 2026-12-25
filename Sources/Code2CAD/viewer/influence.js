@@ -90,7 +90,7 @@ export function influence(ctx) {
     const next = new Map();
     for (const m of now) {
       const item = items.get(m.key) ?? make(m.key);
-      Object.assign(item, { need: undefined }, m, { name: same.get(m.name) > 1 && m.group ? `${m.group}.${m.name}` : m.name });
+      Object.assign(item, { need: undefined, tint: undefined }, m, { name: same.get(m.name) > 1 && m.group ? `${m.group}.${m.name}` : m.name });
       const text = `${item.name} = ${item.value}`;
       if (item.label.textContent !== text) {
         item.label.replaceChildren(Object.assign(document.createElement('b'), { textContent: item.name }), ` = ${item.value}`);
@@ -98,6 +98,10 @@ export function influence(ctx) {
       }
       item.label.classList.toggle('constant', !!m.constant && !m.need);
       item.label.classList.toggle('need', !!m.need);
+      for (const e of [item.label, item.line, item.dot, item.grip]) {  // a variable has its slider's colour
+        e.classList.toggle('tinted', !!item.tint);
+        if (item.tint) e.style.setProperty('--part', item.tint); else e.style.removeProperty('--part');
+      }
       item.label.title = m.need ? 'Requirement. Point at it to see all it changes, click to see it in the code' : `${m.constant ? 'Constant' : 'Variable'}${m.says ? `: ${m.says}` : ''}. Point at it to see all it changes, click to change it`;
       next.set(m.key, item);
     }
