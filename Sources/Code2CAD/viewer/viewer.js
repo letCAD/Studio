@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { SketchView } from './sketch.js';
-import { added as withRule, declaration, drawnSketches } from './drawn.js';
+import { declaration, drawnSketches, ruled } from './drawn.js';
 import { influence } from './influence.js';
 import { madeBy } from './made.js';
 import { creases, edgeLines, lineColor, strengths } from './edges.js';
@@ -1641,6 +1641,7 @@ const builtAsShown = report => codeBuilt && report.values.every(v => Number(inpu
 const drawn = drawnSketches({
   ask: () => askDrawn(),
   text: (file, line) => code.get(file)?.split('\n')[line - 1],
+  lines: file => code.get(file)?.split('\n'),
   look: (file, line) => drawnLook(file, line),
   edit: size => editDrawn(size),
   add: (rule, sides) => addRule(rule, sides),
@@ -1649,15 +1650,15 @@ const drawn = drawnSketches({
 async function addRule(rule, sides) {
   if (drafts.size || editing) return 'Save the code you are typing first';
   const { file } = sides[0], lines = code.get(file)?.split('\n');
-  const place = lines && withRule(lines, sides.map(s => ({ line: s.line - 1, column: s.column - 1 })), rule);
-  if (!place) return 'No place found for it in the code';
+  const { shown: at, ...place } = lines && ruled(sides, lines, rule) || {};
+  if (at === undefined) return 'No place found for it in the code';
   const edit = { lines: true, file, ...place };
   if (!await saveLines(edit, 'added')) return notice;
   keepHistory([...history.undo, edit], []);
   lines.splice(edit.at, edit.remove.length, ...edit.insert);
   code.set(file, lines.join('\n'));
   toggleCode(true);
-  showCode(file, edit.insert[0].trim(), edit.at);
+  showCode(file, lines[at].trim(), at);
   drawn.late('Compiling your code…');
 }
 function drawnLook(file, line) {
