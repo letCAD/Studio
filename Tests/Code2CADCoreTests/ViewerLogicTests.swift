@@ -338,6 +338,8 @@ private let model = """
         #expect(found.map(\.name) == ["body"])
         #expect(found[0].moves == false)
         #expect(found[0].positions.count == 4824)  // as the page found it
+        #expect(found[0].travel.count == 4824 / 9 && found[0].travel.compactMap(\.self).allSatisfy { abs(abs($0) - 2) < 1e-6 })  // the end went 2 mm
+        #expect(found[0].travel.contains { $0 != nil })
     }
 
     @Test func aPartThatOnlyMovesIsShownMoving() {

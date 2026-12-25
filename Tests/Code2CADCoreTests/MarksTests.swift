@@ -212,6 +212,13 @@ import Testing
         #expect(constants[0].setting("4", in: "import LetCAD") == nil)
     }
 
+    @Test func aRequirementThatDrivesTheShapeIsANumberToChangeToo() {
+        let code = "// requirement: wall(cup)\nlet thin = 1.0\n// requirement\nlet labelDepth = 0.6\nlet side = 34"
+        let lets = scanSizes(["Needs.swift": code]).lets
+        #expect(lets.map(\.key) == ["Needs.swift:5:side", "need:labelDepth"])
+        #expect(lets[1].setting("0.7", in: code) == code.replacingOccurrences(of: "0.6", with: "0.7"))
+    }
+
     @Test func bracesInTextAndCommentsDontEndAType() {
         let scan = scanSizes(["Text.swift": """
             struct Text

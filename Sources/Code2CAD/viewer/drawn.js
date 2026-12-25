@@ -51,22 +51,31 @@ const size = side => isStraight(side) ? digits(side.length) : `R${digits(1 / Mat
 const glyphs = {  // in a square of 12
   horizontal: 'M2 6H10', vertical: 'M6 2V10', parallel: 'M2.5 10L5.5 2M6.5 10L9.5 2', perpendicular: 'M2 10H10M6 10V2.5',
   tangent: 'M1.5 10H10.5M6 10a3.5 3.5 0 1 1 .01 0', equal: 'M2.5 4.3H9.5M2.5 7.7H9.5',
+  fixed: 'M6 2L2.8 7.5H9.2ZM1.5 10H10.5', angle: 'M10.5 10H1.5L8 2.5M6.8 10A5.3 5.3 0 0 0 5 6',
 };
 
-// What a rule says, from LetCAD's label for it: { kind, sides }, the sides in the order it names them. Nothing for one without a symbol
+// What a rule says, from LetCAD's label for it: { kind, sides }, the sides in the order it names them, with `where` for a fixed
+// point (start, end or center) and `degrees` for an angle: from +x for one side, how far the first turns from the second for two. Nothing for one without a symbol
 export function symbol(rule, sides) {
   const says = (i, words) => rule.label === `${sides[i]?.name} ${words}`;
   const [a, b] = rule.sides;
   if (rule.sides.length === 1) {
     if (says(a, 'horizontal') || says(a, 'vertical')) return { kind: rule.label.endsWith('horizontal') ? 'horizontal' : 'vertical', sides: [a] };
     const start = `${sides[a]?.name} heading = `, degrees = rule.label.startsWith(start) ? Number(rule.label.slice(start.length)) : NaN;
-    return isStraight(sides[a]) && degrees % 90 === 0 ? { kind: degrees % 180 === 0 ? 'horizontal' : 'vertical', sides: [a] } : undefined;
+    if (isStraight(sides[a]) && !isNaN(degrees)) return degrees % 90 === 0 ? { kind: degrees % 180 === 0 ? 'horizontal' : 'vertical', sides: [a] } : { kind: 'angle', sides: [a], degrees };
+    const where = ['start', 'end', 'center'].find(w => {
+      const point = `${sides[a]?.name} ${w}`, other = rule.label.startsWith(`${point} = `) ? rule.label.slice(point.length + 3) : rule.label.endsWith(` = ${point}`) ? rule.label.slice(0, -point.length - 3) : '';
+      return /^\(-?[\d.]+, -?[\d.]+\)$/.test(other);
+    });
+    return where && { kind: 'fixed', sides: [a], where };
   }
   if (rule.sides.length !== 2) return;
   for (const [i, j] of [[a, b], [b, a]]) {
     const other = sides[j]?.name;
     for (const [kind, words] of [['parallel', `parallel to ${other}`], ['perpendicular', `perpendicular to ${other}`], ['tangent', `tangent to ${other}`],
-      ['equal', `length = ${other} length`], ['equal', `radius = ${other} radius`]]) if (says(i, words)) return { kind, sides: [i, j] };
+      ['equal', `length = ${other} length`], ['equal', `radius = ${other} radius`], ['equal', `radius = -${other} radius`]]) if (says(i, words)) return { kind, sides: [i, j] };
+    const turn = `${sides[i]?.name} heading = ${other} heading `, by = rule.label.startsWith(turn) ? /^([+-]) ([\d.]+)$/.exec(rule.label.slice(turn.length)) : null;
+    if (by && isStraight(sides[i]) && isStraight(sides[j])) return { kind: 'angle', sides: [i, j], degrees: Number(by[1] + by[2]) };
   }
 }
 
@@ -181,13 +190,74 @@ export function declaration(lines, used, name) {
   }
 }
 
+// ---- a rule added by picking one side or two
+
+// what a side is called in the code, `base` in `let base = Line("base")`; nothing for one made in a list or a loop
+export function calledIn(side, text) {
+  return text(side.file, side.line)?.slice(0, side.column - 1).match(/([\p{L}_][\p{L}\p{N}_]*)\s*(?::\s*(?:Line|Arc)\s*)?=\s*(?:Line|Arc)$/u)?.[1];
+}
+
+// The rules that can be asked of the picked sides, as { kind, title, code, there }: there when the sketch has it already.
+// called: what each picked side is called in the code
+export function choices(sketch, picked, called) {
+  const { sides } = sketch, [i, j] = picked, [a, b] = picked.map(p => sides[p]), [x, y] = called, round = side => side.kind === 'arc';
+  const said = sketch.rules.map(r => symbol(r, sides)).filter(Boolean);
+  const has = kind => said.some(s => s.kind === kind && s.sides.length === picked.length && picked.every(p => s.sides.includes(p)));
+  const rule = (kind, title, code) => ({ kind, title, code, there: has(kind) });
+  if (picked.length === 1) {
+    const out = round(a) ? [] : [rule('horizontal', 'Horizontal', `${x}.horizontal`), rule('vertical', 'Vertical', `${x}.vertical`)];
+    const now = n => String(+n.toFixed(2));
+    // what it has now, to change after
+    if (!round(a) && a.free.includes('direction')) out.push({ title: 'Set angle', code: `${x}.heading == ${now(((a.heading * 180 / Math.PI) % 360 + 360) % 360)}`, there: false });
+    if (i === 0 && a.free.includes('start')) out.push({ ...rule('fixed', 'Fix its start', `${x}.start == [${a.start.map(now).join(', ')}]`), there: false });
+    if (round(a) ? a.free.includes('radius') && !isStraight(a) : a.free.includes('length')) {
+      out.push({ title: round(a) ? 'Set radius' : 'Set length', code: round(a) ? `${x}.radius == ${now(1 / a.curvature)}` : `${x}.length == ${now(a.length)}`, there: false });
+    }
+    return out;
+  }
+  const out = [];
+  if (!round(a) && !round(b)) {
+    out.push(rule('parallel', 'Parallel', `${y}.parallel(to: ${x})`), rule('perpendicular', 'Perpendicular', `${y}.perpendicular(to: ${x})`), rule('equal', 'Equal length', `${y}.length == ${x}.length`));
+  }
+  // a radius is negative where an arc turns right
+  if (round(a) && round(b)) out.push(rule('equal', 'Equal radius', `${y}.radius == ${a.curvature * b.curvature < 0 ? '-' : ''}${x}.radius`));
+  if ((round(a) || round(b)) && (after(sketch, i) === j || after(sketch, j) === i)) out.push(rule('tangent', 'Tangent', `${y}.tangent(to: ${x})`));
+  return out;
+}
+
+// Where a rule about these sides goes: at the end of the braces they are made in, as an edit { at, remove, insert } of whole lines.
+// made: the places of the sides, { line, column } from 0. Nothing when they aren't made in the same braces or in ones inside
+export function added(lines, made, code) {
+  const open = [], braces = [], around = made.map(() => undefined);
+  lines.forEach((full, line) => {
+    const text = full.replace(/"(?:[^"\\]|\\.)*"/g, s => ' '.repeat(s.length)).replace(/\/\/.*/, '');
+    for (let column = 0; column <= text.length; column++) {
+      made.forEach((m, n) => { if (m.line === line && m.column === column) around[n] = [...open]; });
+      if (text[column] === '{') { const brace = { line, column }; open.push(brace); braces.push(brace); }
+      else if (text[column] === '}') Object.assign(open.pop() ?? {}, { end: { line, column } });
+    }
+  });
+  if (around.some(a => !a?.length)) return;
+  const deepest = around.reduce((a, b) => b.length > a.length ? b : a), brace = deepest.at(-1);
+  if (!brace.end || around.some(a => a.some((b, n) => deepest[n] !== b))) return;
+  const { line, column } = brace.end, before = lines[line].slice(0, column);
+  if (before.trim()) {  // all on one line
+    const said = before.trimEnd();
+    return { at: line, remove: [lines[line]], insert: [`${said}${said.endsWith('{') || said.endsWith(';') ? '' : ';'} ${code} ${lines[line].slice(column)}`] };
+  }
+  let at = line;
+  while (at > brace.line + 1 && !lines[at - 1].trim()) at--;
+  const last = lines.slice(brace.line + 1, at).findLast(l => l.trim()), indent = /^\s*/.exec(lines[made.at(-1).line])[0];
+  return { at, remove: [], insert: [`${made.at(-1).line > brace.line ? indent : /^\s*/.exec(last ?? '')[0]}${code}`] };
+}
+
 const icon = kind => {
   const e = svg('svg', { viewBox: '0 0 12 12', class: 'glyph', 'aria-hidden': true });
   if (kind) e.append(svg('path', { d: glyphs[kind] }));
   return e;
 };
 
-// ctx: { ask(), look(file, line), text(file, line), edit({ name, number, file, line, column, value, over, anchor(), hold(on) }) }
+// ctx: { ask(), look(file, line), add(code, sides) which answers with what went wrong, text(file, line), edit({ name, number, file, line, column, value, over, anchor(), hold(on) }) }
 export function drawnSketches(ctx) {
   const panel = document.querySelector('#drawn'), button = document.querySelector('#toggle-drawn'), picture = panel.querySelector('svg');
   const list = panel.querySelector('.drawn-list'), choice = panel.querySelector('select'), state = panel.querySelector('.drawn-state'), late = panel.querySelector('.drawn-late');
@@ -195,6 +265,8 @@ export function drawnSketches(ctx) {
   let view;  // what of the sketch's plane is seen: { x, y, scale }, its middle and the pixels to a millimetre
   let named = { sides: [], rules: [] };  // the names behind the sizes of the chosen one
   let held;  // the side whose size is being typed, over its label
+  let picked = [];  // the sides clicked, one or two, for a rule to add
+  const offer = panel.querySelector('.drawn-offer');
   let lit = new Set(), litRule;  // the sides pointed at, and the rule when it is one
 
   const label = (s, i) => {
@@ -216,13 +288,13 @@ export function drawnSketches(ctx) {
   // it stays still while a slider moves, and is fitted again only when the sketch leaves it or gets small in it
   function place(sketch, width, height) {
     const b = bounds(sketch), w = Math.max(b.right - b.x, 1e-3), h = Math.max(b.top - b.y, 1e-3);
-    const beside = Math.min(named.sides.some(Boolean) ? 140 : 100, width / 5), above = 48;  // room for the names
-    const fits = Math.min(Math.max(width - 2 * beside, 40) / w, Math.max(height - 2 * above, 40) / h);
+    const beside = Math.min(named.sides.some(Boolean) ? 140 : 100, width / 5), above = 48, below = 92;  // room for the names, and for the rules to add at the foot
+    const fits = Math.min(Math.max(width - 2 * beside, 40) / w, Math.max(height - above - below, 40) / h);
     if (view) {
       const { x, y, scale } = view, halfW = (width - beside) / 2 / scale, halfH = (height - above) / 2 / scale;
       if (b.x >= x - halfW && b.right <= x + halfW && b.y >= y - halfH && b.top <= y + halfH && scale > fits * 0.45) return;
     }
-    view = { x: (b.x + b.right) / 2, y: (b.y + b.top) / 2, scale: fits };
+    view = { x: (b.x + b.right) / 2, y: (b.y + b.top) / 2 - (below - above) / 2 / fits, scale: fits };
   }
 
   function grid(width, height, at) {
@@ -264,7 +336,7 @@ export function drawnSketches(ctx) {
     const area = outline.reduce((sum, [x, y], i) => { const [u, v] = outline[(i + 1) % outline.length]; return sum + x * v - u * y; }, 0);
     const texts = [];
     sketch.sides.forEach((side, i) => {
-      const line = sides[i], g = svg('g', { class: `side ${stateOf(sketch, i)}${lit.has(i) ? ' lit' : ''}`, 'data-side': i });
+      const line = sides[i], g = svg('g', { class: `side ${stateOf(sketch, i)}${lit.has(i) ? ' lit' : ''}${picked.includes(i) ? ' picked' : ''}`, 'data-side': i });
       g.append(svg('path', { d: path(line), class: 'reach' }), svg('path', { d: path(line), class: 'stroke' }));
       picture.append(g);
       if (held === i) return;
@@ -286,7 +358,7 @@ export function drawnSketches(ctx) {
     const { corners, badges } = symbols(sketch, sides, at, inward);
     picture.append(...corners);
     // where names would cover each other the longer side's is kept; pointing at a side shows its own
-    const kept = [], meet = (t, k) => t.x < k.x + k.width && k.x < t.x + t.width && t.y < k.y + k.height && k.y < t.y + t.height;
+    const kept = corners.flatMap(c => [...c.querySelectorAll('text')].map(t => t.getBBox())), meet = (t, k) => t.x < k.x + k.width && k.x < t.x + t.width && t.y < k.y + k.height && k.y < t.y + t.height;
     for (const { text } of texts.sort((a, b) => b.needed - a.needed || b.long - a.long)) {
       picture.append(text);
       let t = text.getBBox();
@@ -343,14 +415,45 @@ export function drawnSketches(ctx) {
       const back = [-Math.cos(a) * size, Math.sin(a) * size], on = [Math.cos(b) * size, -Math.sin(b) * size];
       const state = rule !== undefined ? ruleClass(sketch, rule) : litRule === undefined && lit.has(i) && lit.has(j) ? 'holds lit' : 'holds';
       // an angle no rule asks for shows the last rule that gives one of the two its direction
-      const from = rule ?? said.findLast(s => ['horizontal', 'vertical', 'parallel', 'perpendicular'].includes(s.kind) && (s.sides.includes(i) || s.sides.includes(j)))?.rule;
+      const from = rule ?? said.findLast(s => ['horizontal', 'vertical', 'parallel', 'perpendicular', 'angle'].includes(s.kind) && (s.sides.includes(i) || s.sides.includes(j)))?.rule;
       const g = svg('g', { class: `corner ${state}`, ...rule !== undefined && { 'data-rule': rule }, ...from !== undefined && { 'data-look': from } });
       g.append(svg('title', {}, rule !== undefined ? sketch.rules[rule].label : `${sketch.sides[i].name} and ${sketch.sides[j].name} at 90°`),
         svg('path', { d: `M${x + back[0]} ${y + back[1]}l${on[0]} ${on[1]}L${x + on[0]} ${y + on[1]}` }));
       corners.push(g);
     }
     for (const s of said) {
-      const [i, j] = s.sides;
+      const [i, j] = s.sides, lights = ruleClass(sketch, s.rule);
+      if (s.kind === 'fixed') {
+        const side = sketch.sides[i], k = side.curvature, middle = s.where === 'center';
+        if (middle && isStraight(side)) continue;
+        const p = middle ? [side.start[0] - Math.sin(side.heading) / k, side.start[1] + Math.cos(side.heading) / k] : s.where === 'start' ? sides[i][0] : sides[i].at(-1), [x, y] = at(p);
+        if (middle) corners.push(svg('path', { d: `M${x - 5} ${y}h10M${x} ${y - 5}v10`, class: `centre ${lights}` }));
+        const off = [[-1, 1], [1, 1], [-1, -1], [1, -1], [0, 1], [0, -1], [-1, 0], [1, 0]];
+        badges.push({ places: [0, 14].flatMap(far => off.map(([dx, dy]) => w => [x + dx * (w / 2 + 6 + far), y + dy * (15 + far)])), rules: [s], needed: lights.endsWith('lit') });
+        continue;
+      }
+      if (s.kind === 'angle') {
+        // drawn where the side starts, from +x; or in the corner of the two when they touch
+        const touch = j !== undefined && (after(sketch, j) === i ? [j, i] : after(sketch, i) === j ? [i, j] : undefined);
+        if (j === undefined || touch) {
+          const second = touch ? touch[1] : i, radius = Math.min(26, long(second) / 2, touch ? long(touch[0]) / 2 : Infinity);
+          if (radius >= 10) {
+            let from = 0, turn = s.degrees % 360 * Math.PI / 180;
+            if (touch) {  // from the end of the first back along it, the short way round to the second
+              from = sketch.sides[touch[0]].heading + Math.PI;
+              turn = Math.atan2(Math.sin(sketch.sides[second].heading - from), Math.cos(sketch.sides[second].heading - from));
+            }
+            const [x, y] = at(sides[second][0]), on = (a, r) => `${(x + Math.cos(a) * r).toFixed(1)} ${(y - Math.sin(a) * r).toFixed(1)}`, middle = from + turn / 2, across = Math.cos(middle);
+            const g = svg('g', { class: `angle ${lights}`, 'data-rule': s.rule, 'data-look': s.rule });
+            g.append(svg('title', {}, sketch.rules[s.rule].label), svg('path', { d: `M${on(from, radius)}A${radius} ${radius} 0 ${Math.abs(turn) > Math.PI ? 1 : 0} ${turn > 0 ? 0 : 1} ${on(from + turn, radius)}` }));
+            if (!touch) g.append(svg('path', { d: `M${x} ${y}h${radius + 8}`, class: 'from' }));
+            const [tx, ty] = [x + across * (radius + 7), y - Math.sin(middle) * (radius + 11) + 4];
+            g.append(svg('text', { x: tx, y: ty, 'text-anchor': across > 0.35 ? 'start' : across < -0.35 ? 'end' : 'middle' }, `${digits(touch ? Math.abs(turn) * 180 / Math.PI : s.degrees)}°`));
+            corners.push(g);
+            continue;
+          }
+        }
+      }
       if (s.kind === 'perpendicular' && right.some(pair => pair.includes(i) && pair.includes(j))) continue;
       if (s.kind === 'tangent') {
         const second = after(sketch, j) === i ? i : j;  // the one that starts where they touch
@@ -394,6 +497,42 @@ export function drawnSketches(ctx) {
     });
   }
 
+  // the rules for the sides clicked, over the foot of the drawing
+  function drawOffer() {
+    const sketch = sketches[chosen];
+    offer.hidden = !picked.length || !sketch;
+    if (offer.hidden) return;
+    const sides = picked.map(i => sketch.sides[i]), called = sides.map(s => calledIn(s, ctx.text));
+    const unnamed = sides.find((s, n) => !called[n] || sketch.sides.some(o => o !== s && o.file === s.file && o.line === s.line && o.column === s.column));
+    const can = unnamed || sides.some(s => s.file !== sides[0].file) ? [] : choices(sketch, picked, called);
+    const say = unnamed ? `${unnamed.name} has no name of its own in the code, like let side = Line(), so no rule can be added here`
+      : !can.length ? 'No rule fits these two'
+        : picked.length === 1 ? 'Click another side for a rule between the two'
+          : sketch.solved && !sketch.ways ? 'All is decided already: take another rule out for a new one' : '';
+    offer.replaceChildren(
+      element('b', { textContent: sides.map(s => s.name).join(' and ') }),
+      ...can.map(c => {
+        const b = element('button', { type: 'button', disabled: c.there, title: c.there ? 'It has this rule already' : c.code, onclick: () => add(c.code) }, c.kind && icon(c.kind), element('span', { textContent: c.title }));
+        return b;
+      }),
+      element('button', { type: 'button', className: 'close', title: 'Pick nothing', ariaLabel: 'Pick nothing', textContent: '×', onclick: () => pick() }),
+      say && element('small', { textContent: say }));
+  }
+  function pick(i) {
+    picked = i === undefined ? [] : picked.includes(i) ? picked.filter(p => p !== i) : [...picked, i].slice(-2);
+    drawOffer();
+    drawPicture();
+  }
+  async function add(code) {
+    const sides = picked.map(i => sketches[chosen].sides[i]);
+    for (const b of offer.querySelectorAll('button')) b.disabled = true;
+    const problem = await ctx.add(code, sides);
+    if (!problem) return pick();
+    drawOffer();
+    offer.querySelector('small')?.remove();
+    offer.append(element('small', { className: 'bad', textContent: problem }));
+  }
+
   // where a rule is written; the line its first side is made on with a letCAD that doesn't say
   const lookAtRule = i => {
     const sketch = sketches[chosen], rule = sketch?.rules[i], at = rule?.line ? rule : sketch?.sides[rule?.sides[0]];
@@ -411,7 +550,7 @@ export function drawnSketches(ctx) {
     if (!sketch) return list.replaceChildren();
     const sides = sketch.sides.map((side, i) => {
       const free = side.free.filter(what => what !== 'start');
-      const row = element('button', { type: 'button', className: `side-row ${stateOf(sketch, i)}`, title: 'Show it in the code', onclick: e => { const at = e.target.closest('[data-edit]'); if (at) edit(at.dataset.edit, list); else ctx.look(side.file, side.line); } },
+      const row = element('button', { type: 'button', className: `side-row ${stateOf(sketch, i)}`, title: 'Show it in the code', onclick: e => { const at = e.target.closest('[data-edit]'); if (at) edit(at.dataset.edit, list); else { pick(i); ctx.look(side.file, side.line); }; } },
         element('span', { textContent: side.name }), element('b', {}, ...named.sides[i]?.text ? [...pieces(named.sides[i].text).map(p => editable(element('i', { textContent: p.text }), p.name && `${i}.${p.name}`)), ' = '] : [],
           editable(element('span', { textContent: isStraight(side) ? `${digits(side.length)} mm` : `R${digits(1 / Math.abs(side.curvature))}` }), editOf(i)),
           !isStraight(side) && `, ${digits(Math.abs(side.curvature * side.length) * 180 / Math.PI)}°`),
@@ -442,6 +581,8 @@ export function drawnSketches(ctx) {
     picture.setAttribute('aria-label', sketches[chosen] ? `Sketch of ${sketches[chosen].sides.length} lines and arcs. ${text}` : '');
     lit = new Set([...lit].filter(i => i < (sketches[chosen]?.sides.length ?? 0)));
     if (!sketches[chosen]?.rules[litRule]) litRule = undefined;
+    if (picked.some(i => !sketches[chosen]?.sides[i])) picked = [];
+    drawOffer();
     // the list is made again only when it says something else, so a click on it isn't lost while a slider moves
     named = sketches[chosen] ? names(sketches[chosen], ctx.text) : { sides: [], rules: [] };
     const says = JSON.stringify([sketches[chosen], named]);
@@ -450,7 +591,7 @@ export function drawnSketches(ctx) {
   }
 
   button.onclick = () => toggle();
-  choice.onchange = () => { [chosen, view, lit, litRule] = [+choice.value, undefined, new Set(), undefined]; draw(); };
+  choice.onchange = () => { [chosen, view, lit, litRule, picked] = [+choice.value, undefined, new Set(), undefined, []]; draw(); };
   panel.querySelector('.drawn-fit').onclick = () => { view = undefined; drawPicture(); };
   // drawn on the next frame: a press that comes with the pointer would go to an element that is gone by then
   let pointedAt, frame;
@@ -474,23 +615,26 @@ export function drawnSketches(ctx) {
   picture.addEventListener('pointerup', e => {
     const what = pressed && under(e) === pressed ? pressed.split(' ') : undefined;
     pressed = undefined;
-    if (!what) return;
+    if (!what) { if (!under(e) && picked.length) pick(); return; }
     if (what[0] === 'edit') return edit(what[1], picture);
     if (what[0] === 'rule') return lookAtRule(+what[1]);
     const side = sketches[chosen]?.sides[what[1]];
-    if (side) ctx.look(side.file, side.line);
+    if (side) { pick(+what[1]); ctx.look(side.file, side.line); }
   });
   new ResizeObserver(() => { if (open) drawPicture(); }).observe(picture);
 
   return {
     get open() { return open; },
+    // nothing picked any more; false when nothing was
+    unpick() { const any = open && picked.length > 0; if (any) pick(); return any; },
     // the sketches as they are now
     show(all = []) {
-      const before = sketches[chosen];
+      const before = sketches[chosen], order = s => s?.sides.map(o => `${o.name} ${o.kind}`).join();
       sketches = all;
       // the one looked at stays chosen when another is added before it
       const same = s => s.sides[0]?.file === before?.sides[0]?.file && s.sides[0]?.line === before?.sides[0]?.line;
       if (!sketches[chosen] || !same(sketches[chosen])) chosen = Math.max(sketches.findIndex(same), 0);
+      if (order(before) !== order(sketches[chosen])) picked = [];
       late.hidden = true;
       button.hidden = !sketches.length;
       if (!sketches.length && open) toggle(false);
@@ -499,7 +643,7 @@ export function drawnSketches(ctx) {
     // the code has changed in a way the running program can't show
     late(text) { late.textContent = text; late.hidden = false; },
     clear() {
-      [sketches, chosen, view] = [[], 0, undefined];
+      [sketches, chosen, view, picked] = [[], 0, undefined, []];
       button.hidden = true;
       if (open) toggle(false);
     },

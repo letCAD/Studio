@@ -1,5 +1,5 @@
 {
-  "originHash" : "ca6a344d932b2275e4710905416e09255475bdcc815c154385a0afeee236c33a",
+  "originHash" : "4d382623663593cc4a5e55737024aa236a7e00e6353239000f3cdcf1fd25bfdf",
   "pins" : [
     {
       "identity" : "letcad",
@@ -7,7 +7,7 @@
       "location" : "https://github.com/letCAD/letCAD.git",
       "state" : {
         "branch" : "main",
-        "revision" : "afb1a45d63177bd5ff1131b7a02845c437da44d4"
+        "revision" : "5b12f881cdc5ccdb4c4e6d84cd09a706f31cdaaa"
       }
     },
     {

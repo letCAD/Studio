@@ -92,6 +92,12 @@ public struct SizeScan: Sendable {
     public var colors: [ColorMark] = []
     public var requirements: [RequirementMark] = []
     public var constants: [ConstantMark] = []
+    // the constants, and the requirements that drive the shape as `need:key`: the numbers whose surfaces can be found by changing them
+    public var lets: [ConstantMark] {
+        constants + requirements.filter { $0.check == nil }.map {
+            ConstantMark(key: "need:\($0.key)", field: $0.field, file: $0.file, group: $0.group, label: $0.label, value: $0.value, line: $0.line)
+        }
+    }
     public var problems: [String] = []
     public var children: [String: [(name: String, type: String)]] = [:]  // `var name = Type()` in each struct
 

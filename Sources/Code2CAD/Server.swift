@@ -40,6 +40,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let key: String
         let folder: URL
         var tries: [Try]  // left to try
+        var by = 0.0  // how much more the size is in the one tried now
         var process: Process?
         var ready = false
     }
@@ -47,6 +48,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private struct Try {
         let values: [String: Double]
         var numbers: [String: String]? = nil
+        var by = 0.0
     }
     private struct FocusRequest: Decodable {
         let parts: [String]?
@@ -653,19 +655,20 @@ final class Server<D: Design>: @unchecked Sendable {
             if let choices = size.choices {  // the next choice up, then down
                 tries = Array(choices.filter { $0 > size.value }.prefix(1) + choices.filter { $0 < size.value }.suffix(1))
             }
-            return tries.map { Try(values: values.merging([key: $0]) { $1 }) }
+            return tries.map { Try(values: values.merging([key: $0]) { $1 }, by: $0 - size.value) }
         }
         let texts = texts()
-        guard let live, let constant = scanSizes(texts).constants.first(where: { $0.key == key }), let text = texts[constant.file] else { return [] }
+        guard let live, let constant = scanSizes(texts).lets.first(where: { $0.key == key }), let text = texts[constant.file] else { return [] }
         return constant.nudged().compactMap { number in
-            guard let changed = constant.setting(number, in: text), let numbers = live.code.changes(to: LiveCode(texts.merging([constant.file: changed]) { $1 })) else { return nil }
-            return Try(values: values, numbers: Dictionary(uniqueKeysWithValues: numbers.map { ("\($0)", $1) }))
+            guard let changed = constant.setting(number, in: text), let numbers = live.code.changes(to: LiveCode(texts.merging([constant.file: changed]) { $1 }), fresh: true) else { return nil }
+            return Try(values: values, numbers: Dictionary(uniqueKeysWithValues: numbers.map { ("\($0)", $1) }), by: (Double(number) ?? constant.value) - constant.value)
         }
     }
 
     private func tryNudge() {
         guard let folder = nudge?.folder else { return }
         guard nudge?.tries.isEmpty == false, let next = nudge?.tries.removeFirst() else { return failNudge() }
+        nudge?.by = next.by
         nudge?.process = sample(next, folder) { [self] done in
             guard nudge?.folder == folder else { return }
             nudge?.process = nil
@@ -705,7 +708,7 @@ final class Server<D: Design>: @unchecked Sendable {
         self.nudge = nil
         let (before, after, previews) = (plain.folder, nudge.folder, previews)
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let answer = Self.changes(before, after, into: previews)
+            let answer = Self.changes(before, after, by: nudge.by, into: previews)
             queue.async { [self] in
                 send(nudge.connection, answer == nil ? 422 : 200, "application/json", answer.flatMap { try? JSONEncoder().encode($0) } ?? Data())
                 removeLater(nudge.folder)
@@ -714,11 +717,12 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     private struct NudgeAnswer: Encodable {
-        struct Part: Encodable { let name: String; let moves: Bool; let file: String }
+        // rates: mm each triangle of the file goes outwards when the size is one more
+        struct Part: Encodable { let name: String; let moves: Bool; let file: String; let rates: [Double?] }
         let parts: [Part]
     }
 
-    private static func changes(_ before: URL, _ after: URL, into previews: URL) -> NudgeAnswer? {
+    private static func changes(_ before: URL, _ after: URL, by: Double, into previews: URL) -> NudgeAnswer? {
         let read = { (folder: URL) in (try? Data(contentsOf: folder.appendingPathComponent("report.json"))).flatMap { try? JSONDecoder().decode(Report.self, from: $0) } }
         guard let a = read(before), let b = read(after) else { return nil }
         let parts = (a.parts + a.references).map { part in
@@ -732,7 +736,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let written = found.enumerated().compactMap { n, change -> NudgeAnswer.Part? in
             let name = "change-\(n).stl"
             guard (try? STL.write(change.positions).write(to: folder.appendingPathComponent(name))) != nil else { return nil }
-            return .init(name: change.name, moves: change.moves, file: "/preview/\(folder.lastPathComponent)/\(name)")
+            return .init(name: change.name, moves: change.moves, file: "/preview/\(folder.lastPathComponent)/\(name)", rates: change.travel.map { by == 0 ? nil : $0.map { ($0 / by * 1000).rounded() / 1000 } })
         }
         return NudgeAnswer(parts: written)
     }
@@ -1710,6 +1714,7 @@ private struct PickBody: Decodable {
         let part: String
         let points: [[Double]]
         let reach: Double
+        let makes: Bool?  // which line made the face clicked, instead of an edge rule
     }
     let values: [String: Double]
     let pick: Pick
