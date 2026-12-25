@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { SketchView } from './sketch.js';
+import { comparing } from './before.js';
 import { declaration, drawnSketches, ruled } from './drawn.js';
 import { influence } from './influence.js';
 import { madeBy } from './made.js';
@@ -326,6 +327,7 @@ function arrange() {
     plane.constant = -sign * at;
   }
   if (sketchView.tree) placeSketch();
+  compared.place(axis ? plane : null);
   for (const p of pieces) {
     p.root.visible = (tester.shows(p.name) ?? seen(p)) && !sketched.has(p.name);  // the instant preview draws it meanwhile
     p.face.visible = p.root.visible && !!axis;
@@ -848,6 +850,7 @@ async function show(state) {
     look(camera.position.clone().sub(controls.target));  // it's beside what was in view
     added = undefined;
   } else arrange();
+  compared.built(report, pieces, builtAsShown(report));
   drawFit();
   loadFits();
   loadView();
@@ -1769,15 +1772,17 @@ async function sketch(typed = false) {
   if (!$('instant').checked) return drawn.open ? askDrawn() : undefined;
   if (sketching) { sketchAgain = true; sketchAgainTyped &&= typed; return; }  // one at a time, the latest sizes next
   sketching = true;
+  const answer = askSketch();
+  if (!sketchView.tree && (!typed || trying?.())) compare();
   try {
-    const tree = await askSketch();
+    const tree = await answer;
     if (tree?.none) sketchable = false;
     // shown even when the slider has moved on meanwhile, as it always has during a drag: it is newer than what is
     // on screen, and the next answer, for the latest sizes, follows straight after
     else if (tree && !tree.error && !(typed && tree.code === 'older')) {
       typedShown = tree.code === 'typed' && (drafts.size > 0 || !!trying?.());
       if (typedShown || tree.code === 'saved' || !(shown.report && builtAsShown(shown.report))) showSketch(tree);
-      else if (sketchView.tree) { hideSketch(); arrange(); }
+      else if (sketchView.tree) { compared.clear(); hideSketch(); arrange(); }  // back to how it was
     }
   } catch { /* the builder is away, the poll says so */ }
   sketching = false;
@@ -1788,8 +1793,22 @@ async function sketch(typed = false) {
   }
 }
 
+// the model on screen as it was before the change that begins now, see before.js
+const compared = comparing({
+  scene, renderer, redraw, box: $('before-after'),
+  seen(name) { const piece = pieces.find(p => p.name === name); return piece ? tester.shows(name) ?? seen(piece) : !isolated; },
+  at: name => pieces.find(p => p.name === name)?.root.position ?? new THREE.Vector3(),
+});
+function compare() {
+  const { report, building } = shown;
+  if (!report || !codeBuilt || building === 'code' || building === 'draft' || !pieces.length) return;
+  const values = Object.fromEntries(report.values.filter(v => v.value !== v.standard).map(v => [v.key, v.value]));
+  compared.start(report, pieces, async () => (await post('/sketch', { values, drafts: {} })).json());
+}
+
 function showSketch(tree) {
   sketchView.tree = tree;
+  if (tree) compared.preview(tree);
   arrange();
   if (!sketchView.tree) return;
   loading();  // the preview is what the loader was waiting to show
@@ -1839,7 +1858,7 @@ function hideSketch() {
   $('instant-badge').hidden = true;
   redraw();
 }
-$('instant').onchange = () => { if ($('instant').checked) sketch(); else { hideSketch(); arrange(); } };
+$('instant').onchange = () => { if ($('instant').checked) sketch(); else { compared.clear(); hideSketch(); arrange(); } };
 
 $('build').onclick = rebuild;
 $('reset').onclick = () => { setSizes(committedSizes()); changed(); };  // every size back to the last commit
@@ -1881,7 +1900,7 @@ async function poll() {
       await loadCode(state.code);
       if (shown.report) sketch(true);  // here or in another editor: when only numbers changed, shown while the code compiles
     }
-    if (sketchView.tree && !typedShown && error && !building) { hideSketch(); arrange(); }  // the build failed, the last good model is shown
+    if (sketchView.tree && !typedShown && error && !building) { compared.clear(); hideSketch(); arrange(); }  // the build failed, the last good model is shown
     setColors(state.colors ?? []);
     markError(error);
     if (report) {
@@ -2894,6 +2913,7 @@ function forget() {
   newFiles.clear();
   picker.clear();
   picker.say('');
+  compared.clear();
   hideSketch();
   [sketchable, sketchAgain] = [true, false];
   drawn.clear();
