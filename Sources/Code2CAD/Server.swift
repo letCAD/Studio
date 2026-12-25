@@ -357,8 +357,8 @@ final class Server<D: Design>: @unchecked Sendable {
         child = nil
         stage = nil
         codeError = nil
-        // new sizes are given to the program we have, and compiled meanwhile
-        waiting = !latest.differsOnlyInSizes(from: compiled)
+        // new sizes are given to the program we have, other numbers to the live one, and compiled meanwhile
+        waiting = !latest.differsOnlyInSizes(from: compiled) && toldNumbers() == nil
         compile()
         if !waiting { rebuild(values) }
     }
@@ -498,8 +498,8 @@ final class Server<D: Design>: @unchecked Sendable {
         rebuild(values)
     }
 
-    // The live program, for the preview of numbers typed in the code, see LiveCode: after the model's own, and behind
-    // whatever else runs. One made earlier still answers when only numbers changed since
+    // The live program, for the preview of numbers typed in the code and builds with them, see LiveCode: after the model's
+    // own, and behind whatever else runs. One made earlier still answers when only numbers changed since
     private func compileLive() {
         guard codeError == nil, compiler == nil, liveCompiler == nil, previewBody(project) != nil,
               let wanted = try? liveSource(project, code2cad: code2cad), live?.covers(wanted) != true, liveFailed?.covers(wanted) != true,
@@ -533,6 +533,26 @@ final class Server<D: Design>: @unchecked Sendable {
         startSketcher(true)  // the first number typed doesn't wait for it to start
     }
 
+    // The numbers that make the live program build the code as it is now, by their place in it: a constant that is another
+    // is seen without waiting for the compile. nil when the model's own program does it, or only a compile can
+    private func toldNumbers() -> [String: String]? {
+        guard !latest.differsOnlyInSizes(from: compiled), let live, let now = try? liveSource(project, code2cad: code2cad) else { return nil }
+        return live.numbers(toBuild: now).map { Dictionary(uniqueKeysWithValues: $0.map { ("\($0)", $1) }) }
+    }
+
+    // a build with the live program found a number it can't be told, so it waits for the compile after all
+    private func waitForCompile() -> Bool {
+        if compiler != nil {
+            waiting = true
+            stage = "code"
+        } else if latest.differsOnlyInSizes(from: compiled) {  // done meanwhile
+            rebuild(values)
+        } else {
+            return false
+        }
+        return true
+    }
+
     private func stopLiveCompiler() {
         let old = liveCompiler
         liveCompiler = nil
@@ -560,7 +580,8 @@ final class Server<D: Design>: @unchecked Sendable {
         return errors.first.map { String($0.prefix(300)) } ?? "The code could not be compiled"
     }
 
-    private func arguments(_ values: [String: Double], _ folder: URL, draft: Bool) throws -> [String] {
+    // numbers: told to the live program, nil for the model's own
+    private func arguments(_ values: [String: Double], _ folder: URL, draft: Bool, numbers: [String: String]?) throws -> [String] {
         let params = folder.appendingPathComponent("params.json")
         try JSONEncoder().encode(values).write(to: params)
         let defaults = folder.appendingPathComponent("defaults.json")
@@ -571,7 +592,13 @@ final class Server<D: Design>: @unchecked Sendable {
             try JSONEncoder().encode(builtFocus.sorted()).write(to: file)
             focused = ["--only", file.path]
         }
-        return ["build", folder.path, "--params", params.path, "--defaults", defaults.path] + focused + (draft ? ["--draft"] : [])
+        var told: [String] = []
+        if let numbers {
+            let file = folder.appendingPathComponent("numbers.json")
+            try JSONEncoder().encode(numbers).write(to: file)
+            told = ["--numbers", file.path]
+        }
+        return ["build", folder.path, "--params", params.path, "--defaults", defaults.path] + focused + told + (draft ? ["--draft"] : [])
     }
 
     private func start(_ values: [String: Double], draft: Bool, _ turn: Int) {
@@ -579,17 +606,18 @@ final class Server<D: Design>: @unchecked Sendable {
         let folder = previews.appendingPathComponent(name)
         let process = Process()
         let output = folder.appendingPathComponent("log.txt")
+        let numbers = toldNumbers(), made = numbers == nil ? nil : live?.code
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             FileManager.default.createFile(atPath: output.path, contents: nil)
             let log = try FileHandle(forWritingTo: output)
-            process.executableURL = program
+            process.executableURL = numbers == nil ? program : liveProgram
             process.currentDirectoryURL = project.folder
-            process.arguments = try arguments(values, folder, draft: draft)
+            process.arguments = try arguments(values, folder, draft: draft, numbers: numbers)
             process.standardOutput = log
             process.standardError = log
             process.terminationHandler = { [self] _ in
-                queue.async { self.finished(values, draft, turn, name, folder, output) }
+                queue.async { self.finished(values, draft, turn, name, folder, output, made) }
             }
             try process.run()
             child = process
@@ -602,7 +630,8 @@ final class Server<D: Design>: @unchecked Sendable {
         }
     }
 
-    private func finished(_ values: [String: Double], _ draft: Bool, _ turn: Int, _ name: String, _ folder: URL, _ log: URL) {
+    // made: the code of the live program, when that built it
+    private func finished(_ values: [String: Double], _ draft: Bool, _ turn: Int, _ name: String, _ folder: URL, _ log: URL, _ made: LiveCode?) {
         guard turn == generation else {
             try? FileManager.default.removeItem(at: folder)
             return
@@ -611,9 +640,12 @@ final class Server<D: Design>: @unchecked Sendable {
         stage = nil
         guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("report.json").path) else {
             let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-            failure = text.split(separator: "\n").last { $0.hasPrefix("FAILED: ") }.map { String($0.dropFirst(8)) } ?? "The build crashed"
+            let said = text.split(separator: "\n").last { $0.hasPrefix("FAILED: ") }.map { String($0.dropFirst(8)) }
+            if made != nil, said == "\(BuildError(cantBeTold))", waitForCompile() { return }
+            failure = said ?? "The build crashed"
             return
         }
+        if let made { placeCalls(folder, made) }
         if let report = try? JSONDecoder().decode(Report.self, from: Data(contentsOf: folder.appendingPathComponent("report.json"))) {
             timings[draft] = report.steps
         }
@@ -622,6 +654,32 @@ final class Server<D: Design>: @unchecked Sendable {
         shownCurrent = building
         if let old, old.path.hasPrefix(previews.path) { removeLater(old) }
         if draft { start(values, draft: false, turn) }
+    }
+
+    // The live program's code is longer on the lines with numbers, and may be spaced otherwise, so where it says a part's
+    // colour and material are written isn't where they are in the files
+    private func placeCalls(_ folder: URL, _ made: LiveCode) {
+        guard var report = try? JSONDecoder().decode(Report.self, from: Data(contentsOf: folder.appendingPathComponent("report.json"))) else { return }
+        let now = LiveCode(texts())
+        func place(_ file: String?, _ line: Int?, _ column: Int?) -> (line: Int, column: Int)? {
+            guard let file, let line, let column else { return nil }
+            return made.place(file, line: line, column: column, in: now)
+        }
+        func placed(_ part: Report.Part) -> Report.Part {
+            var part = part
+            if var paint = part.paint, let at = place(paint.file, paint.line, paint.column) {
+                (paint.line, paint.column) = (at.line, at.column)
+                part.paint = paint
+            }
+            if var material = part.material, let at = place(material.file, material.line, material.column) {
+                (material.line, material.column) = (at.line, at.column)
+                part.material = material
+            }
+            return part
+        }
+        report.parts = report.parts.map(placed)
+        report.references = report.references.map(placed)
+        try? report.write(to: folder)
     }
 
     // MARK: - what a size changes
@@ -679,16 +737,12 @@ final class Server<D: Design>: @unchecked Sendable {
 
     private func sample(_ asked: Try, _ folder: URL, _ done: @escaping @Sendable (Bool) -> Void) -> Process? {
         let process = Process()
+        let numbers = asked.numbers ?? toldNumbers()
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            process.executableURL = asked.numbers == nil ? program : liveProgram
+            process.executableURL = numbers == nil ? program : liveProgram
             process.currentDirectoryURL = project.folder
-            process.arguments = try arguments(asked.values, folder, draft: true)
-            if let numbers = asked.numbers {
-                let file = folder.appendingPathComponent("numbers.json")
-                try JSONEncoder().encode(numbers).write(to: file)
-                process.arguments? += ["--numbers", file.path]
-            }
+            process.arguments = try arguments(asked.values, folder, draft: true, numbers: numbers)
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             process.terminationHandler = { [self] _ in
@@ -959,7 +1013,8 @@ final class Server<D: Design>: @unchecked Sendable {
     // edges clicked. One at a time: a new click stops the one before.
     private func pick(_ asked: PickBody, _ connection: NWConnection) {
         stopPicking(409)
-        guard stage != "code", codeError == nil else { return send(connection, 409, "text/plain", Data("compiling".utf8)) }
+        // only the model's own program picks, and it may still be of the code before a constant changed
+        guard stage != "code", codeError == nil, latest.differsOnlyInSizes(from: compiled) else { return send(connection, 409, "text/plain", Data("compiling".utf8)) }
         let sizes = SketchRequest(values: asked.values, defaults: latest.changes(from: compiled), only: [asked.pick.part])
         guard var lines = try? JSONEncoder().encode(sizes), let clicked = try? JSONEncoder().encode(asked.pick) else {
             return send(connection, 400, "text/plain", Data("bad request".utf8))

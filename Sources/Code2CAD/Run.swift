@@ -22,7 +22,7 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
         let file = value("--params")
         let defaults = value("--defaults")  // sizes in newer code than this program
         let only = try value("--only").map { Set(try JSONDecoder().decode([String].self, from: Data(contentsOf: $0))) }
-        // told to a program made of LiveCode, as for a preview: numbers in the code that are others
+        // told to a program made of LiveCode: numbers in the code that are others
         if let told = try value("--numbers").map({ try JSONDecoder().decode([String: String].self, from: Data(contentsOf: $0)) }) {
             guard let numbers else { throw BuildError("this program can't be told numbers") }
             numbers.tell(Dictionary(told.map { (Int($0.key) ?? -1, $0.value) }, uniquingKeysWith: { a, _ in a }))
@@ -46,7 +46,7 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
             let report = try build(model, standard: standard, config: try Config.load(place.folder), requirements: scan.requirements, constants: scan.constants, colors: scan.colors, structs: ModelRoot.files(of: texts), into: out, draft: draft, only: only, launched: launched)
             if numbers?.missed() == true {
                 try? FileManager.default.removeItem(at: out.appendingPathComponent("report.json"))  // it says a build is done
-                throw BuildError("a whole number in the code can't be tried as a decimal one")
+                throw BuildError(cantBeTold)
             }
             for part in report.parts { print("\(part.name): \(mm(part.volume)) cm3") }
             for line in report.info { print(line) }
@@ -87,6 +87,9 @@ private struct SketchRequest: Decodable {
     let numbers: [String: String]?  // told to a program made of LiveCode: the numbers that are others in newer code, by their place
 }
 
+// a program made of LiveCode says so of a number that only a compile can change
+let cantBeTold = "a whole number in the code can't be tried as a decimal one"
+
 // how a program made of LiveCode is told the numbers in newer code
 public struct ToldNumbers {
     let tell: ([Int: String]) -> Void
@@ -109,7 +112,7 @@ private func sketch<D: Design>(_ design: D.Type, _ numbers: ToldNumbers?) -> Nev
             let standard = try D(values: request.defaults ?? [:], checked: false)
             let model = try D(values: request.values, on: standard)
             let preview = model.preview(only: request.only.map(Set.init)) ?? #"{"none":true}"#
-            if numbers?.missed() == true { throw BuildError("a whole number in the code can't be tried as a decimal one") }
+            if numbers?.missed() == true { throw BuildError(cantBeTold) }
             answer(preview)
         } catch {
             let text = String(decoding: (try? JSONEncoder().encode(["error": "\(error)"])) ?? Data(), as: UTF8.self)

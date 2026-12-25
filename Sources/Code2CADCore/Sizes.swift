@@ -131,7 +131,7 @@ nonisolated(unsafe) private let typedSizeLine = /^\s*(?:(?:public|private|filepr
 nonisolated(unsafe) private let countLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+):\s*Int\s*=\s*(-?[0-9]+)(?![0-9_.])/
 nonisolated(unsafe) private let untypedSizeLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+)\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)\s*(?:\/\/.*)?$/
 nonisolated(unsafe) private let boolLine = /^\s*(?:(public|private|fileprivate|internal)\s+)?var\s+(\w+)(?:\s*:\s*Bool)?\s*=\s*(true|false)\s*(?:\/\/.*)?$/
-nonisolated(unsafe) private let letCADImport = /(?m)^\s*(?:@\w+\s+)*import\s+(?:LetCAD|Parts)\b/
+nonisolated(unsafe) let letCADImport = /(?m)^\s*(?:@\w+\s+)*import\s+(?:LetCAD|Parts)\b/
 
 // a `var` that holds a Double, an Int or a Bool, with its name and value. Without a type, a whole number is a Double only where
 // LetCAD is imported: elsewhere Swift makes `var side = 34` an Int nobody asked for, so it gets no slider

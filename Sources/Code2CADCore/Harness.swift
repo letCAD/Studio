@@ -9,7 +9,7 @@ public struct Project: Sendable {
     public var harness: URL { root.appendingPathComponent(".build/code2cad-harness") }
     public var runnerName: String { "code2cad-runner-\(module)" }
     public var runner: URL { harness.appendingPathComponent(".build/debug/\(runnerName)") }
-    // the same model with the numbers in its code asked for, only for the instant preview, see LiveCode
+    // the same model with the numbers in its code asked for, for the instant preview and builds that don't wait for a compile, see LiveCode
     var liveModule: String { "\(module)_Live" }
     public var liveName: String { "code2cad-live-\(module)" }
     public var live: URL { harness.appendingPathComponent(".build/debug/\(liveName)") }
@@ -184,7 +184,16 @@ public struct LiveSource: Sendable {
     let main: String  // its sizes and how they're reached
 
     // another program isn't needed for the other code
-    public func covers(_ other: LiveSource) -> Bool { main == other.main && code.changes(to: other.code) != nil }
+    public func covers(_ other: LiveSource) -> Bool { sameSizes(as: other) && code.changes(to: other.code) != nil }
+
+    // what this program is told to build the other code, nil when that has to be compiled
+    public func numbers(toBuild other: LiveSource) -> [Int: String]? { sameSizes(as: other) ? code.numbers(toBuild: other.code) : nil }
+
+    // the colours in it are only compared with the program's own, and repainted without a build
+    private func sameSizes(as other: LiveSource) -> Bool {
+        func plain(_ main: String) -> String { main.replacing(/: 0x[0-9A-Fa-f]{6}\b/, with: "") }
+        return plain(main) == plain(other.main)
+    }
 }
 
 public func liveSource(_ project: Project, code2cad: URL) throws -> LiveSource {
