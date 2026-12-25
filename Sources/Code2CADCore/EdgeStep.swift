@@ -74,8 +74,8 @@ public struct EdgeStep {
     }
 
     // a line of its own after the struct's last size, else after its colour and constants, else at its top. It has a
-    // value, so calls such as `Cup(radius: 17)` go on without it
-    static func declare(_ name: String, _ number: String, _ range: String, in owner: String, _ files: [(path: String, text: String)]) -> (file: String, change: FileEdit.Change)? {
+    // value, so calls such as `Cup(radius: 17)` go on without it. Without a range it is a `let`, after the constants first
+    static func declare(_ name: String, _ number: String, _ range: String?, whole isWhole: Bool = false, in owner: String, _ files: [(path: String, text: String)]) -> (file: String, change: FileEdit.Change)? {
         let found = files.flatMap { file in types(masked(file.text)).filter { $0.name == owner && $0.isStruct && $0.close > $0.open }.map { (file, $0) } }
         guard found.count == 1 else { return nil }
         let (file, type) = found[0], end = file.text.contains("\r\n") ? "\r\n" : "\n"
@@ -83,7 +83,7 @@ public struct EdgeStep {
         func line(_ at: Int) -> Int { file.text.utf16.prefix(at).count { $0 == 10 } }
         let top = line(type.open), inside = top + 1..<max(top + 1, line(type.close))
         let whole = file.text.contains(letCADImport)
-        let code = "var \(name) = \(whole || number.contains(".") ? number : number + ".0")  // \(range)"
+        let code = "\(range == nil ? "let" : "var") \(name)\(isWhole ? ": Int" : "") = \(whole || isWhole || number.contains(".") ? number : number + ".0")\(range.map { "  // \($0)" } ?? "")"
         func after(_ i: Int, _ new: [String]) -> (String, FileEdit.Change) {
             var at = lines[...i].reduce(0) { $0 + $1.utf8.count + 1 } - 1
             if lines[i].utf8.last == 13 { at -= 1 }
@@ -94,7 +94,8 @@ public struct EdgeStep {
         let sizes = scan.marks.filter { $0.owner == owner && !$0.advanced }.map(\.line)
         let others = scan.constants.filter { $0.group == owner }.map(\.line) + scan.colors.filter { $0.isProperty(of: owner) }.map(\.line)
             + inside.filter { lines[$0].contains(/^\s*(?:let|var)\s+material\b[^{]*$/) }
-        if let last = sizes.filter(inside.contains).max() ?? others.filter(inside.contains).max() { return after(last, [indent(lines[last]) + code]) }
+        let places = [sizes, others].map { $0.filter(inside.contains).max() }
+        if let last = range == nil ? places[1] ?? places[0] : places[0] ?? places[1] { return after(last, [indent(lines[last]) + code]) }
         // the brace ends its line
         guard !inside.isEmpty, masked(file.text).components(separatedBy: "\n")[top].trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("{") else { return nil }
         let new = indent(lines[top]) + "    " + code

@@ -2409,18 +2409,76 @@ function editNumber(number) {
     place, shown, typed: number.closest('div').textContent.includes(': Double = '),
     put: input => number.replaceWith(input),
     back: (input, text) => { number.textContent = text; input.replaceWith(number); },
+    naming: true,
   });
+}
+
+// a number of the code that isn't a size yet: a button under it to give it a name, there once the server says that it can have one
+function codeName(place, input, done) {
+  const pop = Object.assign(document.createElement('div'), { id: 'code-slider', hidden: true });
+  const button = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Name it…', title: 'Gives this number a name, such as let rounding = 3' });
+  pop.append(button);
+  post('/name', place).then(async reply => { if (reply.ok && pop.isConnected) { pop.look = await reply.json(); pop.hidden = false; put(); } }).catch(() => {});
+  pop.addEventListener('pointerdown', () => { pop.held = true; }, true);
+  button.onclick = async () => { const at = input.getBoundingClientRect(); await done(); nameNumber(place, pop.look, at); };
+  pop.follow = () => {};
+  const put = () => {
+    const at = input.getBoundingClientRect();
+    Object.assign(pop.style, { left: `${Math.max(8, Math.min(at.left - 8, innerWidth - pop.offsetWidth - 8))}px`, top: `${at.bottom + 6}px` });
+  };
+  const release = e => { if (!pop.contains(e.target)) pop.held = false; };
+  addEventListener('pointerup', release, true);
+  $('source').addEventListener('scroll', put);
+  pop.close = () => { pop.remove(); removeEventListener('pointerup', release, true); $('source').removeEventListener('scroll', put); };
+  document.body.append(pop);
+  return pop;
+}
+
+// asks for the name, and whether the same number elsewhere in the struct is the same size
+async function nameNumber(place, look, at) {
+  const element = (tag, props, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
+  const reply = await post('/name', place).catch(() => undefined);  // as it is now, if another number was typed first
+  if (reply?.ok) look = await reply.json();
+  const input = element('input', { value: look.name, ariaLabel: 'Name', spellcheck: false, autocapitalize: 'off' });
+  const slider = element('input', { type: 'checkbox' }), problem = element('p', { className: 'bad', role: 'status', hidden: true });
+  const others = look.others.map(o => ({ place: o.place, box: element('input', { type: 'checkbox' }), text: o.text }));
+  const form = element('form', { id: 'name-it', ariaLabel: 'Name this number' },
+    element('div', {}, input, element('label', { title: 'Writes a var with a range instead of a let' }, slider, ' Slider'), element('button', { type: 'submit', textContent: 'Name it' })),
+    ...(look.known.length ? [element('div', {}, element('span', { textContent: `Or is it ${look.owner}’s` }), ...look.known.map(name => element('button', { type: 'button', textContent: name, onclick() { input.value = name; known(); input.focus(); } })))] : []),
+    ...(others.length ? [element('fieldset', {}, element('legend', { textContent: 'Is it the same size here?' }),
+      ...others.map(o => element('label', {}, o.box, element('small', { textContent: o.place.line + 1 }), element('code', { textContent: o.text, title: o.text }))))] : []), problem);
+  const known = () => { slider.closest('label').hidden = look.known.includes(input.value.trim()); };
+  const close = () => { form.remove(); removeEventListener('pointerdown', outside, true); };
+  const outside = e => { if (!form.contains(e.target)) close(); };
+  form.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  input.oninput = known;
+  let busy = false;
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (busy) return;
+    busy = true;
+    const wrong = await writeShape('/name', { ...place, name: input.value.trim(), slider: slider.checked && !look.known.includes(input.value.trim()), also: others.filter(o => o.box.checked).map(o => o.place) });
+    busy = false;
+    if (!wrong) return close();
+    [problem.textContent, problem.hidden] = [wrong, false];
+  };
+  known();
+  document.querySelector('#name-it')?.remove();
+  document.body.append(form);
+  Object.assign(form.style, { left: `${Math.max(8, Math.min(at.left - 8, innerWidth - form.offsetWidth - 8))}px`, top: `${Math.max(8, Math.min(at.bottom + 6, innerHeight - form.offsetHeight - 8))}px` });
+  addEventListener('pointerdown', outside, true);
+  input.select();
 }
 
 // a number of the code, typed in a field that `put` places and `back` takes away, with the text to show in its place.
 // place: { file, line, column, old }, old as the file has it; typed: it says it is a Double; follow is told what is typed
-function openNumber({ place, shown, typed, put, back, follow }) {
+function openNumber({ place, shown, typed, put, back, follow, naming }) {
   const { old } = place;
   const input = Object.assign(document.createElement('input'), { value: shown, inputMode: 'decimal', ariaLabel: `New value for ${shown}` });
   const fit = () => { input.style.width = `${input.value.length + 2}ch`; follow?.(input.value); if (trying) sketch(true); };
   const key = [...inputs.keys()].find(k => { const p = placeOf(k); return p?.file === place.file && p.line === place.line; });
   const size = key && inputs.get(key);
-  const pop = !size || size.box ? null : size.choices ? codeChoices(size, input, () => fit()) : codeSlider(size, input, () => fit());
+  const pop = !size && naming ? codeName({ file: place.file, line: place.line, column: place.column }, input, () => close(input.value !== shown)) : !size || size.box ? null : size.choices ? codeChoices(size, input, () => fit()) : codeSlider(size, input, () => fit());
   let open = true;
   editing = true;
   notice = '';
