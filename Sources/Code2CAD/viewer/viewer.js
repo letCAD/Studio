@@ -1691,7 +1691,7 @@ async function poll() {
     findChanges();
     const stale = report && report.values.some(v => Number(inputs.get(v.key).number.value) !== v.value);
     const status = $('status');
-    status.className = building ? 'busy' : error ? 'bad' : '';
+    status.className = building ? 'busy' : error || report?.problems.length ? 'bad' : '';
     status.textContent = building === 'code' ? (sketchView.tree ? 'Instant preview shown, compiling your code…' : 'Compiling your code…')
       : building === 'draft' ? (sketchView.tree ? 'Instant preview shown, building draft…' : 'Building draft…')
       : building ? `${sketchView.tree ? 'Instant preview' : 'Draft'} shown, exact model: ${step ? step.label.replace(/^./, c => c.toLowerCase()) + (step.total > 1 ? ` ${Math.min(step.done + 1, step.total)}/${step.total}` : '') : 'building'}…`
