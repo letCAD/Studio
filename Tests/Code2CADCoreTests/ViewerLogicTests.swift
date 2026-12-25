@@ -360,6 +360,10 @@ private let model = """
 
     @Test func glslAsTheBrowserHadIt() throws {
         let compiled = SketchShader.compile(try JSONDecoder().decode(SketchNode.self, from: Data(tree.utf8)))
+        for empty in [#"{"op":"extrude","points":[],"h":5}"#, #"{"op":"revolve","points":[]}"#, #"{"op":"loft","z":[0,5],"sections":[[],[]]}"#] {
+            let nothing = SketchShader.compile(try JSONDecoder().decode(SketchNode.self, from: Data(empty.utf8)))
+            #expect(nothing.numbers.allSatisfy(\.isFinite) && nothing.source.contains("return 1e5;"))
+        }
         #expect(compiled.source == "float n1(vec3 p) {\n  return sdBox(xf(0, p), vec3(U[3].x, U[3].y, U[3].z), vec3(U[3].w, U[4].x, U[4].y));\n}\n"
             + "float n3(vec3 p) {\n  return sdCylinder(xf(5, p), U[8].x, U[8].y, U[8].z, U[8].w);\n}\n"
             + "float n0(vec3 p) {\n  float d = n1(p); return d > 0.5 ? d : max(d, -n3(p));\n}\nfloat shape(vec3 p) { return n0(p); }")

@@ -71,7 +71,7 @@ public enum SketchShader {
         let main = compiler.node(root, identity)
         while compiler.numbers.count % 4 != 0 || compiler.numbers.isEmpty { compiler.numbers.append(0) }
         let shape = compiler.metal ? "float shape(float3 p, constant float4* U) { return \(main)(p, U); }" : "float shape(vec3 p) { return \(main)(p); }"
-        return Compiled(source: compiler.functions.joined(separator: "\n") + "\n" + shape, numbers: compiler.numbers.map(Float.init))
+        return Compiled(source: compiler.functions.joined(separator: "\n") + "\n" + shape, numbers: compiler.numbers.map { Float($0).isFinite ? Float($0) : 0 })  // JSON has no infinity, and writing one stops the program
     }
 
     // MARK: - moves, as 3 rows of [rotation | translation]
@@ -181,6 +181,9 @@ public enum SketchShader {
             count += 1
             var body: String
             switch n.op {
+            // an outline that can't be made has no points: there is nothing there
+            case "extrude" where (n.points ?? []).count < 6, "revolve" where (n.points ?? []).count < 6, "loft" where n.sections?.contains { $0.count < 6 } ?? true:
+                body = "return 1e5;"
             case "box":
                 let s = n.size ?? [0, 0, 0], round = n.round ?? [0, 0, 0]
                 let at = move(inverse(frame))
