@@ -93,6 +93,9 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         a.clashes = []
         report.focus = only.sorted()
     }
+    // the build goes on without a part whose sketch can't be made, so its checks alone would all pass
+    (report.problems, a.notes) = UnsolvedSketches(preview: model.preview(only: only)).sort(a.notes)
+    if only == nil, a.parts.isEmpty, a.references.isEmpty { report.problems.append("no part was made") }
     let paints = model.paints(only: only), materials = model.materials(only: only)
     finish("shapes")
     report.title = config.title ?? a.title ?? "code2CAD"
