@@ -1320,6 +1320,20 @@ final class Server<D: Design>: @unchecked Sendable {
         } catch { refuse("\(error)") }
     }
 
+    // The number clicked in the code gets a name, see NameStep. Without one it says what it could be called, and where else it is
+    private func name(_ asked: NameRequest, _ connection: NWConnection) {
+        let folder = fromRoot(sources) + "/", files = codeFiles().compactMap(sameBytes)
+        let place = NameStep.Place(file: folder + asked.file, line: asked.line, column: asked.column)
+        do {
+            guard let name = asked.name else {
+                return send(connection, 200, "application/json", (try? JSONEncoder().encode(NameStep.look(place, in: files))) ?? Data())
+            }
+            let made = try NameStep.edits(place, name: name, slider: asked.slider == true, also: asked.also ?? [], in: files)
+            if let problem = change(made.edits, parts: [:]) { throw ConfigError(problem) }
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(BevelAnswer(edits: made.edits, file: (made.file as NSString).lastPathComponent, find: made.find))) ?? Data())
+        } catch { send(connection, 409, "text/plain; charset=utf-8", Data("\(error)".utf8)) }
+    }
+
     // A language model writes or changes the code, see Asker. The page has saved what was typed first
     private func ask(_ prompt: String, _ connection: NWConnection) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
@@ -1638,6 +1652,11 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             hole(asked, connection)
+        case ("POST", "/name"):
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(NameRequest.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            name(asked, connection)
         case ("POST", "/edits"):
             // undoes such a change, or makes it again
             guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(EditsRequest.self, from: body) else {
@@ -1755,6 +1774,14 @@ private struct BevelRequest: Decodable {
 private struct HoleRequest: Decodable {
     let owner: String
     let hole: HoleStep.Hole?
+}
+
+private struct NameRequest: Decodable {
+    let file: String
+    let line, column: Int
+    let name: String?
+    let slider: Bool?
+    let also: [NameStep.Place]?
 }
 
 private struct BevelAnswer: Encodable {
