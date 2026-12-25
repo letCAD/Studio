@@ -201,6 +201,17 @@ import Testing
         #expect(scan.constants[1].line == 3 && Set(scan.constants.map(\.key)).count == scan.constants.count)
     }
 
+    // what the 3D view tries to find what a constant changes
+    @Test func constantsTakeANumberCloseToTheirs() {
+        let code = "import LetCAD\nstruct Clip: Solid {\n    let wall = 3, foot: Double = 6.5  // mm\n}"
+        let constants = scanSizes(["Clip.swift": code]).constants
+        #expect(constants.map(\.field) == ["wall", "foot"])
+        #expect(constants[0].nudged() == ["3.4500", "2.5500", "4", "2"])
+        #expect(constants[0].setting("3.45", in: code) == code.replacingOccurrences(of: "wall = 3", with: "wall = 3.45"))
+        #expect(constants[1].setting("6.9", in: code) == code.replacingOccurrences(of: "= 6.5", with: "= 6.9"))
+        #expect(constants[0].setting("4", in: "import LetCAD") == nil)
+    }
+
     @Test func bracesInTextAndCommentsDontEndAType() {
         let scan = scanSizes(["Text.swift": """
             struct Text

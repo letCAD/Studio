@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { SketchView } from './sketch.js';
-import { drawnSketches } from './drawn.js';
+import { declaration, drawnSketches } from './drawn.js';
+import { influence } from './influence.js';
 import { creases, edgeLines, lineColor, strengths } from './edges.js';
 import { picking } from './pick.js';
 import { testing } from './test.js';
@@ -60,6 +61,7 @@ new ResizeObserver(() => {
   redraw();
 }).observe(renderer.domElement.parentElement);
 
+let sizeNames;  // the constants and variables on the model, made further down
 let drawnAt = 0;  // when the last frame was drawn, 0 if nothing changed since
 renderer.setAnimationLoop(now => {
   if (drawnAt) keepUp(now - drawnAt);
@@ -67,6 +69,7 @@ renderer.setAnimationLoop(now => {
   if (!dirty) return;
   dirty = false;
   renderer.render(scene, camera);
+  sizeNames?.place();
 });
 
 function look(direction) {
@@ -406,7 +409,7 @@ async function findChanges() {
   drawHint();
   const result = await compareModels(size).catch(() => undefined);
   if (result) found.set(id, result);
-  if (found.size > 80) found.delete(found.keys().next().value);
+  if (found.size > 400) found.delete(found.keys().next().value);
   if (asking !== mine) return;
   asking = undefined;
   if (asked === id) drawMarks(); // without a result the next poll tries again
@@ -415,7 +418,9 @@ let asking;
 
 async function compareModels(key) {
   await new Promise(r => setTimeout(r, 150)); // not for sizes that are only passed
-  if (size !== key) return;
+  if (size === key) return nudged(key);
+}
+async function nudged(key) {
   const reply = await post('/nudge', [key]);
   if (reply.status === 404) return { error: 'Restart the viewer to see what it changes' };
   if (reply.status === 422) return { error: "Couldn't find what it changes" };
@@ -445,7 +450,7 @@ function drawMarks() {
 
 function drawHint() {
   const result = found.get(asked);
-  const label = shown.report?.values.find(v => v.key === size)?.label;
+  const label = [...shown.report?.values ?? [], ...shown.report?.constants ?? []].find(v => v.key === size)?.label;
   $('hint').hidden = !label;
   if (!label) return;
   const labels = [...new Set((result?.parts ?? []).map(c => pieces.find(p => p.name === c.name)?.group.label).filter(Boolean))];
@@ -453,6 +458,44 @@ function drawHint() {
     !result ? 'Finding what it changes…' : result.error ?? (!labels.length ? "Doesn't change the shape right now"
       : `${result.parts[0].moves ? 'Moves' : 'Changes'}: ${labels.join(', ')}`));
 }
+
+// the constants and variables on the model, each where it changes it (see influence.js)
+const shownModel = () => shown.report && !shown.building && [shown.code, shown.report.values.map(v => v.value)];
+sizeNames = influence({
+  camera, redraw, main: document.querySelector('main'), canvas: renderer.domElement,
+  model: () => [
+    ...(shown.report?.values ?? []).map(v => {
+      const n = inputs.get(v.key)?.number.value ?? v.value;
+      return { key: v.key, name: v.field, says: v.label, group: v.group, value: v.toggle ? (Number(n) ? 'on' : 'off') : String(+Number(n).toFixed(3)) };
+    }),
+    ...(shown.report?.constants ?? []).map(c => ({ key: c.key, name: c.field, group: c.group, value: String(+c.value.toFixed(6)), constant: c })),
+  ],
+  state: () => { const now = shownModel(); return now && JSON.stringify(now); },
+  // what one changes, kept with what the eyes in the panel found
+  async find(key) {
+    const now = shownModel(), id = now && JSON.stringify([key, ...now]);
+    if (!id || found.has(id)) return found.get(id);
+    const result = await nudged(key);
+    if (result) { found.set(id, result); if (found.size > 400) found.delete(found.keys().next().value); }
+    return result;
+  },
+  busy: () => !!asking || editing,
+  root: part => pieces.find(p => p.name === part && (tester.shows(p.name) ?? seen(p)))?.root,
+  size: () => bounds,
+  built: () => pieces.length > 0,
+  sees(point) {
+    if ($('axis').value && plane.distanceToPoint(point) < 0) return false;
+    const way = point.clone().sub(camera.position), far = way.length();
+    const ray = new THREE.Raycaster(camera.position, way.normalize(), 0, far - 0.1);
+    return !ray.intersectObjects(pieces.filter(p => p.group.clear < 0.3 && (tester.shows(p.name) ?? seen(p))).map(p => p.solid), false).some(h => !$('axis').value || plane.distanceToPoint(h.point) >= 0);
+  },
+  point(key, left) { if (key || !left || size === left) pointAt(key); },
+  open(item, anchor) {
+    const c = item.constant, place = c ? undefined : placeOf(item.key), file = c?.file ?? place?.file;
+    const at = c ? code.has(file) && { file, ...declaration(code.get(file).split('\n'), c.line, c.field) } : place;
+    if (at && at.line !== undefined) editPlace({ at, name: item.name, over: true, anchor, within: document.querySelector('main'), hold: on => { item.label.style.visibility = on ? 'hidden' : ''; } });
+  },
+});
 
 function hitAt(e) {
   const r = renderer.domElement.getBoundingClientRect();
@@ -1288,6 +1331,7 @@ function committedSizes() {
 
 function mark() {
   const now = current();
+  sizeNames.values();
   for (const [key, i] of inputs) {
     const base = committed(key);
     i.row.classList.toggle('changed', Number(i.number.value) !== base);
@@ -1505,11 +1549,68 @@ const builtAsShown = report => codeBuilt && report.values.every(v => Number(inpu
 // the 2D sketches come with the preview, and are asked for alone when nothing in 3D needs drawing: after a build or a compile
 const drawn = drawnSketches({
   ask: () => askDrawn(),
-  look: (file, line) => {
-    const text = (drafts.get(file)?.text ?? code.get(file))?.split('\n')[line - 1]?.trim();
-    if (text) { toggleCode(true); showCode(file, text); }
-  },
+  text: (file, line) => code.get(file)?.split('\n')[line - 1],
+  look: (file, line) => drawnLook(file, line),
+  edit: size => editDrawn(size),
 });
+function drawnLook(file, line) {
+  const text = code.get(file)?.split('\n')[line - 1]?.trim();  // as it was compiled; found again in what is typed since
+  if (text) { toggleCode(true); showCode(file, text, line - 1); }
+}
+
+// a size clicked on the sketch: the line that sets it is shown in the code, and its number is typed on the sketch
+function editDrawn({ name, number, file, line, column, value, over, anchor, hold }) {
+  let at = name ? undefined : { file, line: line - 1, column, old: number };
+  if (name && code.has(file)) {
+    const here = declaration(code.get(file).split('\n'), line - 1, name);
+    if (here) at = { file, ...here };
+    else {  // in another file: its type's other half, or outside any type. Only when no two have it
+      const others = [...code].flatMap(([other, text]) => text.split('\n').flatMap((l, n) => {
+        const found = new RegExp(`\\b(let|var)\\s[^/]*(?<![\\p{L}\\p{N}_.])${name}\\s*[:=]`, 'u').test(l) && declaration(l.split('\n'), 0, name);
+        return found ? [{ ...found, file: other, line: n }] : [];
+      }));
+      if (others.length === 1) at = others[0];
+    }
+  }
+  if (!at || !code.has(at.file)) return drawnLook(file, line);
+  editPlace({ at, name, value, over, anchor, hold, within: $('drawn') });
+}
+
+// shows a line of the code and opens a field for its number, at = { file, line, column, old } from 0, `old` when it is one, over the
+// box that `anchor` gives or under it
+function editPlace({ at, name, value, over, anchor, hold, within }) {
+  const text = code.get(at.file).split('\n')[at.line];
+  toggleCode(true);
+  showCode(at.file, text.trim(), at.line);
+  if (!at.old || !/^\d/.test(at.old) || editing || drafts.size) return;  // worked out from others, or there is typed code to save first
+  const key = [...inputs.keys()].find(k => { const p = placeOf(k); return p?.file === at.file && p.line === at.line; });
+  const size = key && inputs.get(key), now = size && Number(size.number.value) !== Number(at.old) ? size.number.value : at.old;
+  // the model was given another value than the one written there: changing it would do nothing
+  if (value !== undefined && Math.abs(Number(now) - value) > 2e-3) return;
+  // two frames: the drawing takes its new width when the code comes in beside it
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const box = anchor(), panel = within.getBoundingClientRect();
+    if (!box || editing) return;
+    const field = Object.assign(document.createElement('label'), { className: 'drawn-edit' });
+    if (name) field.append(Object.assign(document.createElement('span'), { textContent: `${name} =` }));
+    const row = $('source').children[at.line], shown = row?.querySelector(`:is(var, b)[data-column="${at.column}"]`);
+    openNumber({
+      place: { file: at.file, line: at.line, column: at.column, old: at.old }, shown: now, typed: text.includes(': Double = '),
+      put(input) {
+        field.append(input);
+        within.append(field);
+        input.style.width = `${input.value.length + 2}ch`;
+        const { width, height } = field.getBoundingClientRect();
+        const left = box.left + (box.width - width) / 2 - panel.left, top = (over ? box.top + (box.height - height) / 2 : box.bottom + 4) - panel.top;
+        field.style.left = `${Math.max(6, Math.min(left, panel.width - width - 6))}px`;
+        field.style.top = `${Math.max(6, Math.min(top, panel.height - height - 6))}px`;
+        hold(true);
+      },
+      follow(text) { if (shown) shown.textContent = text; },  // the code says what is typed too
+      back(input, text) { if (shown) shown.textContent = text; field.remove(); hold(false); },
+    });
+  }));
+}
 let asksDrawn = 0, drawnTurn = 0, drawnShown = 0;
 
 async function askSketch() {
@@ -1689,6 +1790,7 @@ async function poll() {
     tester.state(state);
     asker.state(state);
     findChanges();
+    sizeNames.update();
     const stale = report && report.values.some(v => Number(inputs.get(v.key).number.value) !== v.value);
     const status = $('status');
     status.className = building ? 'busy' : error ? 'bad' : '';
@@ -1715,6 +1817,7 @@ let gitLines = new Map(); // file name: lines added, changed and deleted since t
 let code = new Map();
 let shownFile;
 let shownLine; // text to look for, so it survives edits above it
+let shownNear; // [that text, the line it was on], when several lines have it
 let wrong; // [file, line number] of a compile error
 
 // a commit doesn't change the files, so look again when coming back to the page
@@ -1854,7 +1957,11 @@ function drawCode(scroll) {
   const draft = drafts.get(shownFile);
   typingAt = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null;  // kept if the text is set again
   const lines = (draft?.text ?? code.get(shownFile) ?? others.get(shownFile)?.text ?? '').trimEnd().split('\n');
-  const on = shownLine ? lines.findIndex(l => l.includes(shownLine)) : -1;
+  let on = shownLine ? lines.findIndex(l => l.includes(shownLine)) : -1;
+  if (on >= 0 && shownNear?.[0] === shownLine) {
+    const off = i => Math.abs(i - shownNear[1]);
+    lines.forEach((l, i) => { if (l.trim() === shownLine && (lines[on].trim() !== shownLine || off(i) < off(on))) on = i; });
+  }
   const git = draft ? null : gitLines.get(shownFile) ?? others.get(shownFile)?.git;  // its lines are the saved file's
   const rows = lines.map((text, i) => {
     const row = document.createElement('div');
@@ -1890,8 +1997,10 @@ function drawCode(scroll) {
   $('source').scrollTo({ left: 0, top: target ? target.offsetTop - $('source').offsetTop - $('source').clientHeight / 3 : 0 });
 }
 
-function showCode(file, line) {
-  if (file === shownFile && line === shownLine) return;
+// near: the number of the line, from 0, when it is known; then it is scrolled to again too
+function showCode(file, line, near) {
+  if (file === shownFile && line === shownLine && near === undefined) return;
+  shownNear = near === undefined ? undefined : [line, near];
   [shownFile, shownLine] = [file, line];
   drawCode('.on');
 }
@@ -2166,9 +2275,19 @@ function editNumber(number) {
   const shown = number.textContent;
   const old = number.dataset.file ?? shown; // in the file
   const place = { file: shownFile, line: [...$('source').children].indexOf(number.closest('div')), column: Number(number.dataset.column), old };
-  const typed = number.closest('div').textContent.includes(': Double = ');
+  openNumber({
+    place, shown, typed: number.closest('div').textContent.includes(': Double = '),
+    put: input => number.replaceWith(input),
+    back: (input, text) => { number.textContent = text; input.replaceWith(number); },
+  });
+}
+
+// a number of the code, typed in a field that `put` places and `back` takes away, with the text to show in its place.
+// place: { file, line, column, old }, old as the file has it; typed: it says it is a Double; follow is told what is typed
+function openNumber({ place, shown, typed, put, back, follow }) {
+  const { old } = place;
   const input = Object.assign(document.createElement('input'), { value: shown, inputMode: 'decimal', ariaLabel: `New value for ${shown}` });
-  const fit = () => { input.style.width = `${input.value.length + 2}ch`; if (trying) sketch(true); };
+  const fit = () => { input.style.width = `${input.value.length + 2}ch`; follow?.(input.value); if (trying) sketch(true); };
   const key = [...inputs.keys()].find(k => { const p = placeOf(k); return p?.file === place.file && p.line === place.line; });
   const size = key && inputs.get(key);
   const pop = !size || size.box ? null : size.choices ? codeChoices(size, input, () => fit()) : codeSlider(size, input, () => fit());
@@ -2199,14 +2318,15 @@ function editNumber(number) {
     const change = keep && text !== old;
     const valid = isNumber(text);
     if (!change || !valid) sketch(true);  // back to the code as it is
-    number.textContent = change && valid ? text : shown;
-    input.replaceWith(number);
+    back(input, change && valid ? text : shown);
     editing = false;
     if (change && !valid) notice = `"${input.value}" is not a positive ${size?.whole ? 'whole ' : ''}number, the code still says ${old}`;
     if (change && valid) {
       const edit = { ...place, new: text };
+      const line = () => code.get(place.file).split('\n')[place.line], before = line();
+      const highlit = shownFile === place.file && before.trim() === shownLine;
       if (await saveNumbers([edit])) keepHistory([...history.undo, [edit]], []);
-      else number.textContent = shown;
+      if (highlit) { shownLine = line().trim(); shownNear = [shownLine, place.line]; }  // the same line, as it is now
       drawLater = true;
     }
     if (drawLater || !editor.isConnected) { drawLater = false; drawCode(); }
@@ -2229,7 +2349,7 @@ function editNumber(number) {
     fit();
     pop?.follow();
   };
-  number.replaceWith(input);
+  put(input);
   fit();
   trying = attempt;
   input.select();
@@ -2614,6 +2734,7 @@ function forget() {
   openAdvanced.clear();
   $('sizes').replaceChildren();
   drawConstants([]);
+  sizeNames.clear();
   definitions = lastSeen = shownId = undefined;
   edited = waiting = holding = false;
   shown = {};
