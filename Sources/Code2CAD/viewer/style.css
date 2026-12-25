@@ -615,12 +615,12 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 #pick-note.bad { border-left-color: #dc2626; }
 #pick-note[hidden] { display: none; }
 .segmented button[aria-pressed=true] { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line); }
-:is(#bevel, #hole) { position: absolute; z-index: 2; bottom: 14px; left: 62px; right: 140px; margin: 0 auto; width: fit-content; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-left: 3px solid #f97316; border-radius: 10px; background: var(--panel); backdrop-filter: blur(12px); box-shadow: var(--shadow); font-size: 12.5px; }
-:is(#bevel, #hole)[hidden] { display: none; }
-:is(#bevel, #hole) p { margin: 0 4px 0 0; max-width: 360px; overflow-wrap: anywhere; }
-:is(#bevel, #hole) p.bad { color: light-dark(#b91c1c, #f87171); }
-:is(#bevel, #hole) button { height: 28px; padding: 0 10px; }
-:is(#bevel, #hole) input[type=number] { width: 58px; height: 28px; }
+:is(#bevel, #hole, #move) { position: absolute; z-index: 2; bottom: 14px; left: 62px; right: 140px; margin: 0 auto; width: fit-content; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-left: 3px solid #f97316; border-radius: 10px; background: var(--panel); backdrop-filter: blur(12px); box-shadow: var(--shadow); font-size: 12.5px; }
+:is(#bevel, #hole, #move)[hidden] { display: none; }
+:is(#bevel, #hole, #move) p { margin: 0 4px 0 0; max-width: 360px; overflow-wrap: anywhere; }
+:is(#bevel, #hole, #move) p.bad { color: light-dark(#b91c1c, #f87171); }
+:is(#bevel, #hole, #move) button { height: 28px; padding: 0 10px; }
+:is(#bevel, #hole, #move) input[type=number] { width: 58px; height: 28px; }
 #hole [hidden] { display: none; }
 #hole p { width: 100%; }
 #hole :is(div, label) { display: flex; align-items: center; gap: 8px; }

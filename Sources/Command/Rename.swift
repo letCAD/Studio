@@ -33,3 +33,11 @@ func reference() -> Never {
     FileHandle.standardOutput.write(answer)
     exit(0)
 }
+
+// the same with a MoveRequest and a MoveAnswer
+func move() -> Never {
+    guard let asked = try? JSONDecoder().decode(MoveRequest.self, from: FileHandle.standardInput.readDataToEndOfFile()),
+          let answer = try? JSONEncoder().encode(movePart(asked)) else { exit(1) }
+    FileHandle.standardOutput.write(answer)
+    exit(0)
+}

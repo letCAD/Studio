@@ -18,7 +18,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let colors: [ColorMark]  // marked in the code, painted by the page over the report's colours
         var testable = false  // the parts' exact files are there, so a test can run
         var simulating: Simulating?
-        var tools = EdgeStep.words + ["hole"]  // the shape tools it can write, so a newer page can say to restart
+        var tools = EdgeStep.words + ["hole", "move"]  // the shape tools it can write, so a newer page can say to restart
         var installing: String?  // the step of installing Gmsh and CalculiX
     }
     private struct Simulating: Encodable {
@@ -93,6 +93,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private var codeError: String?
     private var values: [String: Double] = [:]  // sizes of the latest build
     private var shown: (base: String, folder: URL, date: Date)?
+    private var movedCode: SizeCode?  // the code after a part was moved, until something else in it changes: the next move doesn't wait for the build
     private var shownCurrent = true, building = true  // whether the model shown, and the one being built, are of the code as it is now
     private var child: Process?
     private var stage: String?
@@ -1280,6 +1281,20 @@ final class Server<D: Design>: @unchecked Sendable {
         }
     }
 
+    // Moves a part: the numbers of the `.offset(…)` on its line in the assembly. Without `by` it only says how it can be moved
+    private func move(_ asked: MovedPartRequest, _ connection: NWConnection) {
+        editing(connection, "move", known: "CODE2CAD_MOVES", afterMove: true) { report, code, config, tests in
+            MoveRequest(DeleteRequest(part: asked.part, module: project.module, parts: (report.parts + report.references).map { .init(name: $0.name, owner: $0.owner) }, printed: report.parts.map(\.name),
+                                      code: code, config: config, tests: tests), by: asked.by)
+        } done: { [self] (answer: MoveAnswer) in
+            if let problem = answer.problem { return problem }
+            guard let moved = answer.moved else { return nil }
+            if let problem = change(moved.edits, parts: [:]) { return problem }
+            movedCode = latest
+            return nil
+        }
+    }
+
     // `.chamfer(1, edges: .top)` at the end of the body of the struct that makes a part, for edges clicked on the model
     private func bevel(_ asked: BevelRequest, _ connection: NWConnection) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
@@ -1351,7 +1366,7 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     // asks c2c with what the model's files say now. done: makes the changes, and says what is wrong
-    private func editing<Request: Encodable, Answer: Codable & Sendable>(_ connection: NWConnection, _ word: String, known: String,
+    private func editing<Request: Encodable, Answer: Codable & Sendable>(_ connection: NWConnection, _ word: String, known: String, afterMove: Bool = false,
                                                                          _ request: (Report, [RenameRequest.File], RenameRequest.File?, RenameRequest.File?) -> Request, done: @escaping @Sendable (Answer) -> String?) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
         guard let command = ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] else { return refuse("Start the viewer with letcad to \(word) parts") }
@@ -1359,7 +1374,8 @@ final class Server<D: Design>: @unchecked Sendable {
             return refuse("The letcad command is older than Studio. Run make install in \(code2cad.path), then start Studio again")
         }
         guard codeError == nil else { return refuse("The code has a mistake, fix that first") }
-        guard shownCurrent, let report = shownReport() else { return refuse("Wait until the model is built, then try again") }
+        // moving a part changes nothing else, so the parts shown before are those of the code after it
+        guard shownCurrent || afterMove && movedCode == latest, let report = shownReport() else { return refuse("Wait until the model is built, then try again") }
         func file(_ path: String) -> RenameRequest.File? {
             // only what is the same bytes again when it's written
             guard let data = try? Data(contentsOf: root.appendingPathComponent(path)), let text = String(data: data, encoding: .utf8), Data(text.utf8) == data else { return nil }
@@ -1642,6 +1658,11 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             reference(part, connection)
+        case ("POST", "/move"):
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(MovedPartRequest.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            move(asked, connection)
         case ("POST", "/bevel"):
             guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(BevelRequest.self, from: body) else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
@@ -1769,6 +1790,11 @@ private struct BevelRequest: Decodable {
     let rule: String?  // none for all the edges, or no side left open
     let limit: Double?  // the size has to stay below it
     let variable: Bool?  // its size gets a name and a slider
+}
+
+private struct MovedPartRequest: Decodable {
+    let part: String
+    let by: [Double]?  // x, y and z in mm
 }
 
 private struct HoleRequest: Decodable {
