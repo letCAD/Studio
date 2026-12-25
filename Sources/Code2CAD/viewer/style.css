@@ -37,7 +37,7 @@ h1 { font-size: 15px; font-weight: 600; letter-spacing: -.015em; margin: 0 0 6px
 #status::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: light-dark(#22c55e, #4ade80); box-shadow: 0 0 0 3px light-dark(rgb(34 197 94 / .15), rgb(74 222 128 / .15)); }
 #status.busy { color: var(--accent); }
 #status.busy::before { background: var(--tint); box-shadow: 0 0 0 3px var(--ring); animation: pulse 1.2s ease-in-out infinite; }
-#status/* how near parts come: overlaps in red, gaps below the one asked for in orange */
+/* how near parts come: overlaps in red, gaps below the one asked for in orange */
 #fit { margin-top: 10px; font-size: 12.5px; }
 #fit .fit-head { display: flex; align-items: center; gap: 8px; }
 #fit .fit-head span { color: var(--dim); flex: 1; }
