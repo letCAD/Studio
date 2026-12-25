@@ -33,6 +33,14 @@ import Testing
         #expect(live(#"func f() { g("\(h("a", 1)) 2", 3) /* 4 /* 5 */ */ }"#) == ["3"])
     }
 
+    @Test func aProgramThatJustStartedIsToldWhatIsMadeOnce() {
+        let (a, b) = (NumberCode("let depth = 0.6"), NumberCode("let depth = 0.7"))
+        #expect(a.changes(to: b) == nil)
+        #expect(a.changes(to: b, fresh: true) == [0: "0.7"])
+        #expect(LiveCode(["A.swift": "let depth = 0.6"]).asking() == ["A.swift": "let depth = code2cadDecimal(0, 0.6)"])
+        #expect(NumberCode("enum E: Int { case a = 1 }").changes(to: NumberCode("enum E: Int { case a = 2 }"), fresh: true) == nil)
+    }
+
     @Test func aSwitchIsToldToo() {
         #expect(changes("struct A { var a = true\n var b: Bool = false }", "struct A { var a = false\n var b: Bool = false }") == [0: "false"])
         #expect(changes("struct A { var a = true }", "struct A { var a = 1 }") == nil)

@@ -14,6 +14,7 @@ extension Report {
         public var status: String  // drives, met, failed, or unchecked in drafts and focused builds
         public var measured: Double? = nil  // the thinnest wall or the nearest gap found, mm
         public var spots: [Spot] = []  // where it fails, worst first
+        public var place: Spot? = nil  // where `measured` was, also when it is met
         public var note: String? = nil  // why it couldn't be checked
     }
     public struct Spot: Codable {
@@ -51,7 +52,10 @@ func checkRequirements(_ marks: [RequirementMark], _ a: Assembly, since: Date) -
                     r.note = "\(part) could not be meshed to measure its walls"
                     continue
                 }
-                if let thinnest = found.thinnest, thinnest.thickness < r.measured ?? .infinity { r.measured = thinnest.thickness }
+                if let thinnest = found.thinnest, thinnest.thickness < r.measured ?? .infinity {
+                    r.measured = thinnest.thickness
+                    r.place = Report.Spot(part: part, other: nil, value: thinnest.thickness, points: [list(thinnest.points.0), list(thinnest.points.1)])
+                }
                 spots += found.spots.map { Report.Spot(part: part, other: nil, value: $0.thickness, points: [list($0.points.0), list($0.points.1)]) }
             }
             r.spots = Array(spots.sorted { $0.value < $1.value }.prefix(12))
@@ -76,7 +80,10 @@ func checkRequirements(_ marks: [RequirementMark], _ a: Assembly, since: Date) -
                 }
                 // nearer than a micron is touching, or one inside the other
                 let gap = d.distance < 1e-3 ? 0 : d.distance
-                if gap < r.measured ?? .infinity { r.measured = gap }
+                if gap < r.measured ?? .infinity {
+                    r.measured = gap
+                    r.place = Report.Spot(part: x.0, other: y.0, value: gap, points: [list(d.pointOnShape1), list(d.pointOnShape2)])
+                }
                 if gap < mark.value - 1e-6 {
                     spots.append(Report.Spot(part: x.0, other: y.0, value: gap, points: [list(d.pointOnShape1), list(d.pointOnShape2)]))
                 }

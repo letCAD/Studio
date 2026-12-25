@@ -236,6 +236,11 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 #names button b { font-weight: 500; color: var(--side); }
 #names .constant { border-color: var(--line); }
 #names .constant b { color: var(--text); }
+#names .need { --need: light-dark(#15803d, #4ade80); border-color: var(--need); }
+#names .need.failed { --need: light-dark(#dc2626, #f87171); }
+#names .need b { color: var(--need); }
+#names line.need { stroke: var(--need); }
+#names circle.need { fill: var(--need); }
 #names .behind { opacity: .55; }
 #names line.behind { stroke-dasharray: 3 3; }
 #names[data-on] :is(button, line, circle):not(.on) { opacity: .25; }
@@ -243,7 +248,26 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 #names line.on { stroke: #e5177b; stroke-width: 1.6; }
 #names circle.on { fill: #e5177b; }
 #names button.on { border-color: #e5177b; z-index: 1; }
-main > .drawn-edit { --side: light-dark(#1d4ed8, #7db3ff); }
+#names .grip { pointer-events: auto; cursor: grab; touch-action: none; }
+#names .grip path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#names .grip .reach { stroke: transparent; stroke-width: 20; }
+#names .grip .arrow { stroke: var(--side); stroke-width: 2.5; paint-order: stroke; filter: drop-shadow(0 0 1px var(--bg)) drop-shadow(0 0 1px var(--bg)); }
+#names .grip:is(.on, :hover) .arrow { stroke: #e5177b; }
+#names[data-on] .grip:not(.on) { opacity: .25; }
+#names.pulling .grip { cursor: grabbing; }
+#made { position: absolute; z-index: 2; bottom: 14px; left: 14px; max-width: calc(100% - 170px); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px; border: 1px solid var(--line); border-left: 3px solid #e5177b; border-radius: 10px; background: var(--panel); backdrop-filter: blur(12px); box-shadow: var(--shadow); font-size: 12.5px; }
+#made[hidden] { display: none; }
+#made .made-line { display: grid; min-width: 0; height: auto; gap: 2px; box-shadow: none; justify-items: start; padding: 0 4px; border: 0; background: none; text-align: left; }
+#made .made-line span { color: var(--dim); font-size: 12px; font-weight: 400; }
+#made .made-line code { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#made .made-line:hover code { text-decoration: underline; }
+#made .made-close { grid-area: 1 / 2; box-shadow: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; }
+#made .made-sizes { grid-column: 1 / -1; display: grid; gap: 6px; padding: 0 4px; color: var(--dim); }
+#made .made-sizes p { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0; }
+#made .made-sizes button { height: 24px; padding: 0 8px; border-radius: 6px; color: var(--dim); font-size: 12px; font-weight: 400; }
+#made .made-sizes b { font-weight: 500; color: var(--text); }
+#made .made-sizes button:is(:hover, :focus-visible) { border-color: #e5177b; }
+main > .drawn-edit { z-index: 3; --side: light-dark(#1d4ed8, #7db3ff); }
 /* the 2D sketches, over the model */
 #toggle-drawn { position: absolute; z-index: 3; right: 14px; bottom: 132px; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--panel); backdrop-filter: blur(14px); }
 #toggle-drawn[hidden], #drawn[hidden] { display: none; }
@@ -297,6 +321,14 @@ main > .drawn-edit { --side: light-dark(#1d4ed8, #7db3ff); }
 .drawn-picture .badge path, .drawn-picture .corner path { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .drawn-picture .corner path { pointer-events: all; }
 .drawn-picture [data-look] { cursor: pointer; }
+.drawn-picture .angle, .drawn-picture .centre { color: var(--rule); }
+.drawn-picture :is(.angle, .centre).twice { color: var(--free); }
+.drawn-picture :is(.angle, .centre).broken { color: var(--bad); }
+.drawn-picture .angle path, .drawn-picture .centre { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; pointer-events: all; }
+.drawn-picture .angle .from { stroke-dasharray: 3 3; stroke-opacity: .6; }
+.drawn-picture .angle text { fill: currentColor; pointer-events: all; }
+.drawn-picture .angle.lit path { stroke-width: 2.4; }
+.drawn-picture .angle.lit text { font-weight: 600; }
 .drawn-picture .badge.lit rect { fill: currentColor; stroke-opacity: 1; }
 .drawn-picture .badge.lit path { stroke: var(--bg); }
 .drawn-picture .corner.lit path { stroke-width: 2.4; }
@@ -310,7 +342,15 @@ main > .drawn-edit { --side: light-dark(#1d4ed8, #7db3ff); }
 .drawn-picture .reach { fill: none; stroke: transparent; stroke-width: 16; }
 .drawn-picture circle { fill: var(--bg); stroke: var(--text); stroke-width: 1.5; pointer-events: none; }
 .drawn-late { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); margin: 0; padding: 6px 14px; border: 1px dashed #d97706; border-radius: 999px; background: var(--panel); font-size: 12.5px; white-space: nowrap; }
-.drawn-late[hidden] { display: none; }
+.drawn-late[hidden], .drawn-offer[hidden] { display: none; }
+.drawn-offer { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; width: max-content; max-width: calc(100% - 20px); padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 4px 14px rgb(0 0 0 / .2); font-size: 12.5px; }
+.drawn-offer b { margin: 0 4px; color: var(--side); font-weight: 600; }
+.drawn-offer button { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; }
+.drawn-offer .close { padding: 0 8px; border-color: transparent; background: none; box-shadow: none; }
+.drawn-offer .glyph { position: static; width: 12px; height: 12px; fill: none; stroke: var(--rule); stroke-width: 1.4; stroke-linecap: round; }
+.drawn-offer small { flex-basis: 100%; text-align: center; color: var(--dim); }
+.drawn-offer .bad { color: var(--bad); }
+.drawn-picture .side.picked .stroke { stroke-width: 5; stroke: var(--tint); }
 @container drawn (max-width: 620px) { #drawn > div { grid-template: auto minmax(0, 3fr) minmax(0, 2fr) / minmax(0, 1fr); } #drawn header { grid-column: 1; } .drawn-list { grid-row: 3; border: 0; border-top: 1px solid var(--line); padding-bottom: 56px; } }
 #views button { flex: 1 1 auto; height: 28px; padding: 0 8px; }
 /* the same corner of the window with the code shown or hidden */

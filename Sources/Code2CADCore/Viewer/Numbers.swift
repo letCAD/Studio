@@ -12,7 +12,8 @@ public struct NumberCode: Sendable, Equatable {
         public let range: Range<Int>  // in UTF-8
         public let text: String  // "-0.4", with its sign when it's its own; or "true"
         var isBool: Bool { text == "true" || text == "false" }
-        public let live: Bool  // false where the program can't be told another: patterns, attributes, values made only once
+        public let live: Bool  // false where the running program can't be told another: patterns, attributes, values made only once
+        let once: Bool  // a value made only once, so only a program that has just started can be told another
     }
     public private(set) var numbers: [Number] = []
     private var rest = ""  // the code without them, its comments, its colours and how it's spaced
@@ -24,11 +25,12 @@ public struct NumberCode: Sendable, Equatable {
     }
 
     // the numbers that are others in the new code, by their place among this file's, nil when anything else changed
-    public func changes(to new: NumberCode) -> [Int: String]? {
+    // fresh: for a program started for them, which hasn't made any value yet
+    public func changes(to new: NumberCode, fresh: Bool = false) -> [Int: String]? {
         guard rest == new.rest, numbers.count == new.numbers.count else { return nil }
         var out: [Int: String] = [:]
         for (i, (a, b)) in zip(numbers, new.numbers).enumerated() where a.text != b.text {
-            guard a.live, b.live else { return nil }
+            guard a.live || (fresh && a.once), b.live || (fresh && b.once) else { return nil }
             out[i] = b.text
         }
         return out
@@ -38,7 +40,7 @@ public struct NumberCode: Sendable, Equatable {
     func asking(from first: Int) -> String {
         var out: [UInt8] = []
         var at = 0
-        for (i, number) in numbers.enumerated() where number.live {
+        for (i, number) in numbers.enumerated() where number.live || number.once {
             out += bytes[at..<number.range.lowerBound]
             let name = number.isBool ? "code2cadFlag" : number.text.contains { ".eE".contains($0) } ? "code2cadDecimal" : "code2cadWhole"
             out += Array("\(name)(\(first + i), ".utf8) + bytes[number.range] + [UInt8(ascii: ")")]
@@ -110,10 +112,10 @@ public struct NumberCode: Sendable, Equatable {
             } else if digit(c) || (c == UInt8(ascii: "-") && digit(byte(i + 1)) && (i == 0 || space(byte(i - 1)) || "([{,;:".utf8.contains(byte(i - 1)))) {
                 let (after, plain) = number(i, digit, word)
                 let level = levels[levels.count - 1]
-                let once = level.assigned && (levels.count == 1 || level.isStatic)
+                let once = level.frozen || (level.assigned && (levels.count == 1 || level.isStatic)), fixed = level.pattern || directive
                 if plain {
                     let text = String(decoding: bytes[i..<after], as: UTF8.self).replacingOccurrences(of: "_", with: "")
-                    numbers.append(Number(range: i..<after, text: text, live: !(level.frozen || once || level.pattern || directive)))
+                    numbers.append(Number(range: i..<after, text: text, live: !once && !fixed, once: once && !fixed))
                     kept.append(1)
                 } else {
                     kept += bytes[i..<after]
@@ -135,8 +137,8 @@ public struct NumberCode: Sendable, Equatable {
                 // only right after a `=`: Swift reads some others itself, like the one of `while true`
                 if name == "true" || name == "false", kept.last(where: { !space($0) }) == UInt8(ascii: "=") {
                     let level = levels[levels.count - 1]
-                    let once = level.assigned && (levels.count == 1 || level.isStatic)
-                    numbers.append(Number(range: i..<j, text: name, live: !(level.frozen || once || level.pattern || directive)))
+                    let once = level.frozen || (level.assigned && (levels.count == 1 || level.isStatic)), fixed = level.pattern || directive
+                    numbers.append(Number(range: i..<j, text: name, live: !once && !fixed, once: once && !fixed))
                     kept.append(2)
                 } else {
                     kept += bytes[i..<j]
@@ -225,12 +227,12 @@ public struct LiveCode: Sendable, Equatable {
     }
 
     // the numbers that are others in the new code, by their place among all the files', nil when anything else changed
-    public func changes(to new: LiveCode) -> [Int: String]? {
+    public func changes(to new: LiveCode, fresh: Bool = false) -> [Int: String]? {
         guard files.count == new.files.count else { return nil }
         var out: [Int: String] = [:]
         var first = 0
         for (name, file) in files.sorted(by: { $0.key < $1.key }) {
-            guard let other = new.files[name], let changed = file.changes(to: other) else { return nil }
+            guard let other = new.files[name], let changed = file.changes(to: other, fresh: fresh) else { return nil }
             for (i, text) in changed { out[first + i] = text }
             first += file.numbers.count
         }

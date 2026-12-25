@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { SketchView } from './sketch.js';
-import { declaration, drawnSketches } from './drawn.js';
+import { added as withRule, declaration, drawnSketches } from './drawn.js';
 import { influence } from './influence.js';
+import { madeBy } from './made.js';
 import { creases, edgeLines, lineColor, strengths } from './edges.js';
 import { picking } from './pick.js';
 import { testing } from './test.js';
@@ -428,7 +429,7 @@ async function nudged(key) {
   // the server compares the two drafts (Code2CADCore's SurfaceChanges) and sends the changed surfaces as STL
   const { parts } = await reply.json();
   const shapes = await Promise.all(parts.map(p => loader.loadAsync(p.file)));
-  return { parts: parts.map((p, i) => ({ name: p.name, moves: p.moves, positions: shapes[i].getAttribute('position').array })) };
+  return { parts: parts.map((p, i) => ({ name: p.name, moves: p.moves, rates: p.rates, positions: shapes[i].getAttribute('position').array })) };
 }
 
 function drawMarks() {
@@ -460,6 +461,7 @@ function drawHint() {
 }
 
 // the constants and variables on the model, each where it changes it (see influence.js)
+let pulled;  // a constant being pulled on the model, with its value now
 const shownModel = () => shown.report && !shown.building && [shown.code, shown.report.values.map(v => v.value)];
 sizeNames = influence({
   camera, redraw, main: document.querySelector('main'), canvas: renderer.domElement,
@@ -468,7 +470,9 @@ sizeNames = influence({
       const n = inputs.get(v.key)?.number.value ?? v.value;
       return { key: v.key, name: v.field, says: v.label, group: v.group, value: v.toggle ? (Number(n) ? 'on' : 'off') : String(+Number(n).toFixed(3)) };
     }),
-    ...(shown.report?.constants ?? []).map(c => ({ key: c.key, name: c.field, group: c.group, value: String(+c.value.toFixed(6)), constant: c })),
+    ...(shown.report?.constants ?? []).map(c => ({ key: c.key, name: c.field, group: c.group, value: String(+(pulled?.key === c.key ? pulled.value : c.value).toFixed(6)), constant: c })),
+    // the requirements that drive the shape; the others are shown where they were measured, see drawRequirements
+    ...needs.filter(r => !r.check).map(r => ({ key: `need:${r.key}`, name: r.label, group: r.group, value: mmText(r.value), constant: { ...r, field: r.key }, need: r })),
   ],
   state: () => { const now = shownModel(); return now && JSON.stringify(now); },
   // what one changes, kept with what the eyes in the panel found
@@ -483,6 +487,8 @@ sizeNames = influence({
   root: part => pieces.find(p => p.name === part && (tester.shows(p.name) ?? seen(p)))?.root,
   size: () => bounds,
   built: () => pieces.length > 0,
+  together: () => needRoot.visible,
+  toggled: () => drawRequirements(),
   sees(point) {
     if ($('axis').value && plane.distanceToPoint(point) < 0) return false;
     const way = point.clone().sub(camera.position), far = way.length();
@@ -490,12 +496,72 @@ sizeNames = influence({
     return !ray.intersectObjects(pieces.filter(p => p.group.clear < 0.3 && (tester.shows(p.name) ?? seen(p))).map(p => p.solid), false).some(h => !$('axis').value || plane.distanceToPoint(h.point) >= 0);
   },
   point(key, left) { if (key || !left || size === left) pointAt(key); },
+  pulls: key => { if (key.startsWith('need:')) return false; const i = inputs.get(key); return !i?.box && !i?.choices; },
+  pull: item => item.constant ? pullConstant(item.constant) : pullSize(item.key),
   open(item, anchor) {
+    if (item.need) return lookAtNeed(item.need);
     const c = item.constant, place = c ? undefined : placeOf(item.key), file = c?.file ?? place?.file;
     const at = c ? code.has(file) && { file, ...declaration(code.get(file).split('\n'), c.line, c.field) } : place;
     if (at && at.line !== undefined) editPlace({ at, name: item.name, over: true, anchor, within: document.querySelector('main'), hold: on => { item.label.style.visibility = on ? 'hidden' : ''; } });
   },
 });
+
+// A size pulled on the model, as its slider would be moved: { from, min, max, whole, to(value), end(keep) }, or nothing when it can't be now
+function pullSize(key) {
+  const i = inputs.get(key), was = i?.number.value;
+  if (!i || editing || drafts.size) return;
+  showSizeCode(key);
+  const to = value => { edited = true; i.number.value = i.slider.value = value; mark(); sketch(); };
+  holding = true;
+  return { from: Number(was), min: i.min, max: i.max, whole: i.whole, to, end(keep) {
+    holding = false;
+    if (!keep) i.number.value = i.slider.value = was;
+    if (keep ? i.number.value !== was : true) changed();
+  } };
+}
+
+// and a constant, as its number would be typed in the code
+function pullConstant(c) {
+  if (editing || drafts.size || !code.has(c.file)) return;
+  const lines = code.get(c.file).split('\n'), at = declaration(lines, c.line, c.field);
+  if (!at || !/^\d/.test(at.old ?? '')) return;
+  const place = { file: c.file, line: at.line, column: at.column, old: at.old }, line = lines[at.line];
+  toggleCode(true);
+  showCode(c.file, line.trim(), at.line);
+  editing = true;
+  notice = '';
+  let text = at.old;
+  const shownNumber = () => $('source').children[at.line]?.querySelector(`:is(var, b)[data-column="${at.column}"]`);
+  const file = () => {
+    lines[at.line] = line.slice(0, at.column) + text + line.slice(at.column + at.old.length);
+    return { file: c.file, text: lines.join('\n') };
+  };
+  return { from: Number(at.old), min: 0.01, max: Infinity, whole: false,
+    to(value) {
+      const typed = String(+value.toFixed(6));
+      text = Number(at.old) === value ? at.old : at.old.includes('.') && !typed.includes('.') ? `${typed}.0` : typed;
+      pulled = { key: c.key, value };
+      trying = () => text === at.old ? undefined : file();
+      const number = shownNumber();
+      if (number) number.textContent = text;
+      sizeNames.values();
+      sketch(true);
+    },
+    async end(keep) {
+      trying = undefined;
+      typedShown = false;
+      if (keep && text !== at.old) {
+        const edit = { ...place, new: text };
+        if (await saveNumbers([edit])) keepHistory([...history.undo, [edit]], []);
+        if (shownFile === c.file && line.trim() === shownLine) { shownLine = code.get(c.file).split('\n')[at.line].trim(); shownNear = [shownLine, at.line]; }
+      } else sketch(true);
+      editing = false;
+      pulled = undefined;
+      drawLater = false;
+      drawCode();
+      sizeNames.values();
+    } };
+}
 
 function hitAt(e) {
   const r = renderer.domElement.getBoundingClientRect();
@@ -516,7 +582,14 @@ const picker = picking({
   text: file => drafts.get(file)?.text ?? code.get(file),
   saved: file => code.get(file),
 });
-addEventListener('keydown', e => { if (e.key === 'Escape') { picker.clear(); picker.say(''); } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { drawn.unpick(); picker.clear(); picker.say(''); maker.clear(); } });
+
+// a click on a surface: the line that made it and the sizes that shape it (see made.js)
+const maker = madeBy({
+  main: document.querySelector('main'), redraw, post: (...a) => post(...a), sizes: () => current(), names: () => sizeNames,
+  line: (file, n) => drafts.has(file) ? undefined : code.get(file)?.split('\n')[n - 1],
+  look(file, n) { const text = code.get(file)?.split('\n')[n - 1]; if (text !== undefined) { toggleCode(true); showCode(file, text.trim(), n - 1); } },
+});
 
 // chamfers, roundings and hollows made by clicking the model: the call is written in the code of the part, one step of the undo history (see bevel.js)
 let shapeTools = ['chamfer', 'fillet', 'hollow'];  // those the running c2c can write
@@ -597,11 +670,14 @@ renderer.domElement.addEventListener('pointerup', e => {
   }
   if (tester.picking()) return e.button === 0 ? tester.click(hitAt(e)) : undefined;
   const piece = pieceAt(e);
+  maker.clear();
   select(piece?.name);
   const menu = e.button === 2 || (e.button === 0 && e.ctrlKey);
   if (!piece) return menu ? openAddMenu(e.clientX, e.clientY) : undefined;
-  if (menu) openMenu(piece.name, e);
-  else if (e.button === 0 && piece.group.file) showCode(piece.group.file, piece.group.find);
+  if (menu) return openMenu(piece.name, e);
+  if (e.button !== 0) return;
+  // the line that made the surface, or the part where that can't be told
+  maker.click(piece, hitAt(e).hit).then(found => { if (!found && selected === piece.name && piece.group.file) showCode(piece.group.file, piece.group.find); });
 });
 
 // ---- export
@@ -1112,6 +1188,11 @@ function drawRequirements() {
     }
   }
   needRoot.visible = Number($('explode').value) === 0 && !tester.showing();
+  // named on the model where they were measured: the failing ones always, the others with the sizes
+  sizeNames.needs(needs.filter(r => r.check && (r.status === 'failed' ? r.spots?.length : r.status === 'met' && r.place && sizeNames.on())).map(r => ({
+    key: r.key, name: r.label, text: `${mmText((r.spots?.[0] ?? r.place).value)}, needs ${mmText(r.value)}`, failed: r.status === 'failed', picked: r.key === pickedNeed,
+    points: (r.spots?.[0] ?? r.place).points, look: () => lookAtNeed(r),
+  })));
   $('requirements').replaceChildren(...needs.map(r => {
     const li = Object.assign(document.createElement('li'), { className: r.status + (r.key === pickedNeed ? ' picked' : '') });
     li.title = r.status === 'failed' && r.spots?.length ? 'Click to look at where it fails and to see its code' : 'Click to see it in the code, where it is changed';
@@ -1121,19 +1202,23 @@ function drawRequirements() {
     const detail = needDetail(r);
     if (detail) li.append(Object.assign(document.createElement('small'), { textContent: detail }));
     li.onclick = () => {
-      pickedNeed = pickedNeed === r.key ? undefined : r.key;
       const s = r.spots?.[0];
-      if (pickedNeed && s) {
+      if (pickedNeed !== r.key && s) {
         controls.target.copy(new THREE.Vector3(...s.points[0]).add(new THREE.Vector3(...s.points[1])).multiplyScalar(0.5));
         controls.update();
       }
-      const line = code.get(r.file)?.split('\n')[r.line]?.trim();
-      if (line) showCode(r.file, line);
-      drawRequirements();
+      lookAtNeed(r);
     };
     return li;
   }));
   redraw();
+}
+
+function lookAtNeed(r) {
+  pickedNeed = pickedNeed === r.key ? undefined : r.key;
+  const line = code.get(r.file)?.split('\n')[r.line]?.trim();
+  if (line) { toggleCode(true); showCode(r.file, line); }
+  drawRequirements();
 }
 
 // ---- constants: the numbers the code keeps in a `let`, under the requirements, shown and changed in the code
@@ -1552,7 +1637,23 @@ const drawn = drawnSketches({
   text: (file, line) => code.get(file)?.split('\n')[line - 1],
   look: (file, line) => drawnLook(file, line),
   edit: size => editDrawn(size),
+  add: (rule, sides) => addRule(rule, sides),
 });
+// a rule for the sides picked on the sketch, written at the end of its rules; says what went wrong, if anything
+async function addRule(rule, sides) {
+  if (drafts.size || editing) return 'Save the code you are typing first';
+  const { file } = sides[0], lines = code.get(file)?.split('\n');
+  const place = lines && withRule(lines, sides.map(s => ({ line: s.line - 1, column: s.column - 1 })), rule);
+  if (!place) return 'No place found for it in the code';
+  const edit = { lines: true, file, ...place };
+  if (!await saveLines(edit, 'added')) return notice;
+  keepHistory([...history.undo, edit], []);
+  lines.splice(edit.at, edit.remove.length, ...edit.insert);
+  code.set(file, lines.join('\n'));
+  toggleCode(true);
+  showCode(file, edit.insert[0].trim(), edit.at);
+  drawn.late('Compiling your code…');
+}
 function drawnLook(file, line) {
   const text = code.get(file)?.split('\n')[line - 1]?.trim();  // as it was compiled; found again in what is typed since
   if (text) { toggleCode(true); showCode(file, text, line - 1); }
@@ -1783,6 +1884,8 @@ async function poll() {
     drawSteps(building && (building !== 'exact' || !report) ? state.steps : null);
     const step = state.steps?.find(s => s.state === 'active');
     const moved = shown.building !== building || shown.report?.id !== report?.id;
+    // another shape: the surface that was clicked may be elsewhere
+    if (maker.shown() && JSON.stringify([shown.code, shown.report?.values.map(v => v.value)]) !== JSON.stringify([state.code, report?.values.map(v => v.value)])) maker.clear();
     shown = state;
     if (moved && building !== 'code') askDrawn();
     drawMenu();
@@ -2252,9 +2355,10 @@ async function stepHistory(back) {
 }
 
 // lines put back as the last commit had them; one step of the history, like a saved number
-async function saveLines(edit) {
+async function saveLines(edit, done = 'reverted') {
+  notice = '';
   const reply = await post('/lines', edit).catch(() => undefined);
-  if (!reply?.ok) notice = !reply ? "Not reverted, the builder isn't running" : reply.status === 409 ? 'Not reverted, the code changed in the meantime' : 'Not reverted, restart the viewer first';
+  if (!reply?.ok) notice = `Not ${done}, ${!reply ? "the builder isn't running" : reply.status === 409 ? 'the code changed in the meantime' : 'restart the viewer first'}`;
   return !!reply?.ok;
 }
 async function revert(file, hunk) {
@@ -2734,6 +2838,7 @@ function forget() {
   openAdvanced.clear();
   $('sizes').replaceChildren();
   drawConstants([]);
+  maker.clear();
   sizeNames.clear();
   definitions = lastSeen = shownId = undefined;
   edited = waiting = holding = false;
