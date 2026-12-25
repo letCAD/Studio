@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { SketchView } from './sketch.js';
+import { drawnSketches } from './drawn.js';
 import { creases, edgeLines, lineColor, strengths } from './edges.js';
 import { picking } from './pick.js';
 import { testing } from './test.js';
@@ -1501,17 +1502,48 @@ for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => { 
 
 const builtAsShown = report => codeBuilt && report.values.every(v => Number(inputs.get(v.key)?.number.value) === v.value);
 
+// the 2D sketches come with the preview, and are asked for alone when nothing in 3D needs drawing: after a build or a compile
+const drawn = drawnSketches({
+  ask: () => askDrawn(),
+  look: (file, line) => {
+    const text = (drafts.get(file)?.text ?? code.get(file))?.split('\n')[line - 1]?.trim();
+    if (text) { toggleCode(true); showCode(file, text); }
+  },
+});
+let asksDrawn = 0, drawnTurn = 0, drawnShown = 0;
+
+async function askSketch() {
+  const turn = ++drawnTurn;
+  const texts = Object.fromEntries([...drafts].map(([file, d]) => [file, d.text]));
+  const number = trying?.();
+  if (number) texts[number.file] = number.text;
+  const response = await post('/sketch', { values: current(), drafts: texts });
+  const tree = response.ok ? await response.json() : null;
+  if (tree && !tree.none && !tree.error && turn > drawnShown) {
+    drawnShown = turn;
+    drawn.show(tree.sketches);
+    if (tree.code === 'older') drawn.late(drafts.size ? 'Save the code to see its new rules' : 'Compiling your code…');
+  }
+  return tree;
+}
+
+async function askDrawn() {
+  if (!sketchable || ++asksDrawn > 1) return;  // one at a time, the latest sizes next
+  do {
+    asksDrawn = 1;
+    await askSketch().catch(() => { /* the builder is away, the poll says so */ });
+  } while (asksDrawn > 1);
+  asksDrawn = 0;
+}
+
 // typed: asked for by a change in the code, so an answer without it isn't shown: the change needs a compile, or isn't finished
 async function sketch(typed = false) {
-  if (!sketchable || !$('instant').checked) return;
+  if (!sketchable) return;
+  if (!$('instant').checked) return drawn.open ? askDrawn() : undefined;
   if (sketching) { sketchAgain = true; sketchAgainTyped &&= typed; return; }  // one at a time, the latest sizes next
   sketching = true;
   try {
-    const texts = Object.fromEntries([...drafts].map(([file, d]) => [file, d.text]));
-    const number = trying?.();
-    if (number) texts[number.file] = number.text;
-    const response = await post('/sketch', { values: current(), drafts: texts });
-    const tree = response.ok ? await response.json() : null;
+    const tree = await askSketch();
     if (tree?.none) sketchable = false;
     // shown even when the slider has moved on meanwhile, as it always has during a drag: it is newer than what is
     // on screen, and the next answer, for the latest sizes, follows straight after
@@ -1651,6 +1683,7 @@ async function poll() {
     const step = state.steps?.find(s => s.state === 'active');
     const moved = shown.building !== building || shown.report?.id !== report?.id;
     shown = state;
+    if (moved && building !== 'code') askDrawn();
     drawMenu();
     if (moved && !$('menu').hidden) checkName();
     tester.state(state);
@@ -2554,6 +2587,8 @@ function forget() {
   picker.say('');
   hideSketch();
   [sketchable, sketchAgain] = [true, false];
+  drawn.clear();
+  drawnShown = drawnTurn;  // an answer on its way is the old model's
   pieces.forEach(removePiece);
   pieces = [];
   fitShapes.forEach(g => g.dispose());
