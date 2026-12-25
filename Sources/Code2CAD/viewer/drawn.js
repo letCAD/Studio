@@ -51,11 +51,14 @@ const size = side => isStraight(side) ? digits(side.length) : `R${digits(1 / Mat
 const glyphs = {  // in a square of 12
   horizontal: 'M2 6H10', vertical: 'M6 2V10', parallel: 'M2.5 10L5.5 2M6.5 10L9.5 2', perpendicular: 'M2 10H10M6 10V2.5',
   tangent: 'M1.5 10H10.5M6 10a3.5 3.5 0 1 1 .01 0', equal: 'M2.5 4.3H9.5M2.5 7.7H9.5',
-  fixed: 'M6 2L2.8 7.5H9.2ZM1.5 10H10.5', angle: 'M10.5 10H1.5L8 2.5M6.8 10A5.3 5.3 0 0 0 5 6',
+  fixed: 'M6 2L2.8 7.5H9.2ZM1.5 10H10.5',
+  // fixed one way and free the other: on wheels
+  fixedY: 'M6 1.8L2.8 6.6H9.2ZM4.2 10.4a1.1 1.1 0 1 1 .01 0M7.8 10.4a1.1 1.1 0 1 1 .01 0', fixedX: 'M10.2 6L5.4 2.8V9.2ZM2.7 5.3a1.1 1.1 0 1 1 .01 0M2.7 8.9a1.1 1.1 0 1 1 .01 0',
+  angle: 'M10.5 10H1.5L8 2.5M6.8 10A5.3 5.3 0 0 0 5 6',
 };
 
-// What a rule says, from LetCAD's label for it: { kind, sides }, the sides in the order it names them, with `where` for a fixed
-// point (start, end or center) and `degrees` for an angle: from +x for one side, how far the first turns from the second for two. Nothing for one without a symbol
+// What a rule says, from LetCAD's label for it: { kind, sides }, the sides in the order it names them, with `where` for a point
+// (start, end or center) fixed, or only its x or its y, and `degrees` for an angle: from +x for one side, how far the first turns from the second for two. Nothing for one without a symbol
 export function symbol(rule, sides) {
   const says = (i, words) => rule.label === `${sides[i]?.name} ${words}`;
   const [a, b] = rule.sides;
@@ -63,11 +66,11 @@ export function symbol(rule, sides) {
     if (says(a, 'horizontal') || says(a, 'vertical')) return { kind: rule.label.endsWith('horizontal') ? 'horizontal' : 'vertical', sides: [a] };
     const start = `${sides[a]?.name} heading = `, degrees = rule.label.startsWith(start) ? Number(rule.label.slice(start.length)) : NaN;
     if (isStraight(sides[a]) && !isNaN(degrees)) return degrees % 90 === 0 ? { kind: degrees % 180 === 0 ? 'horizontal' : 'vertical', sides: [a] } : { kind: 'angle', sides: [a], degrees };
-    const where = ['start', 'end', 'center'].find(w => {
-      const point = `${sides[a]?.name} ${w}`, other = rule.label.startsWith(`${point} = `) ? rule.label.slice(point.length + 3) : rule.label.endsWith(` = ${point}`) ? rule.label.slice(0, -point.length - 3) : '';
-      return /^\(-?[\d.]+, -?[\d.]+\)$/.test(other);
-    });
-    return where && { kind: 'fixed', sides: [a], where };
+    for (const where of ['start', 'end', 'center']) for (const [way, kind] of [['', 'fixed'], [' x', 'fixedX'], [' y', 'fixedY']]) {
+      const point = `${sides[a]?.name} ${where}${way}`, other = rule.label.startsWith(`${point} = `) ? rule.label.slice(point.length + 3) : rule.label.endsWith(` = ${point}`) ? rule.label.slice(0, -point.length - 3) : '';
+      if ((way ? /^-?[\d.]+$/ : /^\(-?[\d.]+, -?[\d.]+\)$/).test(other)) return { kind, sides: [a], where };
+    }
+    return;
   }
   if (rule.sides.length !== 2) return;
   for (const [i, j] of [[a, b], [b, a]]) {
@@ -208,7 +211,7 @@ export function choices(sketch, picked, called) {
     const out = round(a) ? [] : [rule('horizontal', 'Horizontal', `${x}.horizontal`), rule('vertical', 'Vertical', `${x}.vertical`)];
     const now = n => String(+n.toFixed(2));
     // what it has now, to change after
-    if (!round(a) && a.free.includes('direction')) out.push({ title: 'Set angle', code: `${x}.heading == ${now(((a.heading * 180 / Math.PI) % 360 + 360) % 360)}`, there: false });
+    if (!round(a) && a.free.includes('direction')) out.push({ title: 'Set angle', code: `${x}.heading == ${now(Math.atan2(Math.sin(a.heading), Math.cos(a.heading)) * 180 / Math.PI)}`, there: false });
     if (i === 0 && a.free.includes('start')) out.push({ ...rule('fixed', 'Fix its start', `${x}.start == [${a.start.map(now).join(', ')}]`), there: false });
     if (round(a) ? a.free.includes('radius') && !isStraight(a) : a.free.includes('length')) {
       out.push({ title: round(a) ? 'Set radius' : 'Set length', code: round(a) ? `${x}.radius == ${now(1 / a.curvature)}` : `${x}.length == ${now(a.length)}`, there: false });
@@ -371,7 +374,7 @@ export function drawnSketches(ctx) {
       else kept.push(t);
     }
     // each symbol where there is room for it, off the lines if it can be; pointing at its rule or side shows one that has none
-    kept.push(...corners.map(c => c.getBBox()));
+    kept.push(...corners.filter(c => !c.classList.contains('angle')).map(c => c.getBBox()));  // an angle's number is kept already, and there is room in its arc
     const dots = sides.flatMap(line => line.slice(1).flatMap((p, i) => {
       const [a, b] = [at(line[i]), at(p)], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6);
       return Array.from({ length: n + 1 }, (_, k) => ({ x: a[0] + (b[0] - a[0]) * k / Math.max(n, 1), y: a[1] + (b[1] - a[1]) * k / Math.max(n, 1), width: 0, height: 0 }));
@@ -423,7 +426,7 @@ export function drawnSketches(ctx) {
     }
     for (const s of said) {
       const [i, j] = s.sides, lights = ruleClass(sketch, s.rule);
-      if (s.kind === 'fixed') {
+      if (s.kind.startsWith('fixed')) {
         const side = sketch.sides[i], k = side.curvature, middle = s.where === 'center';
         if (middle && isStraight(side)) continue;
         const p = middle ? [side.start[0] - Math.sin(side.heading) / k, side.start[1] + Math.cos(side.heading) / k] : s.where === 'start' ? sides[i][0] : sides[i].at(-1), [x, y] = at(p);

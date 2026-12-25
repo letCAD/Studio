@@ -470,7 +470,7 @@ sizeNames = influence({
       const n = inputs.get(v.key)?.number.value ?? v.value;
       return { key: v.key, name: v.field, says: v.label, group: v.group, value: v.toggle ? (Number(n) ? 'on' : 'off') : String(+Number(n).toFixed(3)) };
     }),
-    ...(shown.report?.constants ?? []).map(c => ({ key: c.key, name: c.field, group: c.group, value: String(+(pulled?.key === c.key ? pulled.value : c.value).toFixed(6)), constant: c })),
+    ...(shown.report?.constants ?? []).map(c => ({ key: c.key, name: c.field, group: c.group, value: String(+(pulled?.key === c.key ? pulled.value : writtenNow(c)).toFixed(6)), constant: c })),
     // the requirements that drive the shape; the others are shown where they were measured, see drawRequirements
     ...needs.filter(r => !r.check).map(r => ({ key: `need:${r.key}`, name: r.label, group: r.group, value: mmText(r.value), constant: { ...r, field: r.key }, need: r })),
   ],
@@ -505,6 +505,12 @@ sizeNames = influence({
     if (at && at.line !== undefined) editPlace({ at, name: item.name, over: true, anchor, within: document.querySelector('main'), hold: on => { item.label.style.visibility = on ? 'hidden' : ''; } });
   },
 });
+
+// a constant as the code has it now: just saved, it isn't built yet
+function writtenNow(c) {
+  const old = code.has(c.file) ? declaration(code.get(c.file).split('\n'), c.line, c.field)?.old : undefined;
+  return old === undefined ? c.value : Number(old);
+}
 
 // A size pulled on the model, as its slider would be moved: { from, min, max, whole, to(value), end(keep) }, or nothing when it can't be now
 function pullSize(key) {
@@ -2325,6 +2331,7 @@ async function saveNumbers(edits) {
       if (place?.file === edit.file && place.line === edit.line) i.number.value = i.slider.value = sizeNumber(edit.new);
     }
   }
+  sizeNames.values();
   return true;
 }
 
