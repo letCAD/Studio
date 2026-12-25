@@ -224,12 +224,32 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 #cube canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
 #home { position: absolute; left: -4px; top: 0; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 7px; background: var(--panel); }
 #home svg { width: 16px; height: 16px; }
+/* the constants and variables, on the model */
+#influence { margin-left: auto; }
+#influence-note { margin: -6px 0 0; font-size: 11.5px; color: var(--dim); }
+#influence-note[hidden], #names[hidden] { display: none; }
+#names { --side: light-dark(#1d4ed8, #7db3ff); position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#names svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#names line { stroke: var(--side); stroke-width: 1; opacity: .7; }
+#names circle { fill: var(--side); stroke: var(--bg); stroke-width: 1; }
+#names button { position: absolute; left: 0; top: 0; height: 24px; padding: 0 8px; border: 1px solid var(--side); border-radius: 6px; background: var(--bg); color: var(--dim); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; pointer-events: auto; }
+#names button b { font-weight: 500; color: var(--side); }
+#names .constant { border-color: var(--line); }
+#names .constant b { color: var(--text); }
+#names .behind { opacity: .55; }
+#names line.behind { stroke-dasharray: 3 3; }
+#names[data-on] :is(button, line, circle):not(.on) { opacity: .25; }
+#names .on { opacity: 1; }
+#names line.on { stroke: #e5177b; stroke-width: 1.6; }
+#names circle.on { fill: #e5177b; }
+#names button.on { border-color: #e5177b; z-index: 1; }
+main > .drawn-edit { --side: light-dark(#1d4ed8, #7db3ff); }
 /* the 2D sketches, over the model */
 #toggle-drawn { position: absolute; z-index: 3; right: 14px; bottom: 132px; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--panel); backdrop-filter: blur(14px); }
 #toggle-drawn[hidden], #drawn[hidden] { display: none; }
 #toggle-drawn[aria-pressed=true] { top: 9px; right: 56px; bottom: auto; }  /* in the header, off the drawing */
 #toggle-drawn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; }
-#drawn { --free: light-dark(#c2410c, #fb923c); --side: light-dark(#1d4ed8, #7db3ff); position: absolute; z-index: 2; inset: 0; container: drawn / inline-size; background: var(--bg); }
+#drawn { --free: light-dark(#c2410c, #fb923c); --side: light-dark(#1d4ed8, #7db3ff); --rule: light-dark(#15803d, #4ade80); position: absolute; z-index: 2; inset: 0; container: drawn / inline-size; background: var(--bg); }
 #drawn > div { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) / 250px minmax(0, 1fr); }
 #drawn header { grid-column: 1 / 3; display: flex; align-items: center; gap: 12px; padding: 10px 186px 10px 14px; }
 #drawn select { max-width: 60%; height: 30px; padding: 0 8px; border: 1px solid var(--input); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
@@ -246,6 +266,11 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 .drawn-list .side-row, .drawn-list .rule { width: 100%; height: auto; min-height: 28px; display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: center; padding: 4px 6px; border: 0; border-radius: 6px; background: none; box-shadow: none; font: inherit; text-align: left; overflow-wrap: anywhere; }
 .drawn-list .side-row:hover, .drawn-list .rule:hover, .drawn-list .lit { background: var(--hover); }
 .drawn-list .side-row b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.drawn-list .rule { grid-template-columns: 12px 1fr auto; }
+.drawn-list i { font-style: normal; color: var(--side); }
+.drawn-list .rule small { grid-column: 2 / 4; }
+.drawn-list .glyph { width: 12px; height: 12px; fill: none; stroke: var(--rule); stroke-width: 1.4; stroke-linecap: round; }
+.drawn-list .twice .glyph, .drawn-list .broken .glyph { stroke: currentColor; }
 .drawn-list small { grid-column: 1 / 3; }
 .drawn-list .free small, .drawn-list .twice { color: var(--free); }
 .drawn-list .rule.broken, .drawn-list .side-row.broken { color: var(--bad); }
@@ -255,9 +280,26 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 .drawn-picture .grid .axis { stroke: light-dark(#a1a1aa, #63636b); }
 .drawn-picture text { font-size: 12px; fill: var(--text); stroke: var(--bg); stroke-width: 4px; paint-order: stroke; stroke-linejoin: round; pointer-events: none; font-variant-numeric: tabular-nums; }
 .drawn-picture .size, .drawn-picture .grid text { fill: var(--dim); }
+.drawn-picture .var { fill: var(--side); }
+.drawn-picture [data-edit] { pointer-events: all; cursor: pointer; }
+.drawn-picture [data-edit]:hover, .drawn-list [data-edit]:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
+.drawn-edit { position: absolute; z-index: 1; display: flex; align-items: center; gap: 5px; padding: 3px 5px 3px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); box-shadow: 0 4px 14px rgb(0 0 0 / .2); font-size: 12px; }
+.drawn-edit span { color: var(--side); }
+.drawn-edit input { height: 22px; min-width: 6ch; padding: 0 4px; border: 0; border-radius: 3px; outline: 2px solid var(--tint); background: var(--bg); color: var(--text); font: inherit; font-variant-numeric: tabular-nums; }
 .drawn-picture text.lit { font-weight: 600; }
 .drawn-picture text.free, .drawn-picture text.free .size { fill: var(--free); }
 .drawn-picture text.broken, .drawn-picture text.broken .size { fill: var(--bad); }
+/* the rules' symbols */
+.drawn-picture .badge, .drawn-picture .corner { color: var(--rule); }
+.drawn-picture .badge.twice, .drawn-picture .corner.twice { color: var(--free); }
+.drawn-picture .badge.broken, .drawn-picture .corner.broken { color: var(--bad); }
+.drawn-picture .badge rect { fill: var(--bg); stroke: currentColor; stroke-opacity: .35; }
+.drawn-picture .badge path, .drawn-picture .corner path { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.drawn-picture .corner path { pointer-events: all; }
+.drawn-picture [data-look] { cursor: pointer; }
+.drawn-picture .badge.lit rect { fill: currentColor; stroke-opacity: 1; }
+.drawn-picture .badge.lit path { stroke: var(--bg); }
+.drawn-picture .corner.lit path { stroke-width: 2.4; }
 .drawn-picture .inside { fill: light-dark(rgb(29 78 216 / .07), rgb(125 179 255 / .09)); }
 .drawn-picture .mirrored { fill: none; stroke: var(--dim); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .drawn-picture .side { cursor: pointer; color: var(--side); }

@@ -68,6 +68,23 @@ public struct ConstantMark: Sendable, Equatable, Codable {
     public var key, field, file, group, label: String  // the group is the type it is in, empty beside the types
     public var value: Double  // as written, in mm, degrees or a count: the code doesn't say
     public var line: Int  // of the let, from 0
+
+    // numbers close to it, to see what it changes: enough to move a surface, then a whole one where the code counts
+    public func nudged() -> [String] {
+        let step = abs(value) < 4 ? max(0.1, 0.15 * abs(value)) : min(1, max(0.4, 0.04 * abs(value)))
+        let near = [value + step, value - step].filter { $0 > 0 || value <= 0 }.map { fixed($0, 4) }
+        guard value == value.rounded(), abs(value) < 1e6 else { return near }
+        return near + [value + 1, value - 1].filter { $0 > 0 || value <= 0 }.map { String(Int($0)) }
+    }
+
+    // its file with another number for it, nil when it isn't on its line any more
+    public func setting(_ number: String, in text: String) -> String? {
+        var lines = text.components(separatedBy: "\n")
+        guard lines.indices.contains(line), let regex = try? Regex("\\b\(field)\\s*(?::\\s*[\\w.]+\\s*)?=\\s*(-?[0-9][0-9_]*(?:\\.[0-9_]+)?)"),
+              let found = lines[line].firstMatch(of: regex)?.output[1].range else { return nil }
+        lines[line].replaceSubrange(found, with: number)
+        return lines.joined(separator: "\n")
+    }
 }
 
 public struct SizeScan: Sendable {
