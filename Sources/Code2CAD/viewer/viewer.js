@@ -12,6 +12,7 @@ import { testing } from './test.js';
 import { renaming } from './rename.js';
 import { beveling } from './bevel.js';
 import { holing } from './hole.js';
+import { moving } from './move.js';
 import { besides, crosses, repeating } from './copy.js';
 import { asking as askPanel } from './ask.js';
 
@@ -267,7 +268,7 @@ function makePiece(part, geometry, lines, order) {
   solid.renderOrder = edges.renderOrder = 100;
   root.add(solid, edges, ...counters);
   scene.add(root, face);
-  return { marks: [], lines, name, group, tint, json: part.color, move: part.explode, root, solid, edges, counters, face, box: new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position')) };
+  return { marks: [], moved: new THREE.Vector3(), written: new THREE.Vector3(), lines, name, group, tint, json: part.color, move: part.explode, root, solid, edges, counters, face, box: new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position')) };
 }
 
 function removePiece(p) {
@@ -315,7 +316,7 @@ function arrange() {
   const spread = Number($('explode').value);
   const all = new THREE.Box3();
   for (const p of pieces) {
-    p.root.position.fromArray(p.move).multiplyScalar(spread);
+    p.root.position.fromArray(p.move).multiplyScalar(spread).add(p.moved);
     if (seen(p)) all.union(p.box.clone().translate(p.root.position));
   }
   if (!all.isEmpty()) bounds = all;
@@ -340,7 +341,7 @@ function arrange() {
     }
   }
   for (const m of marks) m.clippingPlanes = axis ? [plane] : null;
-  fitRoot.visible = needRoot.visible = spread === 0 && !tester.showing();  // measured where the parts are put together
+  fitRoot.visible = needRoot.visible = spread === 0 && !tester.showing() && !pieces.some(p => p.moved.lengthSq());  // measured where the parts are put together
   for (const root of [fitRoot, needRoot, tester.bent]) root.traverse(o => { if (o.material) o.material.clippingPlanes = axis ? [plane] : null; });
   drawSelection();
 }
@@ -611,14 +612,14 @@ const shaping = {
 };
 const bevel = beveling({
   ...shaping, knows: tool => shapeTools.includes(tool),
-  entered: () => { hole.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  entered: () => { hole.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
   apply: asked => writeShape('/bevel', asked),
 });
 
 // holes and cutouts placed on a surface, written the same way (see hole.js)
 const hole = holing({
   ...shaping, knows: () => shapeTools.includes('hole'), side: bevel.side, face: bevel.face, ask: bevel.ask,
-  entered: () => { bevel.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  entered: () => { bevel.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
   async look(owner) {
     const reply = await post('/hole', { owner }).catch(() => undefined);
     return !reply ? "The builder isn't running" : reply.ok ? reply.json() : reply.status === 409 ? reply.text() : 'Restart the viewer to cut holes';
@@ -626,10 +627,29 @@ const hole = holing({
   apply: (owner, asked) => writeShape('/hole', { owner, hole: asked }),
 });
 
+// parts moved by dragging them: the numbers of their `.offset` in the assembly follow (see move.js)
+const mover = moving({
+  ...shaping, controls, scene, knows: () => shapeTools.includes('move'),
+  entered() {
+    bevel.stop(); hole.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select();
+    if (Number($('explode').value)) { $('explode').value = 0; arrange(); }  // they are moved where they are put together
+  },
+  async look(part) {
+    if (shown.report?.focus) return 'Show all parts first, then move it';
+    const reply = await post('/move', { part }).catch(() => undefined);
+    return !reply ? "The builder isn't running" : reply.ok ? (await reply.json()).look : reply.status === 409 ? reply.text() : 'Restart the viewer to move parts';
+  },
+  shift(parts, by) {
+    for (const p of pieces) if (parts.includes(p.name)) p.moved.fromArray(by).add(p.written);
+    arrange();
+  },
+  apply: movePart,
+});
+
 // a pattern of a part, from its menu (see copy.js)
 const repeat = repeating({
   redraw, pieces: () => pieces, look: part => askToCopy(part, { look: {} }), copy: (part, way) => copyPart(part, way),
-  entered: () => { bevel.stop(); hole.stop(); tester.cancel(); picker.clear(); picker.say(''); },
+  entered: () => { bevel.stop(); hole.stop(); mover.stop(); tester.cancel(); picker.clear(); picker.say(''); },
 });
 
 // tests of the parts: what holds one, what presses on it, and how far it bends (see test.js)
@@ -693,6 +713,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!pressed || Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) > 4) return;
   if (bevel.on()) return e.button === 0 && !e.ctrlKey ? bevel.click(hitAt(e), e.shiftKey) : undefined;
   if (hole.on()) return e.button === 0 && !e.ctrlKey ? hole.click(hitAt(e)) : undefined;
+  if (mover.on()) return e.button === 0 && !e.ctrlKey ? mover.click(hitAt(e)) : undefined;
   if (e.button === 0 && e.altKey) {
     const found = hitAt(e);
     if (found) picker.click(found.piece, found.hit, e.shiftKey);
@@ -861,6 +882,8 @@ async function show(state) {
   repeat.model();
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], lines[i], i + 1));
+  moves = moves.filter(m => m.since === report.id);  // the others are in this model
+  placeMoved();
   if (sketchView.tree && !typedShown && builtAsShown(report)) hideSketch();  // the model for these sizes is here
   fitShapes.forEach(g => g.dispose());
   fitShapes = new Map(overlaps.map((f, i) => [f, overlapShapes[i]]));
@@ -875,6 +898,7 @@ async function show(state) {
     look(camera.position.clone().sub(controls.target));  // it's beside what was in view
     added = undefined;
   } else arrange();
+  mover.model();
   compared.built(report, pieces, builtAsShown(report));
   drawFit();
   loadFits();
@@ -1079,7 +1103,7 @@ function sayShortly(text) {
 }
 addEventListener('keydown', e => {
   if (!['Delete', 'Backspace'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || !selected || editing) return;
-  if (e.target.closest('#code, textarea, select, [contenteditable], dialog, .menu, input:not([type=range], [type=checkbox])') || bevel.on() || hole.on() || tester.picking()) return;
+  if (e.target.closest('#code, textarea, select, [contenteditable], dialog, .menu, input:not([type=range], [type=checkbox])') || bevel.on() || hole.on() || mover.on() || tester.picking()) return;
   e.preventDefault();
   deletePart(selected);
 });
@@ -1095,6 +1119,41 @@ async function writeShape(path, asked) {
     keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, bevel: true }], []);
     await loadCode(codeVersion);
     showCode(file, find);
+  }).catch(() => { problem = "The builder isn't running"; });
+  await steps;
+  return problem;
+}
+// ---- a part moved in the code: shown there at once, by the model from before it, until the one with it is built
+
+let moves = [];  // { parts, by, since: the report shown when it was written }
+function placeMoved() {
+  for (const p of pieces) {
+    p.written.set(0, 0, 0);
+    for (const m of moves) if (m.parts.includes(p.name)) p.written.add(new THREE.Vector3(...m.by));
+    p.moved.copy(p.written);
+  }
+}
+async function keepMove(parts, by) {
+  // the one that is on its way to the page has the moves before this
+  const now = await fetch('/state').then(r => r.json()).catch(() => undefined);
+  if (now?.report && now.current !== false) return;  // built already
+  moves.push({ parts, by, since: now?.report?.id ?? shownId });
+  placeMoved();
+  arrange();
+}
+// gives what is wrong, or nothing
+async function movePart(part, parts, by) {
+  let problem;
+  steps = steps.then(async () => {
+    if ((problem = await saveAll())) return;
+    const reply = await post('/move', { part, by });
+    if (!reply.ok) { problem = reply.status === 409 ? await reply.text() : 'Restart the viewer to move parts'; return; }
+    const { edits, place } = (await reply.json()).moved;
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, moved: { parts, by } }], []);
+    await keepMove(parts, by);
+    await loadCode(codeVersion);
+    const line = code.get(place.file)?.split('\n')[place.line - 1];
+    if (line) showCode(place.file, line.trim(), place.line - 1);
   }).catch(() => { problem = "The builder isn't running"; });
   await steps;
   return problem;
@@ -1127,7 +1186,7 @@ async function useAnswer(id, edits, file) {
   return problem;
 }
 async function stepRename(step, back) {
-  const not = !step.asked && !step.added && !step.bevel && !step.deleted && !step.refers ? 'Not renamed' : back ? 'Not undone' : 'Not redone';
+  const not = !step.asked && !step.added && !step.bevel && !step.deleted && !step.refers && !step.moved ? 'Not renamed' : back ? 'Not undone' : 'Not redone';
   const typed = step.edits.map(e => (back ? e.to ?? e.file : e.file).split('/').pop()).find(f => drafts.has(f));
   if (typed) { notice = `Save or discard what you typed in ${typed} first`; return false; }
   await tester.allSaved();
@@ -1140,6 +1199,7 @@ async function stepRename(step, back) {
   added = back ? step.deleted : step.added;
   renamed({ parts: turned(step.parts), labels: turned(step.labels), files: turned(step.files), type: step.type && (back ? [...step.type].reverse() : step.type) });
   if (step.asked) asker.moved(step.asked, !back);
+  if (step.moved) await keepMove(step.moved.parts, step.moved.by.map(d => back ? -d : d));
   if (step.deleted && back) sayShortly(`${step.deleted.label} is back`);
   else if (step.deleted) { if (isolated) isolate(); await deleted(step.deleted.shows, `Deleted ${step.deleted.label}. ⌘Z brings it back`); }
   return true;
@@ -1212,7 +1272,7 @@ function drawFit() {
     }
     if (f.distance > 0) add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p, q]), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true })));
   }
-  fitRoot.visible = Number($('explode').value) === 0 && !tester.showing();
+  fitRoot.visible = Number($('explode').value) === 0 && !tester.showing() && !pieces.some(p => p.moved.lengthSq());
   $('fit').querySelector('ul').replaceChildren(...list.map(({ f, kind, key, amount, title }) => {
     const li = document.createElement('li');
     li.className = kind + (key === picked ? ' picked' : '');
@@ -1885,7 +1945,8 @@ function placeSketch() {
       color: piece?.tint ?? part.color ?? group?.color ?? (part.ghost ? 0xd9c65a : 0x5b8ec4),
       clear: group?.clear ?? 0,
       visible: piece ? seen(piece) : !isolated,
-      offset: piece ? piece.root.position.toArray() : [0, 0, 0],
+      // drawn from the code, which has the moves written in it
+      offset: piece ? piece.root.position.clone().sub(piece.written).toArray() : [0, 0, 0],
     };
   }, $('axis').value ? plane : null);
   sketched = new Set(names);
@@ -1977,7 +2038,8 @@ async function poll() {
       }
     }
     mark();
-    loading(building === 'code' && !sketchView.tree ? 'Compiling your code…' : building === 'draft' && !sketchView.tree ? 'Building draft…' : !report && building ? 'Loading model…' : '');
+    const waits = !sketchView.tree && !moves.length;  // a part that was moved is there already
+    loading(building === 'code' && waits ? 'Compiling your code…' : building === 'draft' && waits ? 'Building draft…' : !report && building ? 'Loading model…' : '');
     if (state.steps) buildSteps = state.steps;
     drawSteps(building && (building !== 'exact' || !report) ? state.steps : null);
     const step = state.steps?.find(s => s.state === 'active');
@@ -2964,6 +3026,8 @@ function forget() {
   added = undefined;
   bevel.stop();
   hole.stop();
+  mover.stop();
+  moves = [];
   newFiles.clear();
   picker.clear();
   picker.say('');
