@@ -1280,6 +1280,18 @@ final class Server<D: Design>: @unchecked Sendable {
         }
     }
 
+    // Another one of a part, beside it or mirrored, or a pattern of it, see Code2CADEditing
+    private func copy(_ asked: CopyBody, _ connection: NWConnection) {
+        editing(connection, "copy", known: "CODE2CAD_COPIES") { report, code, config, tests in
+            let hasParts = (try? PackageInfo.load(root))?.target(at: sources)?.products.contains("Parts") == true
+            let model = DeleteRequest(part: asked.part, module: project.module, parts: (report.parts + report.references).map { .init(name: $0.name, owner: $0.owner) }, printed: report.parts.map(\.name),
+                                      code: code, config: config, tests: tests)
+            return CopyRequest(asked.way, model: model, package: sameBytes("Package.swift").map { .init(path: $0.path, text: $0.text) }, hasParts: hasParts, taken: libraryColorNames().globals)
+        } done: { [self] (answer: CopyAnswer) in
+            answer.problem ?? answer.made.flatMap { change($0.edits, parts: [:]) }
+        }
+    }
+
     // `.chamfer(1, edges: .top)` at the end of the body of the struct that makes a part, for edges clicked on the model
     private func bevel(_ asked: BevelRequest, _ connection: NWConnection) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
@@ -1642,6 +1654,11 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             reference(part, connection)
+        case ("POST", "/copy"):
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(CopyBody.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            copy(asked, connection)
         case ("POST", "/bevel"):
             guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(BevelRequest.self, from: body) else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
@@ -1755,6 +1772,11 @@ private struct CompleteRequest: Decodable {
 private struct PartNameRequest: Decodable {
     let part: String
     let to: String?
+}
+
+private struct CopyBody: Decodable {
+    let part: String
+    let way: CopyRequest.Way
 }
 
 private struct NewPartRequest: Decodable {
