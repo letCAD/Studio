@@ -18,7 +18,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let colors: [ColorMark]  // marked in the code, painted by the page over the report's colours
         var testable = false  // the parts' exact files are there, so a test can run
         var simulating: Simulating?
-        var tools = EdgeStep.words  // the shape tools it can write, so a newer page can say to restart
+        var tools = EdgeStep.words + ["hole"]  // the shape tools it can write, so a newer page can say to restart
         var installing: String?  // the step of installing Gmsh and CalculiX
     }
     private struct Simulating: Encodable {
@@ -1288,13 +1288,35 @@ final class Server<D: Design>: @unchecked Sendable {
         guard !(asked.rule ?? "").contains(where: \.isNewline) else { return refuse("The rule for these edges can't be written, choose others") }
         guard codeError == nil else { return refuse("The code has a mistake, fix that first") }
         guard shownCurrent else { return refuse("Wait until the model is built, then try again") }
-        let files = codeFiles().compactMap { path in
-            (try? Data(contentsOf: root.appendingPathComponent(path))).flatMap { data in String(data: data, encoding: .utf8).flatMap { Data($0.utf8) == data ? (path: path, text: $0) : nil } }
-        }
+        let files = codeFiles().compactMap(sameBytes)
         do {
             let made = try EdgeStep.edits(asked.step, asked.size, rule: asked.rule, named: asked.variable == true, below: asked.limit, to: asked.owner, in: files)
             if let problem = change(made.edits, parts: [:]) { return refuse(problem) }
             send(connection, 200, "application/json", (try? JSONEncoder().encode(BevelAnswer(edits: made.edits, file: (made.file as NSString).lastPathComponent, find: made.call))) ?? Data())
+        } catch { refuse("\(error)") }
+    }
+
+    // a file whose text is the same bytes again when it's written
+    private func sameBytes(_ path: String) -> (path: String, text: String)? {
+        guard let data = try? Data(contentsOf: root.appendingPathComponent(path)), let text = String(data: data, encoding: .utf8), Data(text.utf8) == data else { return nil }
+        return (path, text)
+    }
+
+    // `.cut(on: .front) { Circle(d: 5) }` at the end of the body of the struct that makes a part, for a place clicked on the model.
+    // Without a hole it only says what the page needs to know of the code to place one
+    private func hole(_ asked: HoleRequest, _ connection: NWConnection) {
+        func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
+        guard codeError == nil else { return refuse("The code has a mistake, fix that first") }
+        guard shownCurrent else { return refuse("Wait until the model is built, then try again") }
+        let files = codeFiles().compactMap(sameBytes)
+        do {
+            guard let hole = asked.hole else {
+                return send(connection, 200, "application/json", (try? JSONEncoder().encode(HoleStep.look(asked.owner, in: files))) ?? Data())
+            }
+            let hasParts = (try? PackageInfo.load(root))?.target(at: sources)?.products.contains("Parts") == true
+            let made = try HoleStep.edits(hole, to: asked.owner, in: files, package: sameBytes("Package.swift"), hasParts: hasParts)
+            if let problem = change(made.edits, parts: [:]) { return refuse(problem) }
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(BevelAnswer(edits: made.edits, file: (made.file as NSString).lastPathComponent, find: made.find))) ?? Data())
         } catch { refuse("\(error)") }
     }
 
@@ -1360,7 +1382,7 @@ final class Server<D: Design>: @unchecked Sendable {
     // All the files or none, and only the model's own; says what is wrong. parts: the names of parts it changes, for the
     // ones that are shown alone
     private func change(_ edits: [FileEdit], parts: [String: String]) -> String? {
-        let mine = Set(codeFiles() + settingsFiles().map(fromRoot))
+        let mine = Set(codeFiles() + settingsFiles().map(fromRoot) + ["Package.swift"])  // a hole may need letCAD's Parts
         let top = fromRoot(sources)
         // also one that its last file was just deleted from
         func isFolder(_ path: String) -> Bool {
@@ -1372,7 +1394,7 @@ final class Server<D: Design>: @unchecked Sendable {
                 return isFolder((edit.file as NSString).deletingLastPathComponent) && (edit.file as NSString).lastPathComponent.wholeMatch(of: /\w+\.swift/) != nil
             }
             return mine.contains(edit.file) && edit.to.map { to in
-                edit.file.hasSuffix(".swift") && (to as NSString).deletingLastPathComponent == (edit.file as NSString).deletingLastPathComponent
+                edit.file != "Package.swift" && edit.file.hasSuffix(".swift") && (to as NSString).deletingLastPathComponent == (edit.file as NSString).deletingLastPathComponent
                     && (to as NSString).lastPathComponent.wholeMatch(of: /\w+\.swift/) != nil
             } ?? true
         }
@@ -1611,6 +1633,11 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             bevel(asked, connection)
+        case ("POST", "/hole"):
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(HoleRequest.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            hole(asked, connection)
         case ("POST", "/edits"):
             // undoes such a change, or makes it again
             guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(EditsRequest.self, from: body) else {
@@ -1723,6 +1750,11 @@ private struct BevelRequest: Decodable {
     let rule: String?  // none for all the edges, or no side left open
     let limit: Double?  // the size has to stay below it
     let variable: Bool?  // its size gets a name and a slider
+}
+
+private struct HoleRequest: Decodable {
+    let owner: String
+    let hole: HoleStep.Hole?
 }
 
 private struct BevelAnswer: Encodable {
