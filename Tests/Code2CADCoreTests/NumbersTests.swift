@@ -54,4 +54,35 @@ import Testing
         #expect(LiveCode(["B.swift": "f(2)", "A.swift": "g(1)"]).changes(to: LiveCode(["B.swift": "f(3)", "A.swift": "g(1)"])) == [1: "3"])
         #expect(LiveCode(["B.swift": "f(2)"]).changes(to: LiveCode(["B.swift": "f(2)", "A.swift": "g(1)"])) == nil)
     }
+
+    // the live program builds the model for them, so what it makes has to be what the new code would
+    @Test func aBuildIsToldConstants() {
+        func told(_ a: String, _ b: String) -> [Int: String]? { LiveCode(["A.swift": a]).numbers(toBuild: LiveCode(["A.swift": b])) }
+        func size(_ depth: String, _ wall: String, _ ribs: String) -> String {
+            "import LetCAD\nlet depth = \(depth)\nstruct A { static let wall = \(wall)\n let ribs = \(ribs) }"
+        }
+        #expect(told(size("0.6", "2", "6"), size("0.7", "2.5", "7")) == [0: "0.7", 1: "2.5", 2: "7"])
+        #expect(told(size("0.6", "2", "6"), size("0.6", "2", "6")) == [:])
+        #expect(told(size("0.6", "2", "6"), size("0.6", "2", "6") + "\nlet more = 1") == nil)
+        // without letCAD `7` is an Int and `7.0` isn't, so only the compiler knows what follows
+        #expect(told("struct A { let a = 7.0 }", "struct A { let a = 8.0 }") == [0: "8.0"])
+        #expect(told("struct A { let a = 7.0 }", "struct A { let a = 7 }") == nil)
+        #expect(told("import LetCAD\nprivate typealias IntegerLiteralType = Int\nstruct A { let a = 7.0 }", "import LetCAD\nprivate typealias IntegerLiteralType = Int\nstruct A { let a = 7 }") == nil)
+    }
+
+    // `.color(` as `#line` and `#column` give it in the live program, whose lines are longer
+    @Test func callsAreFoundInTheNewCode() throws {
+        let old = "let a = 1\nBox(20, 3).color(\"#e8994a\").adding { Box(4).material(.petg) }"
+        let new = "// a note\nlet a = 10\n\n  Box(9, 3.25).color(\"#000000\").adding { Box(4) /* ( */ .material(.petg) }"
+        let made = LiveCode(["A.swift": "f(1, 2)", "B.swift": old]), now = LiveCode(["A.swift": "f(1, 2)", "B.swift": new])
+        let asking = try #require(made.asking()["B.swift"]).split(separator: "\n")[1]
+        for call in [".color", ".material", "Box"] {
+            func column(_ line: Substring) -> Int { line.utf8.distance(from: line.startIndex, to: line.firstRange(of: call + "(")!.upperBound) }
+            let place = try #require(made.place("B.swift", line: 2, column: column(asking), in: now))
+            #expect(place.line == 4)
+            #expect(place.column == column(new.split(separator: "\n").last!))
+        }
+        #expect(made.place("B.swift", line: 2, column: 1, in: now) == nil)
+        #expect(made.place("B.swift", line: 9, column: 1, in: now) == nil)
+    }
 }

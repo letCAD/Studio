@@ -4,6 +4,7 @@ import Foundation
 // to `.fillet(4)`. A second copy of the model is compiled with every such number asked for by its place in the code
 // (as Xcode's previews do), so the running program can be told new ones and describes the model again, without a compile.
 // It follows a number wherever the code takes it: through formulas, loops and other parts' sizes.
+// The viewer builds the model with that program too when only numbers changed, so a constant doesn't wait for the compile
 // A `true` or `false` given to a property or an argument's default, `var round = true`, is told the same way
 
 // one file, read as Swift enough to find its numbers
@@ -12,16 +13,25 @@ public struct NumberCode: Sendable, Equatable {
         public let range: Range<Int>  // in UTF-8
         public let text: String  // "-0.4", with its sign when it's its own; or "true"
         var isBool: Bool { text == "true" || text == "false" }
+        var isDecimal: Bool { text.contains { ".eE".contains($0) } }
         public let live: Bool  // false where the running program can't be told another: patterns, attributes, values made only once
         let once: Bool  // a value made only once, so only a program that has just started can be told another
     }
     public private(set) var numbers: [Number] = []
     private var rest = ""  // the code without them, its comments, its colours and how it's spaced
+    private var openings: [Int] = []  // where each "(" of the code is, in UTF-8
+    private var wholeIsDouble = false  // `7` is a Double as `7.0` is, so one can be told for the other
     private var bytes: [UInt8] = []
 
     public init(_ text: String) {
         bytes = Array(text.utf8)
+        wholeIsDouble = text.contains(letCADImport) && !text.contains("IntegerLiteralType")
         read()
+    }
+
+    // whether a program told the new code's numbers makes what the new code would. Where `7` is an Int, `7.0` for it is another type
+    func keepsTypes(in new: NumberCode) -> Bool {
+        wholeIsDouble && new.wholeIsDouble || zip(numbers, new.numbers).allSatisfy { $0.isBool || $0.isDecimal == $1.isDecimal }
     }
 
     // the numbers that are others in the new code, by their place among this file's, nil when anything else changed
@@ -42,11 +52,30 @@ public struct NumberCode: Sendable, Equatable {
         var at = 0
         for (i, number) in numbers.enumerated() where number.live || number.once {
             out += bytes[at..<number.range.lowerBound]
-            let name = number.isBool ? "code2cadFlag" : number.text.contains { ".eE".contains($0) } ? "code2cadDecimal" : "code2cadWhole"
-            out += Array("\(name)(\(first + i), ".utf8) + bytes[number.range] + [UInt8(ascii: ")")]
+            out += Array(Self.question(number, first + i).utf8) + bytes[number.range] + [UInt8(ascii: ")")]
             at = number.range.upperBound
         }
         return String(decoding: out + bytes[at...], as: UTF8.self)
+    }
+
+    private static func question(_ number: Number, _ place: Int) -> String {
+        "\(number.isBool ? "code2cadFlag" : number.isDecimal ? "code2cadDecimal" : "code2cadWhole")(\(place), "
+    }
+
+    // Where a "(" that `asking` has at a line and column is in the new code, which differs only in numbers, spacing and
+    // comments. Both from 1, in UTF-8, as `#line` and `#column` count
+    func place(line: Int, column: Int, asking first: Int, in new: NumberCode) -> (line: Int, column: Int)? {
+        guard openings.count == new.openings.count else { return nil }
+        let starts = [0] + bytes.indices.filter { bytes[$0] == 10 }.map { $0 + 1 }
+        guard starts.indices.contains(line - 1) else { return nil }
+        var at = starts[line - 1] + column - 1
+        for (i, number) in numbers.enumerated() where number.range.lowerBound >= starts[line - 1] && (number.live || number.once) {
+            guard number.range.lowerBound < at else { break }
+            at -= Self.question(number, first + i).utf8.count + 1
+        }
+        guard let n = openings.firstIndex(of: at) else { return nil }
+        let before = new.bytes[..<new.openings[n]]
+        return (before.count { $0 == 10 } + 1, before.count - (before.lastIndex(of: 10).map { $0 + 1 } ?? 0) + 1)
     }
 
     // MARK: - reading
@@ -147,7 +176,9 @@ public struct NumberCode: Sendable, Equatable {
             } else {
                 let n = levels.count - 1
                 switch c {
-                case UInt8(ascii: "("), UInt8(ascii: "["): levels[n].parentheses += 1
+                case UInt8(ascii: "("), UInt8(ascii: "["):
+                    levels[n].parentheses += 1
+                    if c == UInt8(ascii: "(") { openings.append(i) }
                 case UInt8(ascii: ")"), UInt8(ascii: "]"): levels[n].parentheses = max(0, levels[n].parentheses - 1)
                 case UInt8(ascii: ":") where levels[n].parentheses == 0: levels[n].pattern = false
                 case UInt8(ascii: "=") where levels[n].parentheses == 0 && !"=<>!+-*/%~&|^".utf8.contains(byte(i - 1)) && byte(i + 1) != c:
@@ -237,6 +268,19 @@ public struct LiveCode: Sendable, Equatable {
             first += file.numbers.count
         }
         return out
+    }
+
+    // what a program that has just started is told to build the new code, nil when it can't be
+    public func numbers(toBuild new: LiveCode) -> [Int: String]? {
+        guard let out = changes(to: new, fresh: true), files.allSatisfy({ name, file in new.files[name].map(file.keepsTypes) == true }) else { return nil }
+        return out
+    }
+
+    // where a call that the program made of this code says it's at, like the `.color(` of a part, is in the new code
+    public func place(_ name: String, line: Int, column: Int, in new: LiveCode) -> (line: Int, column: Int)? {
+        guard let file = files[name], let other = new.files[name] else { return nil }
+        let first = files.filter { $0.key < name }.reduce(0) { $0 + $1.value.numbers.count }
+        return file.place(line: line, column: column, asking: first, in: other)
     }
 
     // the files with their numbers asked for
