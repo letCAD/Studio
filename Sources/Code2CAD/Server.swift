@@ -294,17 +294,21 @@ final class Server<D: Design>: @unchecked Sendable {
         let files = FileManager.default
         func date(_ url: URL) -> Date? { try? files.attributesOfItem(atPath: url.path)[.modificationDate] as? Date }
         let folder = previews.appendingPathComponent("last"), build = previews.deletingLastPathComponent()
-        let reports = ((try? files.contentsOfDirectory(at: build, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.lastPathComponent.wholeMatch(of: /preview-(.+)-\d+/)?.1 == project.module[...] }
-            .flatMap { (try? files.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
-            .filter { $0.lastPathComponent.contains(/^(last|\d+-(draft|exact|check))$/) }
-            .map { $0.appendingPathComponent("report.json") }
-            .compactMap { file in date(file).map { (file: file, date: $0) } }
-            .sorted { $0.date > $1.date }
+        func inside(_ folder: URL) -> [URL] { (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] }
+        let viewers: [URL] = inside(build).filter { $0.lastPathComponent.wholeMatch(of: /preview-(.+)-\d+/)?.1 == project.module[...] }
+        let builds: [URL] = viewers.flatMap(inside).filter { $0.lastPathComponent.contains(/^(last|\d+-(draft|exact|check))$/) }
+        let dated: [(file: URL, date: Date)] = builds.compactMap { folder in
+            let file = folder.appendingPathComponent("report.json")
+            return date(file).map { (file: file, date: $0) }
+        }
+        let reports = dated.sorted { $0.date > $1.date }
         // the parts isolated then were only some of them
-        let found = reports.lazy.compactMap { file, date in
-            (try? JSONDecoder().decode(Report.self, from: Data(contentsOf: file))).map { (folder: file.deletingLastPathComponent(), report: $0, date: date) }
-        }.first { $0.report.focus == nil }
+        var found: (folder: URL, report: Report, date: Date)?
+        for (file, date) in reports {
+            guard let data = try? Data(contentsOf: file), let report = try? JSONDecoder().decode(Report.self, from: data), report.focus == nil else { continue }
+            found = (file.deletingLastPathComponent(), report, date)
+            break
+        }
         let kept = build.appendingPathComponent("last-\(project.module)-\(port)")
         try? files.removeItem(at: kept)
         if let found { try? files.copyItem(at: found.folder, to: kept) }  // another viewer may still show it
