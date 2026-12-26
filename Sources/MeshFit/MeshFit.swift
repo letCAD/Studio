@@ -178,9 +178,14 @@ public final class PartMesh {
         return out
     }
 
-    // whether a box around something comes that near to the box around this
+    // whether a box around something comes that near to the boxes around a few triangles each, so it can be nearer than they are
     public func isNear(_ low: Point, _ high: Point, within reach: Double) -> Bool {
-        !isEmpty && box.squaredDistance(to: Box(low: low, high: high)) < reach * reach
+        let around = Box(low: low, high: high)
+        func search(_ i: Int) -> Bool {
+            guard nodes[i].box.squaredDistance(to: around) < reach * reach else { return false }
+            return nodes[i].left < 0 || search(nodes[i].left) || search(nodes[i].right)
+        }
+        return !isEmpty && search(0)
     }
 
     // between the surfaces, nil when they are `reach` apart or more

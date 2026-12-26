@@ -112,26 +112,26 @@ extension PartMesh {
 
 // How far apart two shapes are when their meshes can't tell whether that is `limit`: OpenCascade measures only the faces
 // whose meshes come that near, the nearest first. It stops at the first that is too near, as the answer is known then.
-// nil when that takes longer than a second
+// nil when that takes longer than two seconds
 func exactGap(_ a: (shape: Shape, mesh: BuiltMesh), _ b: (shape: Shape, mesh: BuiltMesh), limit: Double) -> (distance: Double, points: (SIMD3<Double>, SIMD3<Double>))? {
     let started = Date(), reach = limit + a.mesh.deflection + b.mesh.deflection
-    func near(_ one: (shape: Shape, mesh: BuiltMesh), _ other: PartMesh) -> [(shape: Shape, mesh: PartMesh)] {
+    func near(_ one: (shape: Shape, mesh: BuiltMesh), _ others: [PartMesh]) -> [(shape: Shape, mesh: PartMesh)] {
         one.shape.subShapes(ofType: .face).compactMap { face in
-            guard let box = face.bounds, other.isNear(box.min, box.max, within: reach), let mesh = PartMesh(face, deflection: one.mesh.deflection),
-                  mesh.distance(to: other, within: reach) != nil else { return nil }
+            guard let box = face.bounds, case let others = others.filter({ $0.isNear(box.min, box.max, within: reach) }), !others.isEmpty,
+                  let mesh = PartMesh(face, deflection: one.mesh.deflection), others.contains(where: { mesh.distance(to: $0, within: reach) != nil }) else { return nil }
             return (face, mesh)
         }
     }
-    guard let one = a.mesh.mesh, let other = b.mesh.mesh else { return nil }
-    let (left, right) = (near(a, other), near(b, one))
+    guard let other = b.mesh.mesh else { return nil }
+    let left = near(a, [other]), right = near(b, left.map(\.mesh))
     var pairs: [(a: Shape, b: Shape, distance: Double)] = []
     for x in left {
         for y in right { if let d = x.mesh.distance(to: y.mesh, within: reach) { pairs.append((x.shape, y.shape, d)) } }
-        if Date().timeIntervalSince(started) > 1 { return nil }
+        if Date().timeIntervalSince(started) > 2 { return nil }
     }
     var best: (distance: Double, points: (SIMD3<Double>, SIMD3<Double>))?
     for pair in pairs.sorted(by: { $0.distance < $1.distance }) {
-        guard Date().timeIntervalSince(started) < 1, let d = pair.a.distance(to: pair.b) else { return nil }
+        guard Date().timeIntervalSince(started) < 2, let d = pair.a.distance(to: pair.b) else { return nil }
         if d.distance < best?.distance ?? .infinity { best = (d.distance < 1e-3 ? 0 : d.distance, (d.pointOnShape1, d.pointOnShape2)) }
         if d.distance < limit - 1e-6 { break }
     }
