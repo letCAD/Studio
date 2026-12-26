@@ -212,7 +212,7 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 #left { position: absolute; top: 14px; left: 14px; bottom: 14px; width: min(304px, 52% - 18px); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
 #left > * { pointer-events: auto; }
 #tools { position: absolute; }
-#tools, #layers, #shapes { background: var(--panel); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); }
+#tools, #layers, #shapes, #influence { background: var(--panel); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); }
 /* side by side also in a narrow view, so that neither covers the other's buttons */
 #tools { top: 14px; right: 14px; width: min(292px, 48% - 18px); display: grid; gap: 12px; }
 #tools > label, #tools .row > label { display: flex; gap: 10px; align-items: center; font-size: 12.5px; font-weight: 500; color: light-dark(#3f3f46, #d4d4d8); }
@@ -232,8 +232,12 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 #home { position: absolute; left: -4px; top: 0; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 7px; background: var(--panel); }
 #home svg { width: 16px; height: 16px; }
 /* the constants and variables, on the model */
-#influence-variables, #influence-constants { margin-left: auto; }
-#influence-note { margin: -6px 0 0; font-size: 11.5px; color: var(--dim); }
+#influence { position: relative; }
+#influence#influence svg { stroke-width: 1.5; stroke-linecap: round; }
+#influence [aria-busy=true] svg { animation: finding 1.2s ease-in-out infinite alternate; }
+@keyframes finding { to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { #influence [aria-busy=true] svg { animation: none; opacity: .5; } }
+#influence-note { position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); width: max-content; max-width: 220px; margin: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow); font-size: 12px; color: var(--dim); pointer-events: none; }
 #influence-note[hidden], #names[hidden] { display: none; }
 #names { --side: light-dark(#1d4ed8, #7db3ff); position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 #names svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -373,12 +377,12 @@ main > .drawn-edit { z-index: 3; --side: light-dark(#1d4ed8, #7db3ff); }
 #code #files { margin-right: 50px; }
 #layers { position: relative; flex: 0 1 auto; min-height: 90px; width: 100%; display: grid; gap: 1px; overflow-y: auto; scrollbar-width: thin; }
 /* what is done to a part, under the list of them */
-#shapes { flex: none; display: grid; gap: 2px; padding: 3px; border-radius: 10px; }
-#shapes button { width: 32px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--dim); }
-#shapes button:hover { color: var(--text); background: var(--hover); }
-#shapes button[aria-pressed=true] { color: var(--text); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--tint); }
-#shapes svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linejoin: round; }
-#shapes .slice { fill: var(--tint); fill-opacity: .4; stroke: light-dark(#a16207, #facc15); stroke-width: 1.2; }
+:is(#shapes, #influence) { flex: none; display: grid; gap: 2px; padding: 3px; border-radius: 10px; }
+:is(#shapes, #influence) button { width: 32px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--dim); }
+:is(#shapes, #influence) button:hover { color: var(--text); background: var(--hover); }
+:is(#shapes, #influence) button[aria-pressed=true] { color: var(--text); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--tint); }
+:is(#shapes, #influence) svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linejoin: round; }
+:is(#shapes, #influence) .slice { fill: var(--tint); fill-opacity: .4; stroke: light-dark(#a16207, #facc15); stroke-width: 1.2; }
 #layers h2 { margin: 10px 0 4px; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
 #layers h2:first-child { margin-top: 0; }
 #add-part { position: absolute; top: 6px; right: 8px; width: 28px; height: 28px; padding: 0; border-color: transparent; background: none; box-shadow: none; color: var(--dim); font-size: 18px; line-height: 1; }
