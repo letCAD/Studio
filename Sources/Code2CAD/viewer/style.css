@@ -232,7 +232,7 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 #home { position: absolute; left: -4px; top: 0; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 7px; background: var(--panel); }
 #home svg { width: 16px; height: 16px; }
 /* the constants and variables, on the model */
-#influence { margin-left: auto; }
+#influence-variables, #influence-constants { margin-left: auto; }
 #influence-note { margin: -6px 0 0; font-size: 11.5px; color: var(--dim); }
 #influence-note[hidden], #names[hidden] { display: none; }
 #names { --side: light-dark(#1d4ed8, #7db3ff); position: absolute; inset: 0; overflow: hidden; pointer-events: none; }

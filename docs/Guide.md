@@ -21,6 +21,7 @@ Back to the [README](../README.md).
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page; when only numbers changed, it doesn't wait for the compile
 - Thin lines along the parts' edges over the shaded faces, as CAD apps draw them, fainter where a fillet runs into its face
 - While you drag a size, a faint outline of the old shape, and the overall size and volume before and after
+- Variables on the model, at the top right, names each size with a slider beside the surfaces it changes, `radius = 20`. Constants on the model does so for each `let`, with the requirements. Click a name to change its value, or pull its arrow. With a part selected, only what changes that part is named
 - Pink marks on what a size changes, layers with an opacity slider, a section cut, an exploded view, STL export
 - Checks: each part is one valid, watertight solid, and no two parts overlap
 - A part or a change described in words, written by the AI model you choose with your own key, see [Ask](#ask)

@@ -71,17 +71,23 @@ export function spread(wanted, height, top, bottom) {
   return out.map(y => Math.max(y, top));
 }
 
-// ctx: { camera, main, canvas, model(), state(), find(key), busy(), sees(point), built(), root(part), size(), point(key), open(item, box), pulls(key), pull(item), redraw() }
+// ctx: { camera, main, canvas, model(), state(), find(key), busy(), sees(point), built(), root(part), part(), size(), point(key), open(item, box), pulls(key), pull(item), redraw() }
 export function influence(ctx) {
-  const toggle = document.querySelector('#influence'), note = document.querySelector('#influence-note');
+  // one for each kind; what a requirement drives is a constant, as in the panel
+  const toggles = { variables: document.querySelector('#influence-variables'), constants: document.querySelector('#influence-constants') };
+  const note = document.querySelector('#influence-note');
+  const any = () => toggles.variables.checked || toggles.constants.checked;
+  const kinds = word => Object.keys(toggles).filter(k => toggles[k].checked).join(word);
+  const asked = item => toggles[item.constant ? 'constants' : 'variables'].checked;
   const layer = Object.assign(document.createElement('div'), { id: 'names', hidden: true });
   const lines = svg('svg');
   lines.setAttribute('aria-hidden', true);
   layer.append(lines);
   ctx.canvas.after(layer);  // under the panels
+  // part: the selected one, then only what changes it is shown, on it
   let marks = [];  // the requirements, where they were measured: { key, points, label, line, dot }, points of the scene
   let items = new Map();  // by key: { key, name, value, constant, shapes, error, spots, spot, label, line, dot }
-  let looking = false, id, seeing, looked, sights = 0, wanted;  // wanted: told as sizes are found, for a surface that was clicked
+  let part, looking = false, id, seeing, looked, sights = 0, wanted;  // wanted: told as sizes are found, for a surface that was clicked
 
   // the sizes now, each keeping what was found for it until something newer is
   function take() {
@@ -90,7 +96,7 @@ export function influence(ctx) {
     const next = new Map();
     for (const m of now) {
       const item = items.get(m.key) ?? make(m.key);
-      Object.assign(item, { need: undefined, tint: undefined }, m, { name: same.get(m.name) > 1 && m.group ? `${m.group}.${m.name}` : m.name });
+      Object.assign(item, { need: undefined, tint: undefined, constant: undefined }, m, { name: same.get(m.name) > 1 && m.group ? `${m.group}.${m.name}` : m.name });
       const text = `${item.name} = ${item.value}`;
       if (item.label.textContent !== text) {
         item.label.replaceChildren(Object.assign(document.createElement('b'), { textContent: item.name }), ` = ${item.value}`);
@@ -200,10 +206,10 @@ export function influence(ctx) {
     looking = true;
     try {
       let refused = 0;
-      while (toggle.checked || wanted) {
+      while (any() || wanted) {
         const now = ctx.state();
         if (now !== id) { id = now; refused = 0; for (const item of items.values()) item.found = false; }
-        const next = [...items.values()].find(i => !i.found);
+        const next = [...items.values()].find(i => !i.found && (wanted || asked(i)));
         tell();
         if (!next || !now) break;
         if (ctx.busy()) { await wait(400); continue; }
@@ -216,7 +222,7 @@ export function influence(ctx) {
         }
         refused = 0;
         Object.assign(next, { found: true, error: result.error, shapes: result.parts ?? [], fresh: true });
-        if (toggle.checked) choose();
+        if (asked(next)) choose();
         wanted?.();
       }
     } finally { looking = false; }
@@ -225,8 +231,8 @@ export function influence(ctx) {
   const wait = ms => new Promise(r => setTimeout(r, ms));
 
   function choose() {
-    const known = [...items.values()].filter(i => i.shapes);
-    const all = spots(known.map(i => i.shapes));
+    const known = [...items.values()].filter(i => i.shapes && asked(i));
+    const all = spots(known.map(i => i.shapes.filter(s => !part || s.name === part)));
     known.forEach((item, i) => { item.spots = all[i]; });
     for (const item of known) if (item.fresh) { item.fresh = false; item.shift = 0; }
     see();
@@ -235,10 +241,11 @@ export function influence(ctx) {
 
   const names = list => list.length > 4 ? `${list.slice(0, 3).join(', ')} and ${list.length - 3} more` : list.join(', ');
   function tell() {
-    const all = [...items.values()], left = all.filter(i => !i.found).length, none = all.filter(i => i.found && !i.error && !i.shapes?.length).map(i => i.name);
+    const all = [...items.values()].filter(asked), left = all.filter(i => !i.found).length, none = all.filter(i => i.found && !i.error && !i.shapes?.length).map(i => i.name);
     const unknown = all.filter(i => i.found && (i.error || !i.shapes)).map(i => i.name);
-    note.textContent = !toggle.checked || !ctx.built() ? '' : !all.length ? 'This model has no constants or variables' : left ? `Finding what each changes, ${all.length - left} of ${all.length}…`
-      : [none.length && `No effect on the shape: ${names(none)}`, unknown.length && `Couldn’t find it for ${names(unknown)}`].filter(Boolean).join('. ');
+    note.textContent = !any() || !ctx.built() ? '' : !all.length ? `This model has no ${kinds(' or ')}` : left ? `Finding what each changes, ${all.length - left} of ${all.length}…`
+      : [none.length && `No effect on the shape: ${names(none)}`, unknown.length && `Couldn’t find it for ${names(unknown)}`,
+        part && !all.some(i => i.shapes?.some(s => s.name === part)) && `None of the ${kinds(' and ')} changes ${part.replaceAll('_', ' ')}`].filter(Boolean).join('. ');
     note.hidden = !note.textContent;
   }
 
@@ -253,7 +260,7 @@ export function influence(ctx) {
       if (!still()) return;
       const { width, height } = ctx.canvas.getBoundingClientRect(), chosen = [];
       let since = performance.now();
-      for (const item of items.values()) {
+      for (const item of [...items.values()].filter(asked)) {
         // clear of the edges, where the labels go when the model fills the view, sooner than anywhere on the screen
         const inView = (s, edge) => {
           const v = world(s)?.project(ctx.camera), x = v && (v.x + 1) / 2 * width, y = v && (1 - v.y) / 2 * height;
@@ -301,9 +308,9 @@ export function influence(ctx) {
       mark.width ??= mark.label.offsetWidth;
       shown.push({ item: mark, at });
     }
-    for (const item of toggle.checked ? items.values() : []) {
+    for (const item of items.values()) {
       // while it is pulled, and until it is built, where the surface has gone
-      const p = item.spot && world(item.shift ? { ...item.spot, at: item.spot.at.map((v, k) => v + item.spot.out[k] * item.shift) } : item.spot), at = p && onScreen(p);
+      const p = asked(item) && item.spot && world(item.shift ? { ...item.spot, at: item.spot.at.map((v, k) => v + item.spot.out[k] * item.shift) } : item.spot), at = p && onScreen(p);
       const on = !!at && at[0] > -20 && at[0] < width + 20 && at[1] > -20 && at[1] < height + 20;
       item.label.hidden = !on;
       item.line.style.display = item.dot.style.display = on ? '' : 'none';
@@ -357,20 +364,27 @@ export function influence(ctx) {
   }
 
   function show() {
-    layer.hidden = !toggle.checked && !marks.length;
-    if (!toggle.checked) for (const i of items.values()) { i.label.hidden = true; for (const e of [i.line, i.dot, i.grip]) e.style.display = 'none'; }
-    if (toggle.checked) { take(); choose(); look(); }
+    layer.hidden = !any() && !marks.length;
+    if (any()) { take(); choose(); look(); }
     tell();
     ctx.redraw();
   }
-  toggle.onchange = () => { localStorage.setItem('influence', toggle.checked ? 'on' : 'off'); if (!toggle.checked) ctx.point(undefined); show(); ctx.toggled(); };
-  toggle.checked = localStorage.getItem('influence') === 'on';
+  for (const [kind, toggle] of Object.entries(toggles)) {
+    toggle.onchange = () => { localStorage.setItem(`influence.${kind}`, toggle.checked ? 'on' : 'off'); if (!toggle.checked) ctx.point(undefined); show(); ctx.toggled(); };
+    toggle.checked = (localStorage.getItem(`influence.${kind}`) ?? localStorage.getItem('influence')) === 'on';  // `influence` was one switch for both
+  }
 
   return {
     // after each poll, and when a size changes
-    update() { if (toggle.checked) { layer.hidden = false; take(); look(); } else if (wanted) take(); },
-    values() { if (toggle.checked) { take(); ctx.redraw(); } },
+    update() { if (any()) { layer.hidden = false; take(); look(); } else if (wanted) take(); },
+    values() { if (any()) { take(); ctx.redraw(); } },
     place,  // with each frame
+    // another part is selected, or none: whether that changes what is shown
+    selected() {
+      if (ctx.part() === part) return;
+      part = ctx.part();
+      if (any()) { choose(); tell(); ctx.toggled(); }
+    },
     // the requirements to show: [{ key, name, text, failed, picked, points, look() }]
     needs(list) {
       for (const m of marks) for (const e of [m.label, m.line, m.dot]) e.remove();
@@ -385,11 +399,11 @@ export function influence(ctx) {
         layer.append(label);
         return mark;
       });
-      layer.hidden = !toggle.checked && !marks.length;
+      layer.hidden = !any() && !marks.length;
       see();
       ctx.redraw();
     },
-    on: () => toggle.checked,
+    constants: () => toggles.constants.checked,
     // the sizes that change the surface at a point of a part, told again as they are found: tell({ items, edges, left }).
     // `edges` move only what is round it, found at `rim`, points on its edges. Without a part it stops
     shaping(part, at, out, rim, tell) {
