@@ -1,5 +1,5 @@
 # make install: builds c2c and links it into ~/.local/bin as letcad, and as c2c, its first name. It keeps using this folder
-# make launcher: puts the letCAD Studio app in ~/Applications, which opens the browser viewer without a terminal and also keeps using this folder
+# make launcher: puts the letCAD Studio app in ~/Applications, or among the applications on Linux, which opens the browser viewer without a terminal and also keeps using this folder
 # make app: builds code2CAD.app in .build, which also keeps using this folder; drag it to Applications
 PREFIX ?= $(HOME)/.local
 APP = .build/code2CAD.app
@@ -17,8 +17,19 @@ install:
 
 uninstall:
 	rm -f "$(PREFIX)/bin/c2c" "$(PREFIX)/bin/letcad"
-	rm -rf "$(LAUNCHER)"
+	rm -rf "$(LAUNCHER)" $(if $(ENTRY),"$(ENTRY)")
 
+ifeq ($(shell uname -s),Linux)
+# an entry among the desktop's applications, which opens a terminal: closing it stops Studio. A desktop doesn't know the
+# PATH a terminal has, so Swift's folder goes along
+ENTRY = $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/applications/letcad-studio.desktop
+launcher:
+	mkdir -p "$(dir $(ENTRY))"
+	printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=letCAD Studio' 'Comment=Write parts in Swift and see them change' \
+	    'Exec=env "PATH=$(dir $(shell command -v swift)):/usr/local/bin:/usr/bin:/bin" "$(CURDIR)/.build/release/c2c" view --choose --from "$(CURDIR)/Examples"' \
+	    'Icon=$(CURDIR)/docs/icon.svg' 'Terminal=true' 'Categories=Graphics;Engineering;' > "$(ENTRY)"
+	@echo "letCAD Studio is among your applications"
+else
 # built on this Mac, so macOS opens it without asking whether to trust it
 launcher:
 	swift build --configuration release --product StudioLauncher
@@ -29,6 +40,7 @@ launcher:
 	cp .build/release/StudioLauncher "$(LAUNCHER)/Contents/MacOS/"
 	codesign --force --sign - "$(LAUNCHER)"
 	@echo "letCAD Studio is in $(APPLICATIONS)"
+endif
 
 # the app runs .build/release/c2c from this folder, so c2c keeps itself as the command the browser's Open comes back to
 app:
@@ -44,13 +56,49 @@ app:
 # Gmsh and CalculiX, which test how far a part bends, in a folder of their own: the viewer finds them there, and makes
 # these targets itself when a test is run without them and the person agrees. They are programs under the GPL that Studio
 # starts and doesn't contain. Gmsh is its makers' package on PyPI, CalculiX is from conda-forge through micromamba, which
-# is removed after; about 160 MB. Each is put in place when it is whole and works. Delete the folder to remove them
+# is removed after; about 160 MB, and 400 MB on Linux. Each is put in place when it is whole and works. Delete the folder to remove them
+ifeq ($(shell uname -s),Linux)
+TOOLS = $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/code2CAD/tools
+MAMBA_FOR = linux-$(if $(filter aarch64,$(shell uname -m)),aarch64,64)
+else
 TOOLS = $(HOME)/Library/Application Support/code2CAD/tools
-MAMBA = https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-osx-$(if $(filter arm64,$(shell uname -m)),arm64,64)
+MAMBA_FOR = osx-$(if $(filter arm64,$(shell uname -m)),arm64,64)
+endif
+MAMBA = https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-$(MAMBA_FOR)
 
 simulation-tools: gmsh-tool calculix-tool
 	@echo "Installed in $(TOOLS)"
 
+# $(call conda,gmsh,package): the package from conda-forge, in the tool's folder.part
+define conda
+	rm -rf "$(TOOLS)/$(1).part"
+	mkdir -p "$(TOOLS)/$(1).part"
+	curl -fsSL -o "$(TOOLS)/$(1).part/micromamba" "$(MAMBA)"
+	chmod +x "$(TOOLS)/$(1).part/micromamba"
+	"$(TOOLS)/$(1).part/micromamba" create --yes --quiet --root-prefix "$(TOOLS)/$(1).part/mamba" --prefix "$(TOOLS)/$(1).part/$(1)" --channel conda-forge --override-channels $(2)
+endef
+# $(call place,gmsh): in its place, now that it is whole
+define place
+	rm -rf "$(TOOLS)/$(1)"
+	mv "$(TOOLS)/$(1).part/$(1)" "$(TOOLS)/$(1)"
+	rm -rf "$(TOOLS)/$(1).part"
+endef
+
+ifeq ($(shell uname -s),Linux)
+ifeq ($(shell uname -m),x86_64)
+# the same package, with the desktop's libraries it needs and a python of its own; conda-forge's own Gmsh takes 2.6 GB
+gmsh-tool:
+	@echo "PROGRESS	Installing Gmsh"
+	$(call conda,gmsh,python=3.13 pip libglu libgl xorg-libxrender xorg-libxcursor xorg-libxft xorg-libxinerama xorg-libxfixes fontconfig)
+	"$(TOOLS)/gmsh.part/gmsh/bin/python" -m pip install --quiet --disable-pip-version-check --root-user-action=ignore "gmsh>=4.13,<6"
+	PATH="$(TOOLS)/gmsh.part/gmsh/bin:$$PATH" gmsh -version
+	$(call place,gmsh)
+else
+# its makers have none for arm64, and Linux's own does as well
+gmsh-tool:
+	@command -v gmsh || { echo "Install Gmsh with your system's packages, such as: sudo apt install gmsh"; exit 1; }
+endif
+else
 gmsh-tool:
 	@echo "PROGRESS	Installing Gmsh"
 	mkdir -p "$(TOOLS)"
@@ -59,15 +107,10 @@ gmsh-tool:
 	"$(TOOLS)/gmsh.part/bin/python" -c "import gmsh; print('Gmsh', gmsh.__version__)"
 	rm -rf "$(TOOLS)/gmsh"
 	mv "$(TOOLS)/gmsh.part" "$(TOOLS)/gmsh"
+endif
 
 calculix-tool:
 	@echo "PROGRESS	Installing CalculiX"
-	rm -rf "$(TOOLS)/ccx.part"
-	mkdir -p "$(TOOLS)/ccx.part"
-	curl -fsSL -o "$(TOOLS)/ccx.part/micromamba" "$(MAMBA)"
-	chmod +x "$(TOOLS)/ccx.part/micromamba"
-	"$(TOOLS)/ccx.part/micromamba" create --yes --quiet --root-prefix "$(TOOLS)/ccx.part/mamba" --prefix "$(TOOLS)/ccx.part/ccx" --channel conda-forge --override-channels calculix
+	$(call conda,ccx,calculix)
 	"$(TOOLS)/ccx.part/ccx/bin/ccx" -v | grep Version  # it ends with an error after saying its version
-	rm -rf "$(TOOLS)/ccx"
-	mv "$(TOOLS)/ccx.part/ccx" "$(TOOLS)/ccx"
-	rm -rf "$(TOOLS)/ccx.part"
+	$(call place,ccx)

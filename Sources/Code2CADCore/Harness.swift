@@ -143,7 +143,7 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
         dependencies: [
             .package(path: \(literal(code2cad.path))),
             \(letCADPackage),
-            .package(url: "https://github.com/letCAD/OCCTSwift.git", exact: "4.0.2-letcad.1"),
+            .package(url: "https://github.com/letCAD/OCCTSwift.git", exact: "4.0.2-letcad.2"),
         ],
         targets: [
     \(targets.joined(separator: "\n"))

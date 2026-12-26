@@ -32,7 +32,7 @@ export function asking(ctx) {
   const save = element('button', { type: 'submit', className: 'primary', textContent: 'Save' });
   const setupSays = element('p', { className: 'bad', role: 'status' });
   const addressRow = element('label', {}, 'Address', address);
-  const keep = element('small', {}, 'The key is kept in this Mac’s Keychain, never in the project. ', getKey);
+  const keptIn = element('span'), keep = element('small', {}, keptIn, getKey);
   const form = element('form', {}, element('label', {}, 'Provider', provider), addressRow, element('label', {}, 'Model', name, names), element('label', {}, 'API key', key), keep, setupSays,
     element('div', { className: 'buttons' }, forget, save));
   const summary = element('summary');
@@ -106,6 +106,7 @@ export function asking(ctx) {
 
   function draw() {
     if (!page) return;
+    keptIn.textContent = `The key is kept ${page.keptIn}, never in the project. `;
     const p = page.providers.find(p => p.id === page.provider), working = !!page.step, ready = !page.needsKey || page.hasKey, answer = page.answer;
     summary.textContent = ready ? `${p.name}, ${p.model || 'no model chosen'}` : 'Choose a provider and add your key';
     goes.textContent = `Sends your words, this model’s Swift files and letCAD’s reference to ${page.host}${page.needsKey ? `, which charges it to your key` : ''}. You see the code before it runs.`;
@@ -129,7 +130,7 @@ export function asking(ctx) {
     text.textContent = says || page.problem || [
       answer?.text,
       failed ? `It still doesn’t work after ${answer.tries} tries, so it can’t be used. Say it in another way, or ask for less at a time.` : '',
-      used ? waiting ? 'In the model, building it…' : issues.length ? 'In the model, but the build says:' : 'In the model, built and checked. ⌘Z takes it out again.' : list.length && !failed ? 'It compiles. Look at the code, then use it.' : '',
+      used ? waiting ? 'In the model, building it…' : issues.length ? 'In the model, but the build says:' : keys('In the model, built and checked. ⌘Z takes it out again.') : list.length && !failed ? 'It compiles. Look at the code, then use it.' : '',
     ].filter(Boolean).join('\n\n');
     text.hidden = !text.textContent;
     same(files, used ? '' : JSON.stringify([page.id, shown, list.map(f => f.name)]), () => used ? [] : list.map(f => {

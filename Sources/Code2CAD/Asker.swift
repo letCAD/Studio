@@ -11,6 +11,7 @@ final class Asker: @unchecked Sendable {
         let provider: String
         let host: String  // where the request and the code go
         let hasKey, needsKey: Bool
+        let keptIn: String  // where the key is
         let thinking: String?  // low, medium or high, nil if this one can't be told
         let step: String?  // while it is working
         let written: String?  // so far
@@ -63,7 +64,7 @@ final class Asker: @unchecked Sendable {
             own.provider = one.id
             return Page.Provider(id: one.id, name: one.name, address: own.chosen.address, model: own.chosen.model, keys: one.keys)
         }
-        return Page(providers: providers, provider: chosen.id, host: chosen.host, hasKey: hasKey[chosen.address] ?? false, needsKey: !chosen.isHere, thinking: chosen.thinks ? (settings.thinking ?? .low).rawValue : nil, step: work?.step, written: work?.written,
+        return Page(providers: providers, provider: chosen.id, host: chosen.host, hasKey: hasKey[chosen.address] ?? false, needsKey: !chosen.isHere, keptIn: AskKey.place, thinking: chosen.thinks ? (settings.thinking ?? .low).rawValue : nil, step: work?.step, written: work?.written,
                     seconds: work.map { Int(Date().timeIntervalSince($0.since)) }, id: id, asked: asked, answer: answer, problem: problem)
     }
 
@@ -76,7 +77,7 @@ final class Asker: @unchecked Sendable {
         if let model = asked.model?.trimmingCharacters(in: .whitespacesAndNewlines) { new.models[asked.provider] = model }
         if let thinking = asked.thinking { new.thinking = thinking }
         if asked.provider == AskProvider.own, let typed = asked.address {
-            guard let address = AskProvider.address(typed) else { return done("The address has to start with https://, or be on this Mac, like http://localhost:11434/v1") }
+            guard let address = AskProvider.address(typed) else { return done("The address has to start with https://, or be on this computer, like http://localhost:11434/v1") }
             new.address = address
         }
         let address = new.chosen.address, key = asked.key?.trimmingCharacters(in: .whitespacesAndNewlines), settings = new

@@ -1,6 +1,5 @@
 import Foundation
 import OCCTSwift
-import simd
 
 // The solid's own edges, for the viewers to draw as thin lines over the shaded faces, as CAD apps do. They come from
 // OpenCascade rather than from the triangles, so a shallow edge is drawn too and a coarse mesh adds none of its own.
@@ -24,7 +23,7 @@ struct EdgeLines: Codable {
                 points = edge.tangentialDeflectionPoints(angularDeflection: 0.2, curvatureDeflection: deflection).map { SIMD3($0.x, $0.y, $0.z) }
             }
             // a side with no length, as at a cone's tip or a sphere's pole, isn't an edge anyone sees
-            guard let first = points.first, points.contains(where: { simd_distance($0, first) > 1e-6 }) else { continue }
+            guard let first = points.first, points.contains(where: { (($0 - first) * ($0 - first)).sum() > 1e-12 }) else { continue }
             let line = points.flatMap { [$0.x, $0.y, $0.z] }.map { ($0 * 1e4).rounded() / 1e4 }
             if continuity == 0 { sharp.append(line) } else { smooth.append(line) }
         }

@@ -1,7 +1,11 @@
 import Code2CADCore
 import Foundation
-import Network
 import Thumbnails
+#if canImport(Network)
+import Network
+#else
+import Sockets
+#endif
 
 // the page shown when c2c is started outside a project: pick one, compile it, then become its viewer on the same port
 final class StartPage: @unchecked Sendable {
@@ -49,8 +53,8 @@ final class StartPage: @unchecked Sendable {
             switch state {
             case .ready:
                 print("Choose a project: http://localhost:\(port)  (Ctrl+C to stop)")
-                fflush(stdout)
-                if open { _ = try? Process.run(URL(fileURLWithPath: "/usr/bin/open"), arguments: ["http://localhost:\(port)"]) }
+                fflush(nil)
+                if open { Desktop.browse("http://localhost:\(port)") }
                 if let first { start(first, nil) }
             case .failed(.posix(.EADDRINUSE)) where Date() < patience, .waiting(.posix(.EADDRINUSE)) where Date() < patience:
                 self.listener?.stateUpdateHandler = nil
@@ -78,7 +82,7 @@ final class StartPage: @unchecked Sendable {
 
     private func pick(_ connection: NWConnection) {
         DispatchQueue.global().async { [self] in
-            send(connection, 200, "application/json", (try? JSONEncoder().encode(["path": chooseFolder()])) ?? Data())
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(chooseFolder())) ?? Data())
         }
     }
 

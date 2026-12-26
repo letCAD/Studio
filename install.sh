@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs letCAD Studio and its examples on a Mac:
+# Installs letCAD Studio and its examples on a Mac or on Linux:
 #   curl -fsSL https://raw.githubusercontent.com/letCAD/Studio/main/install.sh | sh
 # Run it again to update. STUDIO_DIR is the folder to install in, ~/letCAD-Studio by default.
 # Nothing needs sudo. To remove it, run `make uninstall` in that folder, then delete it
@@ -22,14 +22,30 @@ apple_tools() {
             sleep 5
         done
     fi
-    # such as an Xcode whose licence isn't accepted yet
+    if older_than 2; then
+        fail "Studio needs Swift 6.2 or later, and this Mac has $number in $(xcode-select -p). Update Xcode or its command line tools to version 26 or later in System Settings > General > Software Update or the App Store, then run this again."
+    fi
+}
+
+# Swift 6.2 for Linux makes programs that crash on parts that hold others, so it has to be 6.3
+linux_tools() {
+    case "$(uname -m)" in x86_64 | aarch64) ;; *) fail "Studio needs a 64-bit Intel, AMD or ARM processor, and this is $(uname -m)." ;; esac
+    missing=""
+    for tool in git make curl; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done
+    [ -z "$missing" ] || fail "Studio needs$missing. On Ubuntu and Debian: sudo apt install$missing"
+    how="https://www.swift.org/install/linux has the few commands to install it, about 1 GB. Then open a new terminal and run this again."
+    command -v swift >/dev/null 2>&1 || fail "Studio compiles each model, so it needs Swift. $how"
+    if older_than 3; then fail "Studio needs Swift 6.3 or later on Linux, and this computer has $number. $how"; fi
+}
+
+# whether Swift is older than 6.$1; its version is in $number
+older_than() {
+    # it can fail to start, such as with an Xcode whose licence isn't accepted yet
     version=$(swift --version 2>&1) || fail "Swift doesn't start: $version"
     number=$(printf '%s\n' "$version" | sed -n 's/.*Swift version \([0-9]*\.[0-9]*\).*/\1/p' | head -n 1)
     major=${number%%.*} minor=${number#*.}
     [ -n "$number" ] || fail "can't read Swift's version from: $version"
-    if [ "$major" -lt 6 ] || { [ "$major" -eq 6 ] && [ "$minor" -lt 2 ]; }; then
-        fail "Studio needs Swift 6.2 or later, and this Mac has $number in $(xcode-select -p). Update Xcode or its command line tools to version 26 or later in System Settings > General > Software Update or the App Store, then run this again."
-    fi
+    [ "$major" -lt 6 ] || { [ "$major" -eq 6 ] && [ "$minor" -lt "$1" ]; }
 }
 
 download() {
@@ -44,12 +60,12 @@ download() {
     fi
 }
 
-# a new Mac doesn't look for commands in ~/.local/bin
+# a new computer doesn't look for commands in ~/.local/bin
 add_to_path() {
     case ":$PATH:" in *":$HOME/.local/bin:"*) return ;; esac
     case "${SHELL:-}" in
         */zsh) profile="${ZDOTDIR:-$HOME}/.zshrc" ;;
-        */bash) profile="$HOME/.bash_profile" ;;
+        */bash) if [ "$system" = Linux ]; then profile="$HOME/.bashrc"; else profile="$HOME/.bash_profile"; fi ;;
         *) say "Add $HOME/.local/bin to your PATH to run letcad from any folder."; return ;;
     esac
     # shellcheck disable=SC2016  # written as it is, for the shell that reads the file
@@ -62,7 +78,7 @@ add_to_path() {
 # the script goes on without the app: the letcad command does the same
 add_app() {
     if make -C "$dir" launcher; then
-        app="or open letCAD Studio in the Applications folder of your home folder"
+        if [ "$system" = Linux ]; then app="or open letCAD Studio from your applications"; else app="or open letCAD Studio in the Applications folder of your home folder"; fi
     else
         app="the letCAD Studio app couldn't be built, but it isn't needed"
     fi
@@ -71,12 +87,13 @@ add_app() {
 main() {
     repo="${STUDIO_REPO:-https://github.com/letCAD/Studio.git}"
     dir="${STUDIO_DIR:-$HOME/letCAD-Studio}"
-    [ "$(uname -s)" = Darwin ] || fail "Studio only runs on a Mac."
+    system=$(uname -s)
+    case "$system" in Darwin | Linux) ;; *) fail "Studio runs on a Mac or on Linux. On Windows, run this in WSL." ;; esac
     # the name of the folder is how Swift tells Studio from the packages it uses
     case "$(basename "$dir" | tr '[:upper:]' '[:lower:]')" in
         letcad | occtswift | swift-syntax) fail "Studio's folder can't be called $(basename "$dir"), choose another name with STUDIO_DIR" ;;
     esac
-    apple_tools
+    if [ "$system" = Linux ]; then linux_tools; else apple_tools; fi
     download
     dir=$(cd "$dir" && pwd)
     say "Building Studio. The first time takes a few minutes and downloads OpenCascade, about 150 MB."

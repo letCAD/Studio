@@ -1,4 +1,6 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#endif
 import Foundation
 
 // A change to several files of a model that is made whole or not at all: words replaced, files renamed, new or gone. It is worked out
@@ -127,9 +129,25 @@ private func isSame(_ a: URL, _ b: URL) -> Bool {
     return lstat(a.path, &x) == 0 && lstat(b.path, &y) == 0 && x.st_ino == y.st_ino && x.st_dev == y.st_dev
 }
 
+private func moveUnlessThere(_ from: String, _ to: String) -> Int32 {
+    #if os(Linux)
+    // a second name for the file, which fails when there is one already, then without the first. Only disks without such
+    // names, like a USB stick's, are asked in two steps
+    if link(from, to) == 0 { return unlink(from) }
+    guard errno == EPERM || errno == ENOTSUP || errno == EISDIR else { return -1 }
+    if access(to, F_OK) == 0 {
+        errno = EEXIST
+        return -1
+    }
+    return rename(from, to)
+    #else
+    return renamex_np(from, to, UInt32(RENAME_EXCL))
+    #endif
+}
+
 // never over another file, also one that appeared just now
 private func move(_ from: URL, _ to: URL) throws {
-    let done = isSame(from, to) ? rename(from.path, to.path) : renamex_np(from.path, to.path, UInt32(RENAME_EXCL))
+    let done = isSame(from, to) ? rename(from.path, to.path) : moveUnlessThere(from.path, to.path)
     guard done == 0 else {
         throw errno == EEXIST ? FileEditProblem.exists(to.lastPathComponent) : FileEditProblem.failed(String(cString: strerror(errno)))
     }

@@ -34,7 +34,7 @@ Back to the [README](../README.md).
 curl -fsSL https://raw.githubusercontent.com/letCAD/Studio/main/install.sh | sh
 ```
 
-[The script](../install.sh) downloads Studio to `~/letCAD-Studio`, or to `STUDIO_DIR` (`curl … | STUDIO_DIR=~/elsewhere sh`), runs `make install` and `make launcher` there, and adds `~/.local/bin` to your PATH if it isn't in it. On a Mac without Swift it opens Apple's installer for the command line tools and waits for it. Run it again to update.
+[The script](../install.sh) downloads Studio to `~/letCAD-Studio`, or to `STUDIO_DIR` (`curl … | STUDIO_DIR=~/elsewhere sh`), runs `make install` and `make launcher` there, and adds `~/.local/bin` to your PATH if it isn't in it. On a Mac without Swift it opens Apple's installer for the command line tools and waits for it. On Linux it needs Swift 6.3 or later, which [swift.org](https://www.swift.org/install/linux/) has: Swift 6.2 makes programs there that crash on a part that holds others. Run it again to update.
 
 With Homebrew:
 
@@ -53,9 +53,9 @@ make install
 
 `make install` links `letcad` into `~/.local/bin` (`make install PREFIX=/usr/local` for another place) and keeps using the clone, so `git pull` and `make install` again to update, and keep the folder where it is. `make uninstall` removes the link and the app below. `c2c`, the first name of the command, still works too.
 
-`make launcher` puts letCAD Studio in `~/Applications`: an app that starts Studio without a terminal and opens the page to choose a model, with the examples, in your browser. Click its Dock icon to open the page again; quitting it stops Studio.
+`make launcher` puts letCAD Studio in `~/Applications`: an app that starts Studio without a terminal and opens the page to choose a model, with the examples, in your browser. Click its Dock icon to open the page again; quitting it stops Studio. On Linux it is among your desktop's applications and runs in a terminal window; closing that stops Studio.
 
-Either way you get the `letcad` command. It needs Swift 6.2 or later (Xcode 26 or its command line tools), because it compiles the project you open.
+Either way you get the `letcad` command. It needs Swift 6.2 or later on a Mac (Xcode 26 or its command line tools) and 6.3 or later on Linux, because it compiles the project you open.
 
 ## Use
 
@@ -63,12 +63,16 @@ Either way you get the `letcad` command. It needs Swift 6.2 or later (Xcode 26 o
 letcad
 ```
 
-opens your browser at http://localhost:8787. Inside a project it shows the project. Anywhere else it shows a page to choose one: a folder picker, your recent projects, or a path to paste. Any folder or file inside a project works. With a project open, **Open** at the top left does the same in the same tab: Open folder… (⌘O) or a recent project. A folder that holds several models opens the one used last, and the files panel shows the others. Each model there, and each recent project, has a small picture of its last build beside its name, to tell them apart before opening one; a project that was never built has an icon. If another model is already shown on that port, it uses the next free one; the same model just opens again. The first time a project is opened takes a minute or two, to compile OpenCascade.
+opens your browser at http://localhost:8787. Inside a project it shows the project. Anywhere else it shows a page to choose one: a folder picker, your recent projects, or a path to paste. Any folder or file inside a project works. With a project open, **Open** at the top left does the same in the same tab: Open folder… (⌘O, or Ctrl+O on Linux) or a recent project. A folder that holds several models opens the one used last, and the files panel shows the others. Each model there, and each recent project, has a small picture of its last build beside its name, to tell them apart before opening one; a project that was never built has an icon. If another model is already shown on that port, it uses the next free one; the same model just opens again. The first time a project is opened takes a minute or two, to compile OpenCascade.
 
 - `letcad [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
 - `letcad build [project] [folder] [--params file] [--draft]`: writes the STL files to `project/out/stl` and the STEP files to `project/out/step` and runs the checks, without the viewer. Reference parts, `.ghost()` in the code, go in a `reference/` folder in each, and a draft writes no STEP. The lines the viewers draw along the edges are in `project/out/edges`. It also writes `project/out/assembly.step`, the whole model for a CAD app: one assembly named after the model's `title`, every part an instance named after it and in the colour the viewer paints it (a colour in the code, then `code2cad.json`'s for the part, then its layer's), and the bought parts in a `reference` sub-assembly. It is in millimetres, as AP214 like the part STEPs, since OCCTSwift doesn't write AP242 yet. A focused build, of only some parts, writes none
 
 Try it on the examples: `letcad Examples/cube`, `Examples/cube-in-box`, `Examples/box`, `Examples/battery-case`, `Examples/plug`, `Examples/cam-cover`, `Examples/pen-cup`, `Examples/wrench`, `Examples/phone-stand`, `Examples/key-cover`, `Examples/screw-mount`, `Examples/toy-brick`, `Examples/gridfinity-bin`, `Examples/link-arm`, `Examples/pipe-clip`, `Examples/gusset`, `Examples/bearing-block`, `Examples/gear`, `Examples/surf-fin`, `Examples/air-duct-adapter`, `Examples/planetary-gearbox` and `Examples/bottle` for ones written with letCAD, and `Examples/controller` for one built on Parts (`plug` and `cam-cover` use its `Hole.drilled` for their panels). Without installing, run `swift run c2c Examples/box` in this folder.
+
+### On Linux
+
+The browser viewer and `letcad build` do everything they do on a Mac. Where this guide says ⌘, press Ctrl, and Alt for ⌥. Choosing a folder in a window uses `zenity` or `kdialog`, one of which most desktops have. Engraved text uses the fonts you have installed: `fonts-liberation` has the one that stands in for Helvetica, whose letters have the same widths but a slightly different shape, so an engraved part isn't exactly the one a Mac makes.
 
 ### The Mac app
 
@@ -321,7 +325,7 @@ The tests are kept in `simulation.json` next to `code2cad.json`, so they go into
 
 Each test takes parts as solid and even in all directions, with small bends, and as sliding past each other without friction unless they are glued: good for comparing sizes, rough for the force that breaks it. A printed part is weaker across its layers. Screws and sudden knocks aren't in it. Something made of several materials, such as a battery, is taken as one even block, so its stiffness is an estimate.
 
-A part with many small roundings can need more pieces than your Mac has memory for. Studio then uses fewer along the roundings, and if that isn't enough, coarser ones everywhere, which the result says.
+A part with many small roundings can need more pieces than your computer has memory for. Studio then uses fewer along the roundings, and if that isn't enough, coarser ones everywhere, which the result says.
 
 Running one needs two free programs, [Gmsh](https://gmsh.info) for the mesh and [CalculiX](https://www.calculix.de) to solve it. Studio starts them and reads their files; it contains nothing of them, and everything else works without them. The first time you press Run without them, Studio asks to install them and then runs the test. To do it yourself:
 
@@ -329,20 +333,20 @@ Running one needs two free programs, [Gmsh](https://gmsh.info) for the mesh and 
 make simulation-tools
 ```
 
-Both go in `~/Library/Application Support/code2CAD/tools`, about 160 MB, or in the folder `CODE2CAD_TOOLS` says; delete the folder to remove them. Gmsh is its makers' package on PyPI, CalculiX comes from conda-forge. Ones you already have are found on the `PATH`, in Homebrew's folder, or where `CODE2CAD_GMSH` and `CODE2CAD_CCX` say.
+Both go in `~/Library/Application Support/code2CAD/tools`, about 160 MB, or on Linux in `~/.local/share/code2CAD/tools`, about 400 MB, or in the folder `CODE2CAD_TOOLS` says; delete the folder to remove them. Gmsh is its makers' package on PyPI, CalculiX comes from conda-forge. Ones you already have are found on the `PATH`, in Homebrew's folder, or where `CODE2CAD_GMSH` and `CODE2CAD_CCX` say.
 
 ## Ask
 
 The sparkle icon in the browser viewer takes a part or a change in your own words, such as "a key cover for a 26 mm key" or "make the walls thicker", and an AI model writes the letCAD code. The Mac app doesn't have it yet.
 
-Choose xAI, OpenAI, Anthropic, Google Gemini or OpenRouter and paste your own API key. "Another address" takes any service with OpenAI's chat completions, also one on your Mac such as Ollama. The model's name can be changed, as providers replace them often.
+Choose xAI, OpenAI, Anthropic, Google Gemini or OpenRouter and paste your own API key. "Another address" takes any service with OpenAI's chat completions, also one on your computer such as Ollama. The model's name can be changed, as providers replace them often.
 
 - **What is sent:** your words, the model's Swift files, letCAD's reference and a few examples go to that provider, which charges your key. Nothing is sent before you press Ask.
 - **Quick, Careful or Thorough** is how long the model thinks before it writes. Quick is enough for most parts. The others take longer and cost more, for shapes that are hard to work out. You see the answer as it is written, and Stop ends it. Studio stops one that takes over 3, 6 or 15 minutes.
-- **The key** is kept in the macOS Keychain, not in the project or the page. Other programs you run can ask the Keychain for it too, so give it a spending limit.
+- **The key** is kept in the macOS Keychain, not in the project or the page. On Linux it is in a file only you can read, `~/.local/share/code2CAD/keys.json`. Other programs you run can get it too, so give it a spending limit.
 - **Before you see it as done**, Studio compiles the code without running it, and sends what is wrong back, up to 3 tries in all. After that it says what still fails, and the code can't be used.
 - **Nothing is written or run until you press Use this code.** The suggestion is shown next to your files first. ⌘Z takes it all out again.
-- **Read it first.** Code that reaches for files, the network or other programs is refused, but that is a filter and not a sandbox: a model is a Swift program that runs on your Mac.
+- **Read it first.** Code that reaches for files, the network or other programs is refused, but that is a filter and not a sandbox: a model is a Swift program that runs on your computer.
 - If the build then finds something, such as a rounding that doesn't fit, "Ask to fix it" sends that back.
 
 ## letCAD: the model written like SwiftUI

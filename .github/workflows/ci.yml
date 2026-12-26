@@ -1,4 +1,4 @@
-# Builds code2CAD on macOS, runs the tests, and builds every example headless with its checks
+# Builds code2CAD on macOS and Linux, runs the tests, and builds the examples headless with their checks
 name: CI
 
 on:
@@ -81,3 +81,43 @@ jobs:
           path: Examples/*/out
           if-no-files-found: ignore
           retention-days: 7
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    container: swift:6.4-noble
+    timeout-minutes: 60
+    steps:
+      # engraved text is written with Liberation Sans
+      - name: Tools
+        run: apt-get update && apt-get install -y fonts-liberation jq
+
+      - uses: actions/checkout@v4
+
+      - name: Cache SwiftPM builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build
+            Examples/*/.build
+          key: spm-${{ runner.os }}-${{ runner.arch }}-6.4-${{ hashFiles('Package.resolved', 'Package.swift', 'Examples/*/Package.swift') }}-${{ github.sha }}
+          restore-keys: |
+            spm-${{ runner.os }}-${{ runner.arch }}-6.4-${{ hashFiles('Package.resolved', 'Package.swift', 'Examples/*/Package.swift') }}-
+            spm-${{ runner.os }}-${{ runner.arch }}-6.4-
+
+      - name: Build
+        run: swift build --build-tests
+
+      - name: Test
+        run: swift test
+
+      # the shapes are the same as on the Mac, which builds every example: here one of each kind, and one with text
+      - name: Build examples
+        run: |
+          for example in cube cube-in-box wrench; do
+            .build/debug/c2c build "Examples/$example"
+            jq -e '.problems | length == 0' "Examples/$example/out/report.json"
+          done

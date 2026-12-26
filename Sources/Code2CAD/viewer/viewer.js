@@ -1052,7 +1052,7 @@ function deletePart(part) {
     }
     const { edits, files, type, shows } = answer.deleted;
     keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, deleted: { part, label, file: files[0] ?? shows, shows, type } }], []);
-    await deleted(shows, `Deleted ${label}. ⌘Z brings it back`);
+    await deleted(shows, `Deleted ${label}. ${keys('⌘Z')} brings it back`);
   }).catch(() => picker.say(`${label} isn't deleted, the builder isn't running`));
 }
 // a part that is made becomes one that is only shown, or the other way round
@@ -1069,7 +1069,7 @@ function referPart(part) {
     await loadCode(codeVersion);
     const line = code.get(place.file)?.split('\n')[place.line - 1];
     if (line) showCode(place.file, line);
-    const text = `${label} is now ${isReference ? 'only for reference' : 'a part you make'}. ⌘Z undoes it`;
+    const text = `${label} is now ${isReference ? 'only for reference' : 'a part you make'}. ${keys('⌘Z')} undoes it`;
     if (notes.length) picker.say([text, ...notes].join('. ')); else sayShortly(text);
   }).catch(() => picker.say(`${label} isn't changed, the builder isn't running`));
 }
@@ -1223,7 +1223,7 @@ async function stepRename(step, back) {
   if (step.asked) asker.moved(step.asked, !back);
   if (step.moved) await keepMove(step.moved.parts, step.moved.by.map(d => back ? -d : d));
   if (step.deleted && back) sayShortly(`${step.deleted.label} is back`);
-  else if (step.deleted) { if (isolated) isolate(); await deleted(step.deleted.shows, `Deleted ${step.deleted.label}. ⌘Z brings it back`); }
+  else if (step.deleted) { if (isolated) isolate(); await deleted(step.deleted.shows, `Deleted ${step.deleted.label}. ${keys('⌘Z')} brings it back`); }
   return true;
 }
 // the model with the new names is about to be shown: what is hidden, alone, see-through or selected stays so
@@ -2284,9 +2284,9 @@ function drawCode(scroll) {
     if (hunk && code.has(shownFile)) {
       const lost = hunk.old.length, now = hunk.count;
       const undo = Object.assign(document.createElement('button'), { className: 'revert', onclick: () => revert(shownFile, hunk) });
-      undo.title = undo.ariaLabel = !lost ? `Remove ${now === 1 ? 'this added line' : `these ${now} added lines`} (⌘Z brings ${now === 1 ? 'it' : 'them'} back)`
+      undo.title = undo.ariaLabel = !lost ? `Remove ${now === 1 ? 'this added line' : `these ${now} added lines`} (${keys('⌘Z')} brings ${now === 1 ? 'it' : 'them'} back)`
         : !now ? `Bring back ${lost === 1 ? 'the deleted line' : `${lost} deleted lines`}`
-        : `Revert ${now === 1 ? 'this line' : `these ${now} lines`} to the last commit (⌘Z undoes)`;
+        : `Revert ${now === 1 ? 'this line' : `these ${now} lines`} to the last commit (${keys('⌘Z')} undoes)`;
       row.prepend(undo);
     }
     if (git) {
@@ -2360,7 +2360,7 @@ function showBar() {
   const draft = code.has(shownFile) && drafts.has(shownFile);
   $('code-bar').hidden = !draft;
   if (!draft) saveFailed = false;
-  $('code-bar').querySelector('span').textContent = saveFailed ? 'Not saved, see the message above' : 'Not saved, ⌘S or click away to save';
+  $('code-bar').querySelector('span').textContent = saveFailed ? 'Not saved, see the message above' : keys('Not saved, ⌘S or click away to save');
 }
 function placeEditor() {
   showBar();
@@ -3071,6 +3071,11 @@ $('open').onclick = async () => {
     return button;
   }));
 };
+for (const key of document.querySelectorAll('kbd')) key.textContent = keys(key.textContent);
+if (!isMac) {
+  $('reveal').querySelector('span').textContent = 'Show in the file manager';
+  $('open-folder').setAttribute('aria-keyshortcuts', 'Control+O');
+}
 let askingFolder = false;
 async function chooseFolder() {
   showOpenMenu(false);
@@ -3082,12 +3087,13 @@ async function chooseFolder() {
     notice = !reply ? "Can't open a folder, the builder isn't running" : 'Restart the viewer to open a folder';
     return poll();
   }
-  const { path } = await reply.json();
+  const { path, problem } = await reply.json();
+  if (problem) { notice = problem; return poll(); }
   if (path) switchTo({ path: path.replace(/(.)\/$/, '$1'), name: path.split('/').filter(Boolean).pop() ?? '/' });
 }
 $('open-folder').onclick = chooseFolder;
 addEventListener('keydown', e => {
-  if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'o') return;
+  if (!(isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'o') return;
   e.preventDefault();
   if (!e.repeat) chooseFolder();
 });

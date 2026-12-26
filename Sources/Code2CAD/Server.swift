@@ -2,10 +2,14 @@ import Code2CADCore
 import Foundation
 import enum LetCAD.Picking
 import struct LetCAD.Material
-import Network
 import Thumbnails
+#if canImport(Network)
+import Network
+#else
+import Sockets
+#endif
 
-// serves the viewer on this Mac only, compiles saved code and rebuilds the model in child processes
+// serves the viewer on this computer only, compiles saved code and rebuilds the model in child processes
 final class Server<D: Design>: @unchecked Sendable {
     private struct State: Encodable {
         let building: String?
@@ -245,7 +249,7 @@ final class Server<D: Design>: @unchecked Sendable {
             switch state {
             case .ready:
                 print("Viewer: http://localhost:\(port)  (Ctrl+C to stop)")
-                fflush(stdout)
+                fflush(nil)
                 openBrowser()
                 code = codeDates()
                 latest = SizeCode(texts())
@@ -280,11 +284,7 @@ final class Server<D: Design>: @unchecked Sendable {
 
     private func openBrowser() {
         guard open else { return }
-        let browser = Process()
-        browser.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        browser.arguments = ["http://localhost:\(port)"]
-        try? browser.run()
-        browser.waitUntilExit()
+        Desktop.browse("http://localhost:\(port)")
     }
 
     // MARK: - builds
@@ -1179,8 +1179,8 @@ final class Server<D: Design>: @unchecked Sendable {
             try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
             FileManager.default.createFile(atPath: log.path, contents: nil)
             let output = try FileHandle(forWritingTo: log)
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/make")
-            process.arguments = ["--silent", "-C", code2cad.path] + missing + ["TOOLS=\(SimulationTools.folder.path)"]
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            process.arguments = ["make", "--silent", "-C", code2cad.path] + missing + ["TOOLS=\(SimulationTools.folder.path)"]
             process.standardOutput = output
             process.standardError = output
             process.terminationHandler = { [self] _ in queue.async { self.installed() } }
@@ -1598,23 +1598,20 @@ final class Server<D: Design>: @unchecked Sendable {
         case ("POST", "/pick"):
             guard headers["content-type"] == "application/json" else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
             DispatchQueue.global().async { [self] in
-                send(connection, 200, "application/json", (try? JSONEncoder().encode(["path": chooseFolder()])) ?? Data())
+                send(connection, 200, "application/json", (try? JSONEncoder().encode(chooseFolder())) ?? Data())
             }
         case ("GET", "/recent"):
             let current = project.folder.standardizedFileURL.path
             send(connection, 200, "application/json", (try? JSONEncoder().encode(Recent.items().filter { $0.path != current })) ?? Data())
         case ("POST", "/reveal"):
-            // a file or folder of the tree, selected in a Finder window
+            // a file or folder of the tree, selected in a window of the file manager
             let asked = (try? JSONDecoder().decode([String: String].self, from: body))?["path"].map { URL(fileURLWithPath: $0).standardizedFileURL }
             guard headers["content-type"] == "application/json", let asked, !asked.path.contains("/."),
                   asked.path == top.standardizedFileURL.path || asked.path.hasPrefix(top.standardizedFileURL.path + "/"),
                   FileManager.default.fileExists(atPath: asked.path) else {
                 return send(connection, 404, "text/plain", Data("not found".utf8))
             }
-            let finder = Process()
-            finder.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            finder.arguments = ["-R", asked.path]
-            try? finder.run()
+            Desktop.reveal(asked)
             send(connection, 200, "application/json", Data("{}".utf8))
         case ("GET", "/code"):
             let git = gitLines()
