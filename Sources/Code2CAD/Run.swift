@@ -43,7 +43,7 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
             let standard = try defaults.map { try D(overrides: $0, checked: false) } ?? D()
             let model = try file.map { try D(overrides: $0, on: standard) } ?? standard
             let texts = place.texts(), scan = scanSizes(texts)
-            let report = try build(model, standard: standard, config: try Config.load(place.folder), requirements: scan.requirements, constants: scan.constants, colors: scan.colors, structs: ModelRoot.files(of: texts), into: out, draft: draft, quick: quick, only: only, shows: { numbers?.missed() != true }, launched: launched)
+            let report = try build(model, standard: standard, config: try Config.load(place.folder), requirements: scan.requirements, constants: scan.constants, colors: scan.colors, structs: ModelRoot.files(of: texts), into: out, draft: draft, quick: quick, only: only, launched: launched)
             if numbers?.missed() == true {
                 try? FileManager.default.removeItem(at: out.appendingPathComponent("report.json"))  // it says a build is done
                 throw BuildError(cantBeTold)

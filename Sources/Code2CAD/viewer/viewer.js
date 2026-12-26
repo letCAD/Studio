@@ -1309,7 +1309,7 @@ function drawCheck() {
   $('check').hidden = !fit?.quick && !checking;
   $('check').disabled = checking;
   $('check').textContent = checking ? 'Checking…' : 'Check';
-  $('check').title = 'The list is from a quick check, right to a few hundredths of a mm. Check measures the exact shapes and draws where they overlap, which can take minutes. Exporting everything and letcad build always do';
+  $('check').title = 'The list is from a quick check, right to a few hundredths of a mm. Check measures the exact shapes and the requirements, and draws where parts overlap, which can take minutes. Exporting everything and letcad build always do';
 }
 $('check').onclick = async () => {
   $('check').disabled = true;
@@ -1326,7 +1326,7 @@ $('gap').oninput = () => {
 };
 
 // ---- requirements: what the design must meet, from `code2cad: requirement` in the code. Walls and gaps are checked
-// in exact builds; where one fails is drawn on the model, larger for the one clicked. Changing one is done in the code
+// in exact builds, on the meshes until Check; where one fails is drawn on the model, larger for the one clicked. Changing one is done in the code
 
 let needs = [];  // the shown report's requirements
 let pickedNeed;  // the key of the one clicked
@@ -2064,9 +2064,6 @@ async function poll() {
         timingReport(report, 'report');
         await show(state);
         timingReport(report, 'shown');
-      } else if (shown.report?.id === report.id && shown.report.unfinished && !report.unfinished) {
-        needs = report.requirements ?? [];  // checked after the model was shown
-        loadView();
       }
     }
     mark();
@@ -2097,7 +2094,6 @@ async function poll() {
     status.textContent = building === 'code' ? (before ? `${before}, compiling your code…` : 'Compiling your code…')
       : building === 'draft' ? (before ? `${before}, building draft…` : 'Building draft…')
       : building === 'check' ? `Exact check: ${now}…`
-      : building && report && !report.draft && !reopened ? `Exact model shown, ${now}…`
       : building ? `${before || 'Draft shown'}, exact model: ${now}…`
       : error ? 'Build failed, showing the last good model'
       : !report ? 'No model yet'
@@ -2105,6 +2101,7 @@ async function poll() {
       : report.focus ? `Built only ${report.focus.length === 1 ? report.focus[0].replaceAll('_', ' ') : `${report.focus.length} parts`}, no checks (${report.seconds.toFixed(1)} s)`
       : report.draft ? 'Draft, not checked'
       : report.problems.length ? 'Built, but checks failed'
+      : report.requirements?.some(r => r.status === 'unsure') ? 'Quick checks done, a requirement is too close to tell'
       : report.clearance?.quick ? `Quick checks passed (${report.seconds.toFixed(0)} s)` : `All checks passed (${report.seconds.toFixed(0)} s)`;
     message([...(notice ? [['bad', notice]] : []), ...(error ? [['bad', error]] : []), ...(report?.problems ?? []).filter(p => !/^requirement /.test(p) && (!report.clearance || !/^(overlap|gap) .*: |touch, keep /.test(p))).map(p => ['bad', p]), ...(report?.notes ?? []).map(n => ['note', n])]);
   } catch {

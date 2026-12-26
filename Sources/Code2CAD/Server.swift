@@ -99,7 +99,6 @@ final class Server<D: Design>: @unchecked Sendable {
     private var child: Process?
     private var stage: String?  // code, draft, exact, or check: the exact model again, with the exact clash check
     private var checkAsked = false  // Check was pressed while the model was being built
-    private var childMade: LiveCode?  // the code of the live program, when that is building
     private var focus: Set<String>?  // build only these parts, while the page isolates them
     private var builtFocus: Set<String>?  // the focus of the builds under way and shown, fixed when they start
     private var buildFolder: URL?, buildLog: URL?  // where the builder writes its files, and its steps
@@ -316,7 +315,7 @@ final class Server<D: Design>: @unchecked Sendable {
         guard let found, (try? files.createDirectory(at: previews, withIntermediateDirectories: true)) != nil, (try? files.moveItem(at: kept, to: folder)) != nil else { return }
         shown = ("/preview/last/", folder, found.date)
         // built whole, of the sizes in the code, after everything it's made from: the program and what the model reads, such as a STEP file
-        shownCurrent = !found.report.draft && found.report.unfinished == nil && found.report.values.allSatisfy { $0.value == latest.defaults[$0.key] ?? $0.standard }
+        shownCurrent = !found.report.draft && found.report.values.allSatisfy { $0.value == latest.defaults[$0.key] ?? $0.standard }
             && date(Bundle.main.executableURL!) ?? .distantPast < found.date && !changed(since: found.date)
         if shownCurrent { shownSizes = latest.defaults }
     }
@@ -682,7 +681,6 @@ final class Server<D: Design>: @unchecked Sendable {
             }
             try process.run()
             child = process
-            childMade = made
             building = codeError == nil  // else it's the last good program, of older code
             builtSizes = latest.defaults.merging(values) { $1 }
             (buildFolder, buildLog) = (folder, output)
@@ -696,7 +694,7 @@ final class Server<D: Design>: @unchecked Sendable {
     // made: the code of the live program, when that built it
     private func finished(_ values: [String: Double], _ step: String, _ turn: Int, _ name: String, _ folder: URL, _ log: URL, _ made: LiveCode?) {
         guard turn == generation else {
-            if shown?.folder != folder { try? FileManager.default.removeItem(at: folder) }  // it can be shown before it's finished
+            try? FileManager.default.removeItem(at: folder)
             return
         }
         child = nil
@@ -709,7 +707,6 @@ final class Server<D: Design>: @unchecked Sendable {
             return
         }
         show(name, folder, made)
-        guard report.unfinished == nil else { return failure = said ?? "The checks crashed" }
         timings[step] = report.steps
         if step == "draft" { start(values, "exact", turn) } else if checkAsked { check() }
     }
@@ -726,13 +723,7 @@ final class Server<D: Design>: @unchecked Sendable {
         if let old, old != folder, old.path.hasPrefix(previews.path) { removeLater(old) }
     }
 
-    // an exact model is there before its requirements are checked
-    private func showUnfinished() {
-        guard stage == "exact", let folder = buildFolder, shown?.folder != folder, report(in: folder) != nil else { return }
-        show(folder.lastPathComponent, folder, childMade)
-    }
-
-    // The exact clash check of the model shown, which can take minutes: builds only look for clashes on the meshes.
+    // The exact check of the model shown, which can take minutes: builds only look for clashes and measure the requirements on the meshes.
     // Asked while it's being built, it comes after that
     private func check() {
         checkAsked = stage != nil && stage != "check"
@@ -1233,7 +1224,7 @@ final class Server<D: Design>: @unchecked Sendable {
     // other, which can take minutes and which a test doesn't need, so one that has got that far will do
     private func exactFiles() -> URL? {
         guard shownCurrent, codeError == nil, let shown, let report = shownReport() else { return nil }
-        if !report.draft { return stage == nil || stage == "check" || shown.folder == buildFolder ? shown.folder : nil }
+        if !report.draft { return stage == nil || stage == "check" ? shown.folder : nil }
         guard stage == "exact", let buildLog, let text = try? String(contentsOf: buildLog, encoding: .utf8) else { return nil }
         let written = text.split(separator: "\n").contains { $0.hasPrefix("PROGRESS\tchecks\t") || $0.hasPrefix("PROGRESS\trequirements\t") }
         return written ? buildFolder : nil
@@ -1585,7 +1576,6 @@ final class Server<D: Design>: @unchecked Sendable {
         switch (request[0], path) {
         case ("GET", "/state"):
             refresh()
-            showUnfinished()
             let report = shownReport()
             let state = State(building: stage, error: codeError ?? failure, base: report == nil ? nil : shown?.base, report: report,
                               code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 }, current: shownCurrent, steps: steps(), focus: focus?.sorted(), colors: latest.colors, testable: exactFiles() != nil, simulating: simulating(), installing: installing())

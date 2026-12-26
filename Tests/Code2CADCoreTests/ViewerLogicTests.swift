@@ -393,6 +393,15 @@ private let model = """
     }
 }
 
+@Suite struct RequirementTextTests {
+    @Test func aQuickCheckThatCantTellDoesNotPass() {
+        #expect(RequirementText.detail(status: "unsure", check: "gap", measured: 0.402, note: nil, spots: []) == "Nearest about 0.4 mm, too close to tell. Check measures it exactly")
+        #expect(RequirementText.summary([("met", "gap"), ("unsure", "gap"), ("drives", nil)]) == "1 too close to tell")
+        #expect(RequirementText.summary([("failed", "gap"), ("unsure", "gap")]) == "1 not met")
+        #expect(RequirementText.summary([("met", "gap"), ("met", "wall")]) == "all 2 met")
+    }
+}
+
 @Suite struct TwistedShaderTests {
     @Test func aTwistIsTurnedBackToTheOutline() throws {
         let tree = #"{"op":"extrude","points":[-5,-1,5,-1,5,1,-5,1],"h":20,"degrees":90,"scale":0.5}"#

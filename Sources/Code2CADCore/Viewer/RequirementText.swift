@@ -16,6 +16,7 @@ public enum RequirementText {
         switch status {
         case "drives": return "Drives the design"
         case "unchecked": return "Checked when the exact model is built"
+        case "unsure": return "\(measured.map { "Nearest about \(mm($0)), too" } ?? "Too") close to tell. Check measures it exactly"
         case "failed":
             guard let s = spots.first else { return note ?? "Not met" }
             let more = spots.count > 1 ? ", and \(spots.count - 1) more place\(spots.count > 2 ? "s" : "")" : ""
@@ -26,12 +27,14 @@ public enum RequirementText {
         }
     }
 
-    // the panel's title line: "2 not met", "all 3 met"
+    // the panel's title line: "2 not met", "1 too close to tell", "all 3 met"
     public static func summary(_ requirements: [(status: String, check: String?)]) -> String {
         let failed = requirements.filter { $0.status == "failed" }.count
         let checked = requirements.filter { $0.check != nil }.count
         if failed > 0 { return "\(failed) not met" }
         if requirements.contains(where: { $0.status == "unchecked" }) { return "checked in the exact build" }
+        let unsure = requirements.filter { $0.status == "unsure" }.count
+        if unsure > 0 { return "\(unsure) too close to tell" }
         return checked == 0 ? "" : checked == 1 ? "met" : "all \(checked) met"
     }
 }
