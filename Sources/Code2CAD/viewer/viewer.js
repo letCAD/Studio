@@ -1103,9 +1103,19 @@ function sayShortly(text) {
   picker.say(text);
   setTimeout(() => { if (picker.said() === text) picker.say(''); }, 6000);
 }
+const inField = e => e.target.closest('#code, textarea, select, [contenteditable], dialog, .menu, input:not([type=range], [type=checkbox])');
+// the same as a click on their buttons
+const shapeKeys = { c: 'chamfer', f: 'fillet', h: 'hollow' };
+addEventListener('keydown', e => {
+  const tool = shapeKeys[e.key.toLowerCase()];
+  if (!tool || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || editing || inField(e)) return;
+  if (!pieces.length || document.querySelector('dialog[open], .menu:not([hidden])')) return;
+  e.preventDefault();
+  document.querySelector(`[data-bevel=${tool}]`).click();
+});
 addEventListener('keydown', e => {
   if (!['Delete', 'Backspace'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || !selected || editing) return;
-  if (e.target.closest('#code, textarea, select, [contenteditable], dialog, .menu, input:not([type=range], [type=checkbox])') || bevel.on() || hole.on() || mover.on() || tester.picking()) return;
+  if (inField(e) || bevel.on() || hole.on() || mover.on() || tester.picking()) return;
   e.preventDefault();
   deletePart(selected);
 });

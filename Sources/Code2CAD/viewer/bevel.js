@@ -2,6 +2,7 @@
 // and Apply writes the call in the code of the part they are on. The edges are the lines the page draws; the rule that takes
 // them is found by the server, at the end of the part's body (Code2CADCore's EdgeStep)
 import * as THREE from 'three';
+import { highlight, highlights } from './edges.js';
 
 const kinds = { chamfer: { size: 1, verb: 'chamfer', name: 'Chamfer' }, fillet: { size: 2, verb: 'round', name: 'Round' }, hollow: { size: 2, verb: 'hollow', name: 'Hollow', faces: true } };
 const sides = ['.top', '.bottom', '.front', '.back', '.left', '.right'];
@@ -120,14 +121,15 @@ export function beveling(ctx) {
     return found !== undefined ? [found] : [...round(hit.faceIndex)];
   }
 
-  function draw(what, piece, numbers, color) {
-    for (const [root, line] of drawn[what]) { root.remove(line); line.geometry.dispose(); line.material.dispose(); }
-    drawn[what] = !piece ? [] : numbers.map(n => {
-      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(topology(piece).lines[n]), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }));
-      line.renderOrder = what === 'hover' ? 201 : 200;
+  function draw(what, piece, numbers) {
+    for (const [root, o] of drawn[what]) { root.remove(o); o.dispose ? o.dispose() : (o.geometry.dispose(), o.material.dispose()); }
+    drawn[what] = [];
+    if (piece && numbers.length) {
+      const { lines } = topology(piece);
+      const line = highlight(numbers.map(n => lines[n].flatMap(p => p.toArray())), highlights[what], what === 'hover' ? 201 : 200);
       piece.root.add(line);
-      return [piece.root, line];
-    });
+      drawn[what] = [[piece.root, line]];
+    }
     ctx.redraw();
   }
 
@@ -160,7 +162,7 @@ export function beveling(ctx) {
     if (!ctx.owner(piece.name)) return clear(`${words(piece)} isn't made by a struct of its own, ${kinds[kind].verb} it in the code`, true);
     [part, edges, all, rule] = [piece.name, new Set(numbers), everything, undefined];
     const mine = ++turn, also = alsoText(piece);
-    draw('selected', piece, everything ? topology(piece).lines.map((_, n) => n) : [...edges], 0xf97316);
+    draw('selected', piece, everything ? topology(piece).lines.map((_, n) => n) : [...edges]);
     apply.disabled = false;
     if (everything) { tell(`The whole ${words(piece)}${also}`); return; }
     tell('Finding the edges…');
@@ -174,7 +176,7 @@ export function beveling(ctx) {
     if (!ctx.owner(piece.name)) return clear(`${words(piece)} isn't made by a struct of its own, hollow it in the code`, true);
     [part, edges, all, rule, open] = [piece.name, new Set(), !faces.size, undefined, faces];
     const mine = ++turn, also = alsoText(piece);
-    if (all) draw('selected', piece, topology(piece).lines.map((_, n) => n), 0xf97316);
+    if (all) draw('selected', piece, topology(piece).lines.map((_, n) => n));
     else fill('selected', piece, [...faces.values()], 0xf97316, 0.65);
     apply.disabled = false;
     if (all) return tell(`${words(piece)}, closed all round: the room inside won't show unless you cut the view${also}`);
@@ -281,7 +283,7 @@ export function beveling(ctx) {
       const numbers = found ? under(found) : [], key = found && numbers.length ? `${found.piece.name} ${numbers}` : undefined;
       if (key === over) return;
       over = key;
-      draw('hover', key && found.piece, numbers, 0xfdba74);
+      draw('hover', key && found.piece, numbers);
     });
     moved = { clientX: e.clientX, clientY: e.clientY };
   });
