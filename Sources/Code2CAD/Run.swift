@@ -2,7 +2,7 @@ import Code2CADCore
 import Foundation
 import OCCTSwift
 
-// The generated runner: `build <folder> [--params file] [--draft] [--defaults file] [--numbers file]`, `view [port]` or `sketch`, in the project folder
+// The generated runner: `build <folder> [--params file] [--draft] [--quick] [--defaults file] [--numbers file]`, `view [port]` or `sketch`, in the project folder
 public func run<D: Design>(_ design: D.Type, project: String, folder: String, sources: String, module: String, code2cad: String, numbers: ToldNumbers? = nil) -> Never {
     let launched = Date()
     var arguments = Array(CommandLine.arguments.dropFirst())
@@ -18,7 +18,7 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
     }
 
     do {
-        let draft = take("--draft")
+        let draft = take("--draft"), quick = take("--quick")
         let file = value("--params")
         let defaults = value("--defaults")  // sizes in newer code than this program
         let only = try value("--only").map { Set(try JSONDecoder().decode([String].self, from: Data(contentsOf: $0))) }
@@ -43,7 +43,7 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
             let standard = try defaults.map { try D(overrides: $0, checked: false) } ?? D()
             let model = try file.map { try D(overrides: $0, on: standard) } ?? standard
             let texts = place.texts(), scan = scanSizes(texts)
-            let report = try build(model, standard: standard, config: try Config.load(place.folder), requirements: scan.requirements, constants: scan.constants, colors: scan.colors, structs: ModelRoot.files(of: texts), into: out, draft: draft, only: only, launched: launched)
+            let report = try build(model, standard: standard, config: try Config.load(place.folder), requirements: scan.requirements, constants: scan.constants, colors: scan.colors, structs: ModelRoot.files(of: texts), into: out, draft: draft, quick: quick, only: only, shows: { numbers?.missed() != true }, launched: launched)
             if numbers?.missed() == true {
                 try? FileManager.default.removeItem(at: out.appendingPathComponent("report.json"))  // it says a build is done
                 throw BuildError(cantBeTold)
@@ -68,7 +68,7 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
         case "pick":
             pick(design)
         default:
-            print("usage: build <folder> [--params file] [--draft] | view [port] [--no-open] | sketch | pick")
+            print("usage: build <folder> [--params file] [--draft] [--quick] | view [port] [--no-open] | sketch | pick")
             exit(2)
         }
     } catch {

@@ -247,7 +247,11 @@ A part gets the colour of a `// color:` that names it first, then letCAD's, then
 
 ### Clearance and clashes
 
-Every exact build measures every pair of parts: each part you make against the others and against the ones shown for reference. A pair that overlaps fails the build, `letcad build` exits with 1, so CI catches it. In the viewer the shared volume is drawn in red, through the parts in front, and parts nearer than the gap you keep (0.2 mm by default, set in the panel's **Fit** list) get orange dots on their nearest points, with a line between them. Click a line of the list to look at it. Drafts and focused builds aren't checked.
+`letcad build` measures every pair of parts: each part you make against the others and against the ones shown for reference. A pair that overlaps fails the build, `letcad build` exits with 1, so CI catches it.
+
+Measuring the exact shapes can take minutes when a model has threads or springs, so while you work in the viewer the same pairs are checked on the meshes instead, in a moment. That quick check is right to a few hundredths of a millimetre and says how deep two parts go into each other. Parts that go in by less than 0.15 mm are listed as touching, since a mesh can't tell those apart. **Check**, in the **Fit** list, measures the exact shapes of the model shown, and exporting everything always does.
+
+In the viewer an overlap is marked in red where it's deepest, and after Check as the shared volume, through the parts in front. Parts nearer than the gap you keep (0.2 mm by default, set in the **Fit** list) get orange dots on their nearest points, with a line between them. Click a line of the list to look at it. Drafts and focused builds aren't checked.
 
 In `code2cad.json`, `clearance` takes:
 

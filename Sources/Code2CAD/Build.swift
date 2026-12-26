@@ -16,7 +16,8 @@ public struct Report: Codable {
     }
     public struct Value: Codable {
         public let key, group, label, owner, field: String
-        public let min, max, value, standard: Double
+        public let min, max, value: Double
+        public var standard: Double  // the code's own
         public let toggle: Bool
         public var choices: [Double]? = nil  // the only values allowed
         public var whole: Bool? = nil  // true for a count, an Int in the code
@@ -30,10 +31,12 @@ public struct Report: Codable {
         public let points: [[Double]]?  // the nearest point on each, or the middle of the overlap
         public let file: String?  // the overlap as STL
         public let expected: Bool  // meant to touch, or to overlap when pressed, in code2cad.json
+        public var depth: Double? = nil  // mm one goes into the other, from the quick check, which doesn't know the volume
     }
     public struct Clearance: Codable {
         public let gap, reach: Double  // mm: the gap asked for, and how far pairs were measured
         public let fits: [Fit]
+        public var quick: Bool? = nil  // true when measured on the meshes, see checkFitQuickly
     }
     public let id: String
     public let draft: Bool
@@ -53,6 +56,7 @@ public struct Report: Codable {
     public var anchors: [String: [Double]]?
     public var clearance: Clearance? = nil  // nil in drafts and focused builds, which aren't checked
     public var requirements: [Requirement]? = nil  // the code's `code2cad: requirement`s, checked in exact builds of everything
+    public var unfinished: Bool? = nil  // true while the builder still checks the requirements: the files are complete
     public var constants: [ConstantMark]? = nil  // the numbers the code keeps in a `let`, only shown
 
     func write(to folder: URL) throws {
@@ -69,7 +73,9 @@ func progress(_ step: String, _ done: Int, _ total: Int, since: Date) {
     fflush(stdout)
 }
 
-public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], constants: [ConstantMark] = [], colors: [ColorMark] = [], structs: [String: String] = [:], into out: URL, draft: Bool, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
+// quick: for the viewers, clashes are looked for on the meshes, and the report is there before the requirements are checked,
+// if `shows` still says so. The whole check is for `letcad build`, exports and the viewers' Check button
+public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], constants: [ConstantMark] = [], colors: [ColorMark] = [], structs: [String: String] = [:], into out: URL, draft: Bool, quick: Bool = false, only: Set<String>? = nil, shows: () -> Bool = { true }, launched: Date = Date()) throws -> Report {
     let started = launched
     var steps: [String: Double] = [:]
     var stepStart = Date()
@@ -180,13 +186,31 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         finish("assembly")
     }
     if !draft && only == nil {
-        let (clearance, problems) = try checkFit(a, config.clearance, into: out, since: stepStart)
+        let files = zip(report.parts + report.references, report.parts.map { _ in 0.02 } + report.references.map { _ in 0.05 })
+            .map { (name: $0.name, url: out.appendingPathComponent($0.file), deflection: $1) }
+        let (clearance, problems) = quick ? checkFitQuickly(a, config.clearance, files: files, since: stepStart) : try checkFit(a, config.clearance, into: out, since: stepStart)
         report.clearance = clearance
         report.problems += problems
+        finish("checks")
     }
-    if !draft && only == nil { finish("checks") }
+    func complete() {
+        report.steps = steps
+        report.seconds = Date().timeIntervalSince(started)
+    }
+    if !constants.isEmpty { report.constants = constants }
+    report.layers = layers
+    report.notes = a.notes
+    report.info = a.info
+    report.started = started.timeIntervalSince1970
     if !requirements.isEmpty {
         if !draft && only == nil {
+            if quick, requirements.contains(where: { $0.check != nil }), shows() {
+                report.requirements = uncheckedRequirements(requirements)
+                report.unfinished = true
+                complete()
+                try report.write(to: out)
+                report.unfinished = nil
+            }
             let (checked, problems) = checkRequirements(requirements, a, since: stepStart)
             report.requirements = checked
             report.problems += problems
@@ -195,13 +219,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
             report.requirements = uncheckedRequirements(requirements)
         }
     }
-    if !constants.isEmpty { report.constants = constants }
-    report.steps = steps
-    report.layers = layers
-    report.notes = a.notes
-    report.info = a.info
-    report.started = started.timeIntervalSince1970
-    report.seconds = Date().timeIntervalSince(started)
+    complete()
     try report.write(to: out)
     return report
 }

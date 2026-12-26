@@ -10,8 +10,9 @@ public enum FitList {
         public let points: [[Double]]?
         public let file: String?
         public let expected: Bool
-        public init(a: String, b: String, kind: String, distance: Double, volume: Double, points: [[Double]]? = nil, file: String? = nil, expected: Bool = false) {
-            (self.a, self.b, self.kind, self.distance, self.volume, self.points, self.file, self.expected) = (a, b, kind, distance, volume, points, file, expected)
+        public let depth: Double?  // mm one goes into the other, in place of the volume from the quick check
+        public init(a: String, b: String, kind: String, distance: Double, volume: Double, points: [[Double]]? = nil, file: String? = nil, expected: Bool = false, depth: Double? = nil) {
+            (self.a, self.b, self.kind, self.distance, self.volume, self.points, self.file, self.expected, self.depth) = (a, b, kind, distance, volume, points, file, expected, depth)
         }
     }
 
@@ -19,7 +20,7 @@ public enum FitList {
         public let index: Int  // in the build's list
         public let key: String  // "battery / housing", also what the panel shows
         public let kind: String  // overlap, close or expected
-        public let amount: String  // "0.12 mm³", "touching" or "0.15 mm"
+        public let amount: String  // "0.12 mm³", "0.30 mm deep", "touching" or "0.15 mm"
         public let title: String  // the tooltip
     }
 
@@ -45,10 +46,10 @@ public enum FitList {
         let gap = min(asked ?? buildGap, reach)
         let items = fits.enumerated().compactMap { index, fit -> Item? in
             guard let kind = kind(fit, gap: gap) else { return nil }
-            let amount = fit.kind == "overlap" ? "\(fixed(fit.volume, 2)) mm³" : fit.kind == "touch" ? "touching" : "\(fixed(fit.distance, 2)) mm"
+            let amount = fit.kind == "overlap" ? fit.depth.map { "\(fixed($0, 2)) mm deep" } ?? "\(fixed(fit.volume, 2)) mm³" : fit.kind == "touch" ? "touching" : "\(fixed(fit.distance, 2)) mm"
             let title = kind == "expected"
                 ? (fit.kind == "overlap" ? "Meant to overlap, listed in code2cad.json under clearance.pressed" : "Meant to touch, listed in code2cad.json under clearance.touching")
-                : "Click to look at it"
+                : fit.kind == "touch" && fit.depth != nil ? "Touching, or in each other by \(fixed(fit.depth!, 2)) mm: press Check to know. Click to look at it" : "Click to look at it"
             return Item(index: index, key: pairName(fit), kind: kind, amount: amount, title: title)
         }
         let overlaps = items.filter { $0.kind == "overlap" }.count, close = items.filter { $0.kind == "close" }.count

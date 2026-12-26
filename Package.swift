@@ -37,9 +37,13 @@ let package = Package(
         .target(name: "Code2CADCore"),
         // a native SwiftUI viewer: it runs c2c's viewer server for each window and draws with SceneKit, without OpenCascade of its own
         .executableTarget(name: "App", dependencies: ["Code2CADCore"], exclude: ["Info.plist"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // the quick clash check, on the parts' meshes: always optimized, since a project builds this package for debugging.
+        // Unsafe flags are allowed as projects depend on this package by its path
+        .target(name: "MeshFit", swiftSettings: [.unsafeFlags(["-O"])]),
         // builds, checks and shows the model; the viewer is read from the source folder, so it is not a resource. It uses letCAD's clearance check
-        .target(name: "Code2CAD", dependencies: ["Code2CADCore", .product(name: "LetCAD", package: "letCAD"), .product(name: "OCCTSwift", package: "OCCTSwift")], exclude: ["viewer"]),
+        .target(name: "Code2CAD", dependencies: ["Code2CADCore", "MeshFit", .product(name: "LetCAD", package: "letCAD"), .product(name: "OCCTSwift", package: "OCCTSwift")], exclude: ["viewer"]),
         .testTarget(name: "Code2CADCoreTests", dependencies: ["Code2CADCore"]),
+        .testTarget(name: "MeshFitTests", dependencies: ["MeshFit"]),
         .testTarget(name: "Code2CADTests", dependencies: ["Code2CAD", "Code2CADCore", .product(name: "OCCTSwift", package: "OCCTSwift")]),
     ] + editing
 )

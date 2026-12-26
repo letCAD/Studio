@@ -2,6 +2,7 @@ import Foundation
 import OCCTSwift
 import LetCAD
 import Code2CADCore
+import MeshFit
 
 struct BuildError: Error, CustomStringConvertible {
     let description: String
@@ -36,6 +37,15 @@ func openEdges(_ shape: Shape) -> Int? {
     return uses.values.count { $0 != 2 }
 }
 
+// whether `code2cad.json` wants a pair measured: every one with a printed part, unless it's skipped
+private func checkedPairs(_ a: Assembly, _ rule: Config.ClearanceRule?) -> (String, String) -> Bool {
+    let printed = Set(a.parts.map(\.0))
+    return { x, y in
+        guard rule?.references == true || printed.contains(x) || printed.contains(y) else { return false }
+        return !(rule?.skip ?? []).contains { matches(pair: $0, x, y) }
+    }
+}
+
 // Every printed part against every other part, and the pairs the model lists as clashes: overlaps fail the build,
 // unless the pair is in `clearance.pressed`,
 // and so do gaps below `clearance.gap` when `clearance.strict` is set. Pairs nearer than the larger of the gap and
@@ -43,12 +53,8 @@ func openEdges(_ shape: Shape) -> Int? {
 func checkFit(_ a: Assembly, _ rule: Config.ClearanceRule?, into out: URL, since: Date) throws -> (Report.Clearance, [String]) {
     let gap = rule?.gap ?? 0.2
     let reach = max(gap, 1)
-    let printed = Set(a.parts.map(\.0))
+    let checked = checkedPairs(a, rule)
     let shapes = (a.parts + a.references).map { (name: $0.0, shape: $0.1) }
-    func checked(_ x: String, _ y: String) -> Bool {
-        guard rule?.references == true || printed.contains(x) || printed.contains(y) else { return false }
-        return !(rule?.skip ?? []).contains { matches(pair: $0, x, y) }
-    }
     var (found, failed) = LetCAD.fits(shapes, within: reach, checked: checked) { progress("checks", $0, $1, since: since) }
 
     // the model's own list: only the pairs not measured above, such as two bought parts
@@ -84,4 +90,57 @@ func checkFit(_ a: Assembly, _ rule: Config.ClearanceRule?, into out: URL, since
     // worst first: overlaps by volume, then the nearest
     list.sort { ($0.kind == "overlap" ? -$0.volume : $0.distance) < ($1.kind == "overlap" ? -$1.volume : $1.distance) }
     return (Report.Clearance(gap: gap, reach: reach, fits: list), problems)
+}
+
+// The same pairs measured on the STL files the build just wrote, for the viewers: a moment, where OpenCascade can take
+// minutes. It says how deep parts go into each other and not how much they share. Parts that go in by less than
+// `shallow` are listed as touching, as a mesh can stick out of its shape by that where a thread ends
+func checkFitQuickly(_ a: Assembly, _ rule: Config.ClearanceRule?, files: [(name: String, url: URL, deflection: Double)], since: Date) -> (Report.Clearance, [String]) {
+    let gap = rule?.gap ?? 0.2, reach = max(gap, 1), shallow = 0.15
+    let checked = checkedPairs(a, rule)
+    progress("checks", 0, 1, since: since)
+    var problems: [String] = []
+    let meshes = files.compactMap { file -> (name: String, mesh: PartMesh, deflection: Double)? in
+        guard let mesh = (try? Data(contentsOf: file.url)).flatMap(PartMesh.init(stl:)) else {
+            problems.append("could not check \(file.name)")
+            return nil
+        }
+        return (file.name, mesh, file.deflection)
+    }
+    var list: [Report.Fit] = []
+    func measure(_ x: String, _ y: String, _ one: PartMesh, _ other: PartMesh, tolerance: Double, overlapOnly: Bool = false) {
+        guard let fit = MeshFit(one, other, within: reach, tolerance: tolerance) else { return }
+        let kind = fit.kind == .overlap && fit.depth < shallow ? .touch : fit.kind
+        if overlapOnly, kind != .overlap { return }
+        let expected = ((kind == .overlap ? rule?.pressed : rule?.touching) ?? []).contains { matches(pair: $0, x, y) }
+        let points = [fit.points.0, fit.points.1].map { [$0.x, $0.y, $0.z] }
+        list.append(.init(a: x, b: y, kind: kind.rawValue, distance: fit.distance, volume: 0, points: points, file: nil, expected: expected, depth: fit.depth > 0 ? fit.depth : nil))
+        let pair = y.isEmpty ? x : "\(x) / \(y)"
+        if kind == .overlap { if !expected { problems.append("overlap \(pair): \(mm(fit.depth)) mm deep") } }
+        else if rule?.strict == true, !expected, fit.distance < gap {
+            problems.append(kind == .touch ? "\(pair) touch, keep \(mm(gap)) mm" : "gap \(pair): \(mm(fit.distance)) mm, keep \(mm(gap)) mm")
+        }
+    }
+    for (i, one) in meshes.enumerated() {
+        for other in meshes[(i + 1)...] where checked(one.name, other.name) {
+            measure(one.name, other.name, one.mesh, other.mesh, tolerance: one.deflection + other.deflection)
+        }
+    }
+    // the model's own list, as in checkFit: its shapes can be others than the parts
+    let names = Dictionary((a.parts + a.references).map { (ObjectIdentifier($0.1), $0.0) }, uniquingKeysWith: { first, _ in first })
+    for (name, first, second) in a.clashes {
+        if let x = names[ObjectIdentifier(first)], let y = names[ObjectIdentifier(second)], checked(x, y) { continue }
+        let sides = name.components(separatedBy: " / ")
+        func mesh(_ shape: Shape) -> PartMesh? {
+            if let known = names[ObjectIdentifier(shape)] { return meshes.first { $0.name == known }?.mesh }
+            return shape.mesh(linearDeflection: 0.05).map { made in
+                let corners = made.vertices
+                return PartMesh(made.indices.flatMap { [corners[Int($0)].x, corners[Int($0)].y, corners[Int($0)].z] })
+            }
+        }
+        guard let one = mesh(first), let other = mesh(second) else { problems.append("could not check \(name)"); continue }
+        measure(sides.count == 2 ? sides[0] : name, sides.count == 2 ? sides[1] : "", one, other, tolerance: 0.1, overlapOnly: true)
+    }
+    list.sort { ($0.kind == "overlap" ? -($0.depth ?? 0) : $0.distance) < ($1.kind == "overlap" ? -($1.depth ?? 0) : $1.distance) }
+    return (Report.Clearance(gap: gap, reach: reach, fits: list, quick: true), problems)
 }

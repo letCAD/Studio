@@ -4,7 +4,7 @@ import Foundation
 // What the viewer server answers on /state, the same JSON the browser viewer reads.
 // Report is mirrored here rather than imported, so the app doesn't link OpenCascade: the runner does the building.
 struct EngineState: Decodable {
-    let building: String?  // code, draft or exact while busy
+    let building: String?  // code, draft, exact or check while busy
     let error: String?
     let base: String?  // where the shown model's files are served, /out/ or /preview/<name>/
     let report: Report?
@@ -72,6 +72,7 @@ struct Report: Decodable, Equatable {
     struct Clearance: Decodable, Equatable {
         let gap, reach: Double
         let fits: [FitList.Fit]
+        var quick: Bool?  // measured on the meshes, until Check measures the exact shapes
     }
     let id: String
     let draft: Bool
@@ -87,6 +88,7 @@ struct Report: Decodable, Equatable {
     var requirements: [Requirement]?
     var constants: [Constant]?
     var clearance: Clearance?
+    var unfinished: Bool?  // its requirements are still being checked
     var views: [View]?
 }
 
@@ -99,7 +101,7 @@ struct FolderTree: Decodable {
 
 extension FitList.Fit: @retroactive Equatable {
     public static func == (a: Self, b: Self) -> Bool {
-        (a.a, a.b, a.kind, a.distance, a.volume) == (b.a, b.b, b.kind, b.distance, b.volume) && a.file == b.file && a.expected == b.expected && a.points == b.points
+        (a.a, a.b, a.kind, a.distance, a.volume) == (b.a, b.b, b.kind, b.distance, b.volume) && a.file == b.file && a.expected == b.expected && a.depth == b.depth && a.points == b.points
     }
 }
 

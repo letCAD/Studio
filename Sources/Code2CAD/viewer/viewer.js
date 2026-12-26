@@ -1253,6 +1253,7 @@ function drawFit() {
   $('gap').max = fit.reach;
   const list = fitList.items.filter(i => fit.fits[i.index]).map(i => ({ ...i, f: fit.fits[i.index] }));
   $('fit').querySelector('span').textContent = fitList.text;
+  drawCheck();
   const r = Math.max(bounds.getSize(new THREE.Vector3()).length() * 0.004, 0.12);
   const axis = $('axis').value;
   const add = o => { if (o.material) o.material.clippingPlanes = axis ? [plane] : null; o.renderOrder = 102; fitRoot.add(o); };
@@ -1292,6 +1293,21 @@ function drawFit() {
   }));
   redraw();
 }
+// builds look for clashes on the meshes, in a moment; Check measures the exact shapes, which can take minutes
+function drawCheck() {
+  const checking = shown.building === 'check';
+  $('check').hidden = !fit?.quick && !checking;
+  $('check').disabled = checking;
+  $('check').textContent = checking ? 'Checking…' : 'Check';
+  $('check').title = 'The list is from a quick check, right to a few hundredths of a mm. Check measures the exact shapes and draws where they overlap, which can take minutes. Exporting everything and letcad build always do';
+}
+$('check').onclick = async () => {
+  $('check').disabled = true;
+  const reply = await post('/check', {}).catch(() => undefined);
+  if (reply?.ok) return;
+  notice = reply ? "Couldn't check, restart the viewer first" : "Couldn't check, the builder isn't running";
+  drawCheck();
+};
 $('gap').oninput = () => {
   const value = Number($('gap').value);
   if ($('gap').value === '' || !(value >= 0)) return;
@@ -2038,18 +2054,24 @@ async function poll() {
         timingReport(report, 'report');
         await show(state);
         timingReport(report, 'shown');
+      } else if (shown.report?.id === report.id && shown.report.unfinished && !report.unfinished) {
+        needs = report.requirements ?? [];  // checked after the model was shown
+        loadView();
       }
     }
     mark();
     const waits = !sketchView.tree && !moves.length;  // a part that was moved is there already
-    loading(building === 'code' && waits ? 'Compiling your code…' : building === 'draft' && waits ? 'Building draft…' : !report && building ? 'Loading model…' : '');
+    // the model from the last time the project was open stays as clear as it was
+    const reopened = report && state.base === '/preview/last/';
+    loading(reopened ? '' : building === 'code' && waits ? 'Compiling your code…' : building === 'draft' && waits ? 'Building draft…' : !report && building ? 'Loading model…' : '');
     if (state.steps) buildSteps = state.steps;
-    drawSteps(building && (building !== 'exact' || !report) ? state.steps : null);
+    drawSteps(building && !reopened && ((building !== 'exact' && building !== 'check') || !report) ? state.steps : null);
     const step = state.steps?.find(s => s.state === 'active');
     const moved = shown.building !== building || shown.report?.id !== report?.id;
     // another shape: the surface that was clicked may be elsewhere
     if (maker.shown() && JSON.stringify([shown.code, shown.report?.values.map(v => v.value)]) !== JSON.stringify([state.code, report?.values.map(v => v.value)])) maker.clear();
     shown = state;
+    if (moved) drawCheck();
     if (moved && building !== 'code') askDrawn();
     drawMenu();
     if (moved && !$('menu').hidden) checkName();
@@ -2060,15 +2082,20 @@ async function poll() {
     const stale = report && report.values.some(v => Number(inputs.get(v.key).number.value) !== v.value);
     const status = $('status');
     status.className = building ? 'busy' : error || report?.problems.length ? 'bad' : '';
-    status.textContent = building === 'code' ? (sketchView.tree ? 'Instant preview shown, compiling your code…' : 'Compiling your code…')
-      : building === 'draft' ? (sketchView.tree ? 'Instant preview shown, building draft…' : 'Building draft…')
-      : building ? `${sketchView.tree ? 'Instant preview' : 'Draft'} shown, exact model: ${step ? step.label.replace(/^./, c => c.toLowerCase()) + (step.total > 1 ? ` ${Math.min(step.done + 1, step.total)}/${step.total}` : '') : 'building'}…`
+    const now = step ? step.label.replace(/^./, c => c.toLowerCase()) + (step.total > 1 ? ` ${Math.min(step.done + 1, step.total)}/${step.total}` : '') : 'building';
+    const before = sketchView.tree ? 'Instant preview shown' : reopened ? 'Last model shown' : '';
+    status.textContent = building === 'code' ? (before ? `${before}, compiling your code…` : 'Compiling your code…')
+      : building === 'draft' ? (before ? `${before}, building draft…` : 'Building draft…')
+      : building === 'check' ? `Exact check: ${now}…`
+      : building && report && !report.draft && !reopened ? `Exact model shown, ${now}…`
+      : building ? `${before || 'Draft shown'}, exact model: ${now}…`
       : error ? 'Build failed, showing the last good model'
       : !report ? 'No model yet'
       : stale ? 'These sizes are not built yet, press Rebuild'
       : report.focus ? `Built only ${report.focus.length === 1 ? report.focus[0].replaceAll('_', ' ') : `${report.focus.length} parts`}, no checks (${report.seconds.toFixed(1)} s)`
       : report.draft ? 'Draft, not checked'
-      : report.problems.length ? 'Built, but checks failed' : `All checks passed (${report.seconds.toFixed(0)} s)`;
+      : report.problems.length ? 'Built, but checks failed'
+      : report.clearance?.quick ? `Quick checks passed (${report.seconds.toFixed(0)} s)` : `All checks passed (${report.seconds.toFixed(0)} s)`;
     message([...(notice ? [['bad', notice]] : []), ...(error ? [['bad', error]] : []), ...(report?.problems ?? []).filter(p => !/^requirement /.test(p) && (!report.clearance || !/^(overlap|gap) .*: |touch, keep /.test(p))).map(p => ['bad', p]), ...(report?.notes ?? []).map(n => ['note', n])]);
   } catch {
     offline(true);

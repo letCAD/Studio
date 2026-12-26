@@ -686,14 +686,15 @@ private struct Header: View {
         if workspace.exporting { return "Exporting STL and STEP files…" }
         switch state?.building {
         case "code"?: return "Compiling your code…"
-        case "draft"?: return "Building draft…"
-        case .some: return "Draft shown, building the exact model…"
+        case "draft"?: return state?.base == "/preview/last/" ? "Last model shown, building draft…" : "Building draft…"
+        case "check"?: return "Checking the exact shapes…"
+        case .some: return engine.report?.draft == false && state?.current == true ? "Exact model shown, checking requirements…" : "Draft shown, building the exact model…"
         case nil: break
         }
         guard let report = engine.report else { return state?.error == nil ? "No model yet" : "Build failed" }
         if state?.error != nil { return "Build failed, showing the last good model" }
         if report.draft { return "Draft, not checked" }
-        return report.problems.isEmpty ? "All checks passed (\(Int(report.seconds.rounded())) s)" : "Built, but checks failed"
+        return report.problems.isEmpty ? "\(report.clearance?.quick == true ? "Quick" : "All") checks passed (\(Int(report.seconds.rounded())) s)" : "Built, but checks failed"
     }
 
     private func fit(_ summary: FitList.Summary) -> some View {
@@ -702,6 +703,12 @@ private struct Header: View {
                 Text("Fit").fontWeight(.semibold)
                 Text(summary.text).foregroundStyle(Theme.dim)
                 Spacer()
+                if engine.report?.clearance?.quick == true {
+                    Button(engine.state?.building == "check" ? "Checking…" : "Check") { engine.check() }
+                        .controlSize(.small)
+                        .disabled(engine.state?.building == "check")
+                        .help("The list is from a quick check, right to a few hundredths of a mm. Check measures the exact shapes and draws where they overlap, which can take minutes")
+                }
                 Text("Keep").foregroundStyle(Theme.dim)
                 TextField("", value: Binding(get: { workspace.gap ?? summary.gap }, set: { workspace.gap = max(0, $0) }),
                           format: .number.precision(.fractionLength(0...3)))
