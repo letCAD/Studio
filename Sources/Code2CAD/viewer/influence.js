@@ -76,9 +76,12 @@ export function influence(ctx) {
   // one for each kind; what a requirement drives is a constant, as in the panel
   const toggles = { variables: document.querySelector('#influence-variables'), constants: document.querySelector('#influence-constants') };
   const note = document.querySelector('#influence-note');
-  const any = () => toggles.variables.checked || toggles.constants.checked;
-  const kinds = word => Object.keys(toggles).filter(k => toggles[k].checked).join(word);
-  const asked = item => toggles[item.constant ? 'constants' : 'variables'].checked;
+  const titles = { variables: 'Variables on the model: each size with a slider, beside the surfaces it changes', constants: 'Constants on the model: each beside the surfaces it changes, and the requirements where they were measured' };
+  const on = {};
+  const any = () => on.variables || on.constants;
+  const kinds = word => Object.keys(toggles).filter(k => on[k]).join(word);
+  const kindOf = item => item.constant ? 'constants' : 'variables';
+  const asked = item => on[kindOf(item)];
   const layer = Object.assign(document.createElement('div'), { id: 'names', hidden: true });
   const lines = svg('svg');
   lines.setAttribute('aria-hidden', true);
@@ -241,11 +244,17 @@ export function influence(ctx) {
 
   const names = list => list.length > 4 ? `${list.slice(0, 3).join(', ')} and ${list.length - 3} more` : list.join(', ');
   function tell() {
-    const all = [...items.values()].filter(asked), left = all.filter(i => !i.found).length, none = all.filter(i => i.found && !i.error && !i.shapes?.length).map(i => i.name);
-    const unknown = all.filter(i => i.found && (i.error || !i.shapes)).map(i => i.name);
-    note.textContent = !any() || !ctx.built() ? '' : !all.length ? `This model has no ${kinds(' or ')}` : left ? `Finding what each changes, ${all.length - left} of ${all.length}…`
-      : [none.length && `No effect on the shape: ${names(none)}`, unknown.length && `Couldn’t find it for ${names(unknown)}`,
-        part && !all.some(i => i.shapes?.some(s => s.name === part)) && `None of the ${kinds(' and ')} changes ${part.replaceAll('_', ' ')}`].filter(Boolean).join('. ');
+    const all = [...items.values()].filter(asked), left = all.filter(i => !i.found).length;
+    for (const [kind, button] of Object.entries(toggles)) {
+      const mine = all.filter(i => kindOf(i) === kind), missing = mine.filter(i => !i.found).length;
+      const none = mine.filter(i => i.found && !i.error && !i.shapes?.length).map(i => i.name), unknown = mine.filter(i => i.found && (i.error || !i.shapes)).map(i => i.name);
+      button.setAttribute('aria-busy', !!missing && ctx.built());
+      button.title = [titles[kind], ...!ctx.built() ? [] : missing ? [`Finding what each changes, ${mine.length - missing} of ${mine.length}…`]
+        : [none.length && `No effect on the shape: ${names(none)}`, unknown.length && `Couldn’t find it for ${names(unknown)}`]].filter(Boolean).join('\n');
+    }
+    // beside the buttons only when nothing is named
+    note.textContent = !any() || !ctx.built() ? '' : !all.length ? `This model has no ${kinds(' or ')}`
+      : part && !left && !all.some(i => i.shapes?.some(s => s.name === part)) ? `None of the ${kinds(' and ')} changes ${part.replaceAll('_', ' ')}` : '';
     note.hidden = !note.textContent;
   }
 
@@ -333,11 +342,13 @@ export function influence(ctx) {
     laid = seenFrom;
     for (const item of [...items.values(), ...marks]) item.put = undefined;
     const step = 28;
-    const panels = [...ctx.main.querySelectorAll('#layers, #shapes, #tools, #cube, #toggle-drawn, #timing, #result, #hint')].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
+    const panels = [...ctx.main.querySelectorAll('#layers, #tools, #cube, #toggle-drawn, #timing, #result, #hint')].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
       .map(r => ({ x: r.left - box.left, y: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top }));
+    // the icons down the left side, which the labels stay beside
+    const strip = Math.max(0, ...[...ctx.main.querySelectorAll('#shapes, #influence')].map(e => e.getBoundingClientRect()).filter(r => r.width).map(r => r.right - box.left));
     // a column beside the model, between the panels above and below it
     const column = (side, widest) => {
-      const x = side === 'left' ? Math.max(left - 34, widest + 12) : Math.min(right + 34, width - widest - 12);  // the edge towards the model
+      const x = side === 'left' ? Math.max(left - 34, strip + widest + 12) : Math.min(right + 34, width - widest - 12);  // the edge towards the model
       const [from, to] = side === 'left' ? [x - widest, x] : [x, x + widest];
       let top = 14, bottom = height - 14;
       for (const p of panels) {
@@ -387,10 +398,12 @@ export function influence(ctx) {
     tell();
     ctx.redraw();
   }
-  for (const [kind, toggle] of Object.entries(toggles)) {
-    toggle.onchange = () => { localStorage.setItem(`influence.${kind}`, toggle.checked ? 'on' : 'off'); if (!toggle.checked) ctx.point(undefined); show(); ctx.toggled(); };
-    toggle.checked = (localStorage.getItem(`influence.${kind}`) ?? localStorage.getItem('influence')) === 'on';  // `influence` was one switch for both
+  const turn = (kind, to) => { on[kind] = to; toggles[kind].setAttribute('aria-pressed', to); };
+  for (const [kind, button] of Object.entries(toggles)) {
+    button.onclick = () => { turn(kind, !on[kind]); localStorage.setItem(`influence.${kind}`, on[kind] ? 'on' : 'off'); if (!on[kind]) ctx.point(undefined); show(); ctx.toggled(); };
+    turn(kind, (localStorage.getItem(`influence.${kind}`) ?? localStorage.getItem('influence')) === 'on');  // `influence` was one switch for both
   }
+  tell();
 
   return {
     // after each poll, and when a size changes
@@ -422,7 +435,7 @@ export function influence(ctx) {
       ctx.redraw();
     },
     pointed: () => [...items.values()].find(i => i.label.classList.contains('on') && !i.label.hidden)?.label,  // the label pointed at
-    constants: () => toggles.constants.checked,
+    constants: () => on.constants,
     // the sizes that change the surface at a point of a part, told again as they are found: tell({ items, edges, left }).
     // `edges` move only what is round it, found at `rim`, points on its edges. Without a part it stops
     shaping(part, at, out, rim, tell) {
