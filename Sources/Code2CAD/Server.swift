@@ -102,7 +102,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private var childMade: LiveCode?  // the code of the live program, when that is building
     private var focus: Set<String>?  // build only these parts, while the page isolates them
     private var builtFocus: Set<String>?  // the focus of the builds under way and shown, fixed when they start
-    private var buildLog: URL?  // the builder writes its steps here
+    private var buildFolder: URL?, buildLog: URL?  // where the builder writes its files, and its steps
     private var compileLog: URL?, compileStarted = Date(), compileSeconds: Double?
     private var timings: [String: [String: Double]] = [:]  // the last build's steps, by stage
     private var failure: String?
@@ -685,7 +685,7 @@ final class Server<D: Design>: @unchecked Sendable {
             childMade = made
             building = codeError == nil  // else it's the last good program, of older code
             builtSizes = latest.defaults.merging(values) { $1 }
-            buildLog = output
+            (buildFolder, buildLog) = (folder, output)
             stage = step
         } catch {
             stage = nil
@@ -728,7 +728,7 @@ final class Server<D: Design>: @unchecked Sendable {
 
     // an exact model is there before its requirements are checked
     private func showUnfinished() {
-        guard stage == "exact", let folder = buildLog?.deletingLastPathComponent(), shown?.folder != folder, report(in: folder) != nil else { return }
+        guard stage == "exact", let folder = buildFolder, shown?.folder != folder, report(in: folder) != nil else { return }
         show(folder.lastPathComponent, folder, childMade)
     }
 
@@ -1233,10 +1233,10 @@ final class Server<D: Design>: @unchecked Sendable {
     // other, which can take minutes and which a test doesn't need, so one that has got that far will do
     private func exactFiles() -> URL? {
         guard shownCurrent, codeError == nil, let shown, let report = shownReport() else { return nil }
-        if !report.draft { return stage == nil || stage == "check" || shown.folder == buildLog?.deletingLastPathComponent() ? shown.folder : nil }
+        if !report.draft { return stage == nil || stage == "check" || shown.folder == buildFolder ? shown.folder : nil }
         guard stage == "exact", let buildLog, let text = try? String(contentsOf: buildLog, encoding: .utf8) else { return nil }
         let written = text.split(separator: "\n").contains { $0.hasPrefix("PROGRESS\tchecks\t") || $0.hasPrefix("PROGRESS\trequirements\t") }
-        return written ? buildLog.deletingLastPathComponent() : nil
+        return written ? buildFolder : nil
     }
 
     // `c2c simulate` in a process of its own, on copies of the part's files, so that the model can be rebuilt meanwhile
