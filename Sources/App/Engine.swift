@@ -165,11 +165,7 @@ final class Engine: ObservableObject {
             if let files: [SourceFile] = await get("/code") { self.files = files }
         }
         guard let report = state.report, let base = state.base else { return }
-        guard report.id != shownId else {
-            // the requirements, checked after the model was shown
-            if let shown = self.report, shown.id == report.id, shown.unfinished == true, report.unfinished != true { self.report = report }
-            return
-        }
+        guard report.id != shownId else { return }
         shownId = report.id
         let files = (report.parts + report.references).map { ($0.name, $0.file, $0.edges, true) }
             + (report.clearance?.fits ?? []).compactMap { $0.file.map { ("fit:" + $0, $0, nil, false) } }

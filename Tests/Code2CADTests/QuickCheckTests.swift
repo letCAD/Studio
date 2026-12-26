@@ -16,9 +16,9 @@ private struct Stack: Design {
 }
 
 @Suite struct QuickCheckTests {
-    private func built(quick: Bool, config json: String = "{}", requirements: [RequirementMark] = [], shows: () -> Bool = { true }) throws -> (URL, Code2CAD.Report) {
+    private func built(quick: Bool, config json: String = "{}", requirements: [RequirementMark] = []) throws -> (URL, Code2CAD.Report) {
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("code2cad-quick-\(UUID().uuidString)")
-        return (out, try build(Stack(), config: try JSONDecoder().decode(Config.self, from: Data(json.utf8)), requirements: requirements, into: out, draft: false, quick: quick, shows: shows))
+        return (out, try build(Stack(), config: try JSONDecoder().decode(Config.self, from: Data(json.utf8)), requirements: requirements, into: out, draft: false, quick: quick))
     }
 
     private func pairs(_ report: Code2CAD.Report) throws -> [String: String] {
@@ -48,20 +48,32 @@ private struct Stack: Design {
         #expect(!quick.problems.contains { $0.contains("lid") })
     }
 
-    // a viewer shows the model while its requirements are checked
-    @Test func theReportIsThereBeforeTheRequirementsAre() throws {
+    // the lid is 3 mm thick, the pin 0.3 mm from the base and further from the board
+    @Test func requirementsAreMeasuredOnTheMeshes() throws {
         let marks = scanSizes(["Model.swift": """
-            // requirement: wall(base)
-            let thickness = 1.0
+            // requirement: wall(lid)
+            let thin = 2.5
+            // requirement: wall(lid)
+            let thick = 3.5
+            // requirement: gap(base / pin)
+            let near = 0.2
+            // requirement: gap(base / pin)
+            let far = 0.5
+            // requirement: gap(base / pin)
+            let same = 0.29
+            // requirement: gap(base / lid)
+            let inside = 0.1
+            // requirement: gap(pin / board)
+            let away = 5.0
+            // requirement: gap(nothing / base)
+            let missing = 1.0
             """]).requirements
-        #expect(marks.contains { $0.check != nil }, "\(marks)")
-        var asked = 0
-        let (out, report) = try built(quick: true, requirements: marks, shows: { asked += 1; return true })
-        defer { try? FileManager.default.removeItem(at: out) }
-        #expect(asked == 1)
-        #expect(report.unfinished == nil)
-        #expect(report.requirements?.map(\.status) == ["met"])
-        let written = try JSONDecoder().decode(Code2CAD.Report.self, from: Data(contentsOf: out.appendingPathComponent("report.json")))
-        #expect(written.id == report.id && written.unfinished == nil)
+        let (exactFolder, exact) = try built(quick: false, requirements: marks), (quickFolder, quick) = try built(quick: true, requirements: marks)
+        defer { for folder in [exactFolder, quickFolder] { try? FileManager.default.removeItem(at: folder) } }
+        let (full, fast) = (try #require(exact.requirements), try #require(quick.requirements))
+        #expect(full.map(\.status) == ["met", "failed", "met", "failed", "met", "failed", "met", "failed"])
+        #expect(fast.map(\.status) == ["met", "failed", "met", "failed", "unsure", "failed", "met", "failed"])
+        for (a, b) in zip(full, fast) { #expect(a.measured == nil && b.measured == nil || abs((a.measured ?? -1) - (b.measured ?? -1)) < 1e-4, "\(a.label): \(a.measured ?? -1), \(b.measured ?? -1)") }
+        #expect(quick.problems.filter { $0.hasPrefix("requirement") } == exact.problems.filter { $0.hasPrefix("requirement") })
     }
 }

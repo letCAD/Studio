@@ -2,6 +2,7 @@ import Code2CADCore
 import Foundation
 import OCCTSwift
 import LetCAD
+import MeshFit
 
 extension Report {
     // a `// code2cad: requirement` of the code, and whether the exact build meets it
@@ -11,7 +12,7 @@ extension Report {
         public let value: Double  // mm
         public let check: String?  // wall or gap, nil when it drives the geometry and is only shown
         public let parts: [String]
-        public var status: String  // drives, met, failed, or unchecked in drafts and focused builds
+        public var status: String  // drives, met, failed, unsure when the quick check can't tell, or unchecked in drafts and focused builds
         public var measured: Double? = nil  // the thinnest wall or the nearest gap found, mm
         public var spots: [Spot] = []  // where it fails, worst first
         public var place: Spot? = nil  // where `measured` was, also when it is met
@@ -26,11 +27,37 @@ extension Report {
 }
 
 // Each requirement against the built parts: `wall` measures how thick the parts are, `gap` how far apart the pairs are.
-// A requirement not met is a problem, so `c2c build` exits with 1 and CI fails.
-func checkRequirements(_ marks: [RequirementMark], _ a: Assembly, since: Date) -> ([Report.Requirement], [String]) {
+// A requirement not met is a problem, so `c2c build` exits with 1 and CI fails. With the meshes of the parts and references
+// they are measured on those, in a moment where OpenCascade can take a minute on two detailed parts
+func checkRequirements(_ marks: [RequirementMark], _ a: Assembly, meshes: [BuiltMesh]? = nil, since: Date) -> ([Report.Requirement], [String]) {
     var problems: [String] = []
     var out: [Report.Requirement] = []
     let all = a.parts + a.references
+    let spot = { (part: String, other: String?, value: Double, points: (SIMD3<Double>, SIMD3<Double>)) in
+        Report.Spot(part: part, other: other, value: value, points: [list(points.0), list(points.1)])
+    }
+    // nil when it couldn't be measured
+    func walls(_ i: Int, _ limit: Double) -> (thinnest: Report.Spot?, spots: [Report.Spot])? {
+        let part = all[i].0
+        if let meshes {
+            guard let mesh = meshes[i].mesh, !mesh.isEmpty else { return nil }
+            let found = mesh.walls(thinnerThan: limit)
+            return (found.thinnest.map { spot(part, nil, $0.thickness, $0.points) }, found.thin.map { spot(part, nil, $0.thickness, $0.points) })
+        }
+        guard let found = LetCAD.walls(of: all[i].1, thinnerThan: limit) else { return nil }
+        return (found.thinnest.map { spot(part, nil, $0.thickness, $0.points) }, found.spots.map { spot(part, nil, $0.thickness, $0.points) })
+    }
+    // error: how far off the meshes can be
+    func gap(_ i: Int, _ j: Int) -> (spot: Report.Spot, error: Double)? {
+        if let meshes {
+            guard let one = meshes[i].mesh, let other = meshes[j].mesh else { return nil }
+            let error = meshes[i].deflection + meshes[j].deflection
+            return MeshFit(one, other, within: .infinity, tolerance: error).map { (spot(all[i].0, all[j].0, $0.distance, $0.points), error) }
+        }
+        guard let d = all[i].1.distance(to: all[j].1) else { return nil }
+        // nearer than a micron is touching, or one inside the other
+        return (spot(all[i].0, all[j].0, d.distance < 1e-3 ? 0 : d.distance, (d.pointOnShape1, d.pointOnShape2)), 0)
+    }
     for (n, mark) in marks.enumerated() {
         var r = entry(mark, status: mark.check == nil ? "drives" : "met")
         let name = "\(mark.group): \(mark.label)"
@@ -39,24 +66,23 @@ func checkRequirements(_ marks: [RequirementMark], _ a: Assembly, since: Date) -
         case nil:
             break
         case .wall?:
-            let parts = mark.parts.isEmpty ? a.parts : a.parts.filter { p in mark.parts.contains { matches($0, p.0) } }
+            let parts = a.parts.indices.filter { i in mark.parts.isEmpty || mark.parts.contains { matches($0, a.parts[i].0) } }
             if parts.isEmpty {
                 r.status = "failed"
                 r.note = "No part that is made is named \(mark.parts.joined(separator: ", "))"
                 break
             }
             var spots: [Report.Spot] = []
-            for (part, shape) in parts {
-                guard let found = LetCAD.walls(of: shape, thinnerThan: mark.value) else {
+            for i in parts {
+                guard let found = walls(i, mark.value) else {
                     r.status = "failed"
-                    r.note = "\(part) could not be meshed to measure its walls"
+                    r.note = "\(all[i].0) could not be meshed to measure its walls"
                     continue
                 }
-                if let thinnest = found.thinnest, thinnest.thickness < r.measured ?? .infinity {
-                    r.measured = thinnest.thickness
-                    r.place = Report.Spot(part: part, other: nil, value: thinnest.thickness, points: [list(thinnest.points.0), list(thinnest.points.1)])
+                if let thinnest = found.thinnest, thinnest.value < r.measured ?? .infinity {
+                    (r.measured, r.place) = (thinnest.value, thinnest)
                 }
-                spots += found.spots.map { Report.Spot(part: part, other: nil, value: $0.thickness, points: [list($0.points.0), list($0.points.1)]) }
+                spots += found.spots
             }
             r.spots = Array(spots.sorted { $0.value < $1.value }.prefix(12))
             if !r.spots.isEmpty { r.status = "failed" }
@@ -72,20 +98,16 @@ func checkRequirements(_ marks: [RequirementMark], _ a: Assembly, since: Date) -
             }
             var spots: [Report.Spot] = []
             for (i, j) in pairs {
-                let (x, y) = (all[i], all[j])
-                guard let d = x.1.distance(to: y.1) else {
+                guard let (found, error) = gap(i, j) else {
                     r.status = "failed"
-                    r.note = "\(x.0) / \(y.0) could not be measured"
+                    r.note = "\(all[i].0) / \(all[j].0) could not be measured"
                     continue
                 }
-                // nearer than a micron is touching, or one inside the other
-                let gap = d.distance < 1e-3 ? 0 : d.distance
-                if gap < r.measured ?? .infinity {
-                    r.measured = gap
-                    r.place = Report.Spot(part: x.0, other: y.0, value: gap, points: [list(d.pointOnShape1), list(d.pointOnShape2)])
-                }
-                if gap < mark.value - 1e-6 {
-                    spots.append(Report.Spot(part: x.0, other: y.0, value: gap, points: [list(d.pointOnShape1), list(d.pointOnShape2)]))
+                if found.value < r.measured ?? .infinity { (r.measured, r.place) = (found.value, found) }
+                if found.value < mark.value - max(error, 1e-6) {
+                    spots.append(found)
+                } else if found.value < mark.value + error, r.status == "met" {
+                    r.status = "unsure"
                 }
             }
             r.spots = spots.sorted { $0.value < $1.value }

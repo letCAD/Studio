@@ -47,9 +47,12 @@ struct Box {
     }
 
     // whether a line from p goes through, inverse: one over its direction
-    func isHit(from p: Point, inverse: Point) -> Bool {
-        let one = (low - p) * inverse, other = (high - p) * inverse
-        return max(pointwiseMin(one, other).max(), 0) <= pointwiseMax(one, other).min()
+    func isHit(from p: Point, inverse: Point) -> Bool { enters(from: p, inverse: inverse) != nil }
+
+    // how far along it goes in, 0 when p is inside
+    func enters(from p: Point, inverse: Point) -> Double? {
+        let one = (low - p) * inverse, other = (high - p) * inverse, enter = max(pointwiseMin(one, other).max(), 0)
+        return enter <= pointwiseMax(one, other).min() ? enter : nil
     }
 
     var size: Double { dot(high - low, high - low) }
@@ -114,9 +117,9 @@ struct Triangle {
 
 // the triangles of a part, in a tree of boxes
 public final class PartMesh {
-    private struct Node { var box: Box; var left = -1, right = -1, from, to: Int }
-    private var triangles: [Triangle] = []
-    private var nodes: [Node] = []
+    struct Node { var box: Box; var left = -1, right = -1, from, to: Int }
+    private(set) var triangles: [Triangle] = []
+    private(set) var nodes: [Node] = []
     private var points: [Point] = []
     private lazy var neighbours = links()
 
@@ -149,7 +152,7 @@ public final class PartMesh {
         if !triangles.isEmpty { _ = divide(0, triangles.count) }
     }
 
-    var isEmpty: Bool { triangles.isEmpty }
+    public var isEmpty: Bool { triangles.isEmpty }
     var box: Box { nodes[0].box }
 
     private func divide(_ from: Int, _ to: Int) -> Int {
@@ -359,9 +362,9 @@ public final class PartMesh {
     }
 }
 
-@inline(__always) private func dot(_ a: Point, _ b: Point) -> Double { a.x * b.x + a.y * b.y + a.z * b.z }
+@inline(__always) func dot(_ a: Point, _ b: Point) -> Double { a.x * b.x + a.y * b.y + a.z * b.z }
 
-@inline(__always) private func cross(_ a: Point, _ b: Point) -> Point {
+@inline(__always) func cross(_ a: Point, _ b: Point) -> Point {
     Point(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
 }
 

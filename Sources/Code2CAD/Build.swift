@@ -57,7 +57,6 @@ public struct Report: Codable {
     public var anchors: [String: [Double]]?
     public var clearance: Clearance? = nil  // nil in drafts and focused builds, which aren't checked
     public var requirements: [Requirement]? = nil  // the code's `code2cad: requirement`s, checked in exact builds of everything
-    public var unfinished: Bool? = nil  // true while the builder still checks the requirements: the files are complete
     public var constants: [ConstantMark]? = nil  // the numbers the code keeps in a `let`, only shown
 
     func write(to folder: URL) throws {
@@ -74,9 +73,8 @@ func progress(_ step: String, _ done: Int, _ total: Int, since: Date) {
     fflush(stdout)
 }
 
-// quick: for the viewers, clashes are looked for on the meshes, and the report is there before the requirements are checked,
-// if `shows` still says so. The whole check is for `letcad build`, exports and the viewers' Check button
-public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], constants: [ConstantMark] = [], colors: [ColorMark] = [], structs: [String: String] = [:], into out: URL, draft: Bool, quick: Bool = false, only: Set<String>? = nil, shows: () -> Bool = { true }, launched: Date = Date()) throws -> Report {
+// quick: for the viewers, clashes and requirements are checked on the meshes. The whole check is for `letcad build`, exports and the viewers' Check button
+public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], constants: [ConstantMark] = [], colors: [ColorMark] = [], structs: [String: String] = [:], into out: URL, draft: Bool, quick: Bool = false, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
     useAllCores()
     let started = launched
     var steps: [String: Double] = [:]
@@ -187,17 +185,16 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         }
         finish("assembly")
     }
+    var meshes: [BuiltMesh]?
     if !draft && only == nil {
-        let files = zip(report.parts + report.references, report.parts.map { _ in 0.02 } + report.references.map { _ in 0.05 })
-            .map { (name: $0.name, url: out.appendingPathComponent($0.file), deflection: $1) }
-        let (clearance, problems) = quick ? checkFitQuickly(a, config.clearance, files: files, since: stepStart) : try checkFit(a, config.clearance, into: out, since: stepStart)
+        if quick {
+            meshes = report.parts.map { BuiltMesh($0.name, out.appendingPathComponent($0.file), deflection: 0.02) }
+                + report.references.map { BuiltMesh($0.name, out.appendingPathComponent($0.file), deflection: 0.05) }
+        }
+        let (clearance, problems) = try meshes.map { checkFitQuickly(a, config.clearance, meshes: $0, since: stepStart) } ?? checkFit(a, config.clearance, into: out, since: stepStart)
         report.clearance = clearance
         report.problems += problems
         finish("checks")
-    }
-    func complete() {
-        report.steps = steps
-        report.seconds = Date().timeIntervalSince(started)
     }
     if !constants.isEmpty { report.constants = constants }
     report.layers = layers
@@ -206,14 +203,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     report.started = started.timeIntervalSince1970
     if !requirements.isEmpty {
         if !draft && only == nil {
-            if quick, requirements.contains(where: { $0.check != nil }), shows() {
-                report.requirements = uncheckedRequirements(requirements)
-                report.unfinished = true
-                complete()
-                try report.write(to: out)
-                report.unfinished = nil
-            }
-            let (checked, problems) = checkRequirements(requirements, a, since: stepStart)
+            let (checked, problems) = checkRequirements(requirements, a, meshes: meshes, since: stepStart)
             report.requirements = checked
             report.problems += problems
             finish("requirements")
@@ -221,7 +211,8 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
             report.requirements = uncheckedRequirements(requirements)
         }
     }
-    complete()
+    report.steps = steps
+    report.seconds = Date().timeIntervalSince(started)
     try report.write(to: out)
     return report
 }

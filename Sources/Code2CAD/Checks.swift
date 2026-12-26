@@ -92,20 +92,30 @@ func checkFit(_ a: Assembly, _ rule: Config.ClearanceRule?, into out: URL, since
     return (Report.Clearance(gap: gap, reach: reach, fits: list), problems)
 }
 
+// a part as the STL file the build just wrote, for the quick checks; mesh is nil when it couldn't be read
+struct BuiltMesh {
+    let name: String, mesh: PartMesh?, deflection: Double
+
+    init(_ name: String, _ file: URL, deflection: Double) {
+        (self.name, self.deflection) = (name, deflection)
+        mesh = (try? Data(contentsOf: file)).flatMap(PartMesh.init(stl:))
+    }
+}
+
 // The same pairs measured on the STL files the build just wrote, for the viewers: a moment, where OpenCascade can take
 // minutes. It says how deep parts go into each other and not how much they share. Parts that go in by less than
 // `shallow` are listed as touching, as a mesh can stick out of its shape by that where a thread ends
-func checkFitQuickly(_ a: Assembly, _ rule: Config.ClearanceRule?, files: [(name: String, url: URL, deflection: Double)], since: Date) -> (Report.Clearance, [String]) {
+func checkFitQuickly(_ a: Assembly, _ rule: Config.ClearanceRule?, meshes built: [BuiltMesh], since: Date) -> (Report.Clearance, [String]) {
     let gap = rule?.gap ?? 0.2, reach = max(gap, 1), shallow = 0.15
     let checked = checkedPairs(a, rule)
     progress("checks", 0, 1, since: since)
     var problems: [String] = []
-    let meshes = files.compactMap { file -> (name: String, mesh: PartMesh, deflection: Double)? in
-        guard let mesh = (try? Data(contentsOf: file.url)).flatMap(PartMesh.init(stl:)) else {
-            problems.append("could not check \(file.name)")
+    let meshes = built.compactMap { part -> (name: String, mesh: PartMesh, deflection: Double)? in
+        guard let mesh = part.mesh else {
+            problems.append("could not check \(part.name)")
             return nil
         }
-        return (file.name, mesh, file.deflection)
+        return (part.name, mesh, part.deflection)
     }
     var list: [Report.Fit] = []
     func measure(_ x: String, _ y: String, _ one: PartMesh, _ other: PartMesh, tolerance: Double, overlapOnly: Bool = false) {

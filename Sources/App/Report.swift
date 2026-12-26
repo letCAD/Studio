@@ -49,7 +49,7 @@ struct Report: Decodable, Equatable {
         let line: Int  // of its let, from 0
         let value: Double
         let check: String?  // wall or gap, nil when it drives the geometry
-        let status: String  // drives, met, failed or unchecked
+        let status: String  // drives, met, failed, unsure or unchecked
         var measured: Double?
         var spots: [Spot] = []
         var note: String?
@@ -88,7 +88,6 @@ struct Report: Decodable, Equatable {
     var requirements: [Requirement]?
     var constants: [Constant]?
     var clearance: Clearance?
-    var unfinished: Bool?  // its requirements are still being checked
     var views: [View]?
 }
 

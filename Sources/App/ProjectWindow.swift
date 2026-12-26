@@ -694,6 +694,7 @@ private struct Header: View {
         guard let report = engine.report else { return state?.error == nil ? "No model yet" : "Build failed" }
         if state?.error != nil { return "Build failed, showing the last good model" }
         if report.draft { return "Draft, not checked" }
+        if report.problems.isEmpty, report.requirements?.contains(where: { $0.status == "unsure" }) == true { return "Quick checks done, a requirement is too close to tell" }
         return report.problems.isEmpty ? "\(report.clearance?.quick == true ? "Quick" : "All") checks passed (\(Int(report.seconds.rounded())) s)" : "Built, but checks failed"
     }
 
@@ -817,13 +818,14 @@ private struct RequirementRow: View {
         .font(Theme.small)
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(r.status == "failed" ? Theme.badSoft : Theme.muted, in: RoundedRectangle(cornerRadius: 6))
-        .help(r.status == "drives" ? "Drives the design: change it in the code" : "Checked in each exact build")
+        .help(r.status == "drives" ? "Drives the design: change it in the code" : "Checked in each exact build, on the meshes. Check, in the Fit list, measures the exact shapes")
     }
 
     private var mark: String {
         switch requirement.status {
         case "met": "✓"
         case "failed": "✗"
+        case "unsure": "?"
         case "unchecked": "–"
         default: "•"
         }
