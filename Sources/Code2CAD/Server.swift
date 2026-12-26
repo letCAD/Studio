@@ -641,15 +641,15 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     // numbers: told to the live program, nil for the model's own
-    private func arguments(_ values: [String: Double], _ folder: URL, draft: Bool, quick: Bool = false, numbers: [String: String]?) throws -> [String] {
+    private func arguments(_ values: [String: Double], _ folder: URL, draft: Bool, quick: Bool = false, only: Set<String>?, numbers: [String: String]?) throws -> [String] {
         let params = folder.appendingPathComponent("params.json")
         try JSONEncoder().encode(values).write(to: params)
         let defaults = folder.appendingPathComponent("defaults.json")
         try JSONEncoder().encode(latest.changes(from: compiled)).write(to: defaults)
         var focused: [String] = []
-        if let builtFocus {
+        if let only {
             let file = folder.appendingPathComponent("only.json")
-            try JSONEncoder().encode(builtFocus.sorted()).write(to: file)
+            try JSONEncoder().encode(only.sorted()).write(to: file)
             focused = ["--only", file.path]
         }
         var told: [String] = []
@@ -674,7 +674,7 @@ final class Server<D: Design>: @unchecked Sendable {
             let log = try FileHandle(forWritingTo: output)
             process.executableURL = numbers == nil ? program : liveProgram
             process.currentDirectoryURL = project.folder
-            process.arguments = try arguments(values, folder, draft: step == "draft", quick: step == "exact", numbers: numbers)
+            process.arguments = try arguments(values, folder, draft: step == "draft", quick: step == "exact", only: builtFocus, numbers: numbers)
             process.standardOutput = log
             process.standardError = log
             process.terminationHandler = { [self] _ in
@@ -826,7 +826,7 @@ final class Server<D: Design>: @unchecked Sendable {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             process.executableURL = numbers == nil ? program : liveProgram
             process.currentDirectoryURL = project.folder
-            process.arguments = try arguments(asked.values, folder, draft: true, numbers: numbers)
+            process.arguments = try arguments(asked.values, folder, draft: true, only: focus, numbers: numbers)  // only what is isolated can show a change
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             process.terminationHandler = { [self] _ in
@@ -1712,7 +1712,9 @@ final class Server<D: Design>: @unchecked Sendable {
             guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(FocusRequest.self, from: body) else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
+            let before = focus
             focus = asked.parts.map { Set($0) }
+            if focus != before { dropNudges() }
             if focus == nil, builtFocus != nil { rebuild(values) }
             send(connection, 200, "application/json", Data("{}".utf8))
         case ("POST", "/sketch"):

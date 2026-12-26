@@ -1,6 +1,7 @@
 import Foundation
 import OCCTSwift
 import Code2CADCore
+import Parallel
 
 // written last, so its presence means the folder is complete
 public struct Report: Codable {
@@ -76,6 +77,7 @@ func progress(_ step: String, _ done: Int, _ total: Int, since: Date) {
 // quick: for the viewers, clashes are looked for on the meshes, and the report is there before the requirements are checked,
 // if `shows` still says so. The whole check is for `letcad build`, exports and the viewers' Check button
 public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], constants: [ConstantMark] = [], colors: [ColorMark] = [], structs: [String: String] = [:], into out: URL, draft: Bool, quick: Bool = false, only: Set<String>? = nil, shows: () -> Bool = { true }, launched: Date = Date()) throws -> Report {
+    useAllCores()
     let started = launched
     var steps: [String: Double] = [:]
     var stepStart = Date()

@@ -40,8 +40,10 @@ let package = Package(
         // the quick clash check, on the parts' meshes: always optimized, since a project builds this package for debugging.
         // Unsafe flags are allowed as projects depend on this package by its path
         .target(name: "MeshFit", swiftSettings: [.unsafeFlags(["-O"])]),
+        // OpenCascade's setting to use every core, which OCCTSwift doesn't pass on; OCCTSwift links OpenCascade
+        .target(name: "Parallel", dependencies: [.product(name: "OCCTSwift", package: "OCCTSwift")]),
         // builds, checks and shows the model; the viewer is read from the source folder, so it is not a resource. It uses letCAD's clearance check
-        .target(name: "Code2CAD", dependencies: ["Code2CADCore", "MeshFit", .product(name: "LetCAD", package: "letCAD"), .product(name: "OCCTSwift", package: "OCCTSwift")], exclude: ["viewer"]),
+        .target(name: "Code2CAD", dependencies: ["Code2CADCore", "MeshFit", "Parallel", .product(name: "LetCAD", package: "letCAD"), .product(name: "OCCTSwift", package: "OCCTSwift")], exclude: ["viewer"]),
         .testTarget(name: "Code2CADCoreTests", dependencies: ["Code2CADCore"]),
         .testTarget(name: "MeshFitTests", dependencies: ["MeshFit"]),
         .testTarget(name: "Code2CADTests", dependencies: ["Code2CAD", "Code2CADCore", .product(name: "OCCTSwift", package: "OCCTSwift")]),
