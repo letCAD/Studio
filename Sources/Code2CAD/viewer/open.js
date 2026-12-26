@@ -47,7 +47,7 @@ function draw(state) {
   $('recent').hidden = !state.recent.length;
   $('recent').querySelector('ul').replaceChildren(...state.recent.map(p => {
     const button = Object.assign(document.createElement('button'), { onclick: () => open(p.path) });
-    button.append(Object.assign(document.createElement('b'), { textContent: p.name }), Object.assign(document.createElement('span'), { textContent: p.path, className: 'dim' }));
+    button.append(thumbnail(p.path), Object.assign(document.createElement('b'), { textContent: p.name }), Object.assign(document.createElement('span'), { textContent: p.path, className: 'dim' }));
     const item = document.createElement('li');
     item.append(button);
     return item;
