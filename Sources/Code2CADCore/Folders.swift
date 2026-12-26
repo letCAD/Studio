@@ -16,6 +16,7 @@ public let treeFiles: Set<String> = ["swift", "json", "md"]
 public func modelTree(_ top: URL, depth: Int = 6) -> Folder? {
     var packages: [String: Bool] = [:]  // package root: has models
     func walk(_ folder: URL, _ depth: Int) -> Folder? {
+        let folder = folder.standardizedFileURL  // the Mac lists what is in /tmp and /var as in /private, other paths don't say it
         let files = FileManager.default
         let skip: Set<String> = ["build", "out", "node_modules", "reference", "vendor"]
         let entries = ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? [])
