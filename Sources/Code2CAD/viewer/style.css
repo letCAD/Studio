@@ -33,6 +33,10 @@ header, footer { padding: 16px 18px; }
 header { border-bottom: 1px solid var(--line); }
 footer { border-top: 1px solid var(--line); display: grid; gap: 12px; background: light-dark(#fafafa, #121214); }
 h1 { font-size: 15px; font-weight: 600; letter-spacing: -.015em; margin: 0 0 6px; }
+#project { display: flex; align-items: flex-start; gap: 10px; }
+#project h1 { flex: 1; min-width: 0; padding-top: 3px; overflow-wrap: anywhere; }
+#open { flex: none; display: flex; align-items: center; gap: 6px; height: 28px; margin: -2px -4px 0 0; padding: 0 9px; font-size: 12.5px; }
+#open svg { width: 14px; height: 14px; fill: none; stroke: var(--dim); stroke-width: 1.4px; stroke-linejoin: round; stroke-linecap: round; }
 #status { margin: 0; color: var(--dim); font-size: 12.5px; display: flex; align-items: center; gap: 7px; }
 #status::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: light-dark(#22c55e, #4ade80); box-shadow: 0 0 0 3px light-dark(rgb(34 197 94 / .15), rgb(74 222 128 / .15)); }
 #status.busy { color: var(--accent); }
@@ -483,6 +487,12 @@ main > .drawn-edit { z-index: 3; --side: light-dark(#1d4ed8, #7db3ff); }
 .menu .delete:hover { background: light-dark(#fef2f2, #2a1215); }
 .menu kbd { font: inherit; font-size: 11.5px; opacity: .7; }
 .menu[hidden], .menu small:empty { display: none; }
+#open-menu { width: 300px; max-width: 300px; max-height: calc(100vh - 80px); overflow-y: auto; }
+#open-menu button { flex: none; }
+#open-recent { display: grid; gap: 2px; }
+#open-recent button { height: auto; padding: 5px 8px; display: grid; gap: 1px; }
+#open-recent button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#open-recent button .where { font-size: 11.5px; font-weight: 400; color: var(--dim); direction: rtl; }
 .menu small { padding: 4px 8px; color: var(--dim); }
 #rename-box input { width: 100%; height: 28px; font-size: 12.5px; }
 #rename-box input[hidden] { display: none; }
@@ -574,16 +584,25 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 #opening span { grid-row: span 2; width: 24px; height: 24px; border: 2.5px solid var(--line); border-top-color: var(--tint); border-radius: 50%; animation: turn .7s linear infinite; }
 #opening b { font-weight: 500; }
 .tree { list-style: none; margin: 0; padding: 0 0 0 14px; display: grid; gap: 1px; }
+.tree[hidden] { display: none; }
 #models > .tree, #side-files > .tree { padding-left: 0; }
 .tree span { display: inline-block; padding: 3px 0; color: var(--dim); }
 .tree button { height: auto; border-color: transparent; box-shadow: none; background: none; padding: 4px 8px; text-align: left; }
 .tree button.model[aria-current] { color: var(--accent); }
-.tree button.model { font-weight: 600; padding-left: 0; }
+.tree button.model { font-weight: 600; padding-left: 4px; }
+.tree .row-model { display: flex; align-items: center; }
+.tree button.fold { display: inline-flex; align-items: center; padding: 4px 0; min-height: 28px; color: var(--dim); }
+.tree button.fold.folder { padding-right: 8px; font-weight: 400; }
+.tree button.fold.empty .chevron { visibility: hidden; }
+.tree .chevron { flex: none; width: 12px; height: 12px; margin-right: 4px; fill: none; stroke: currentColor; stroke-width: 1.8px; stroke-linecap: round; stroke-linejoin: round; transition: transform .12s; }
+.tree .row-model .chevron { margin-right: 0; }
+.tree [aria-expanded=true] > .chevron { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .tree .chevron { transition: none; } }
 #side-files [data-git]::after { content: attr(data-git); margin-left: 6px; font-size: 10.5px; font-weight: 600; }
 #side-files [data-git="M"], #side-files [data-git="M"]::after { color: #d97706; }
 #side-files [data-git="A"], #side-files [data-git="U"], #side-files [data-git="A"]::after, #side-files [data-git="U"]::after { color: #16a34a; }
 #side-files [data-git="•"]::after { color: #d97706; }
-.tree button.file { color: var(--dim); font-size: 12.5px; font-weight: 400; padding: 4px 8px; }
+.tree button.file { color: var(--dim); font-size: 12.5px; font-weight: 400; padding: 4px 8px 4px 16px; }
 .tree .icon { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
 .tree .icon svg { width: 14px; height: 14px; }
 .icon.swift { color: #f05138; }
@@ -591,7 +610,7 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 .icon.readme, .icon.md { color: #3b82f6; }
 .icon.folder { color: #a1a1aa; }
 .icon.model { color: var(--accent); }
-.tree span.folder, .tree button.model { display: inline-flex; align-items: center; }
+.tree button.model { display: inline-flex; align-items: center; }
 .tree button.file { display: flex; align-items: center; }
 .tree button.file[aria-current] { color: var(--accent); background: var(--accent-soft); }
 #code-slider.segments { gap: 2px; padding: 4px; }

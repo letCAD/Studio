@@ -2,6 +2,10 @@ import Foundation
 
 // projects opened with c2c, most recent first
 public enum Recent {
+    // for the pages
+    public struct Item: Codable, Sendable { public let name, path: String }
+    public static func items() -> [Item] { list().map { Item(name: $0.lastPathComponent, path: $0.path) } }
+
     static var file: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("code2CAD/recent.json")
     }

@@ -817,6 +817,7 @@ $('export-stl').onclick = () => download('stl');
 $('export-step').onclick = () => download('step');
 addEventListener('pointerdown', e => {
   for (const id of ['menu', 'file-menu', 'add-menu']) if (!$(id).contains(e.target)) $(id).hidden = true;
+  if (!$('open-menu').contains(e.target) && !$('open').contains(e.target)) showOpenMenu(false);
 }, true);
 
 // right-click a file or folder in the tree
@@ -847,7 +848,8 @@ $('copy-path').onclick = () => {
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (tester.cancel()) return;
-  if (!$('menu').hidden || !$('file-menu').hidden || !$('add-menu').hidden) $('menu').hidden = $('file-menu').hidden = $('add-menu').hidden = true;
+  if (!$('open-menu').hidden) { showOpenMenu(false); $('open').focus(); }
+  else if (!$('menu').hidden || !$('file-menu').hidden || !$('add-menu').hidden) $('menu').hidden = $('file-menu').hidden = $('add-menu').hidden = true;
   else if (e.target.matches('#source input, #code-slider input, #source textarea')) return;
   else if (selected) select();
   else if (isolated) isolate();
@@ -2947,13 +2949,14 @@ for (const button of $('axis').querySelectorAll('button')) button.onclick = () =
 // the folders of the package, to switch model: the start page takes the port, compiles the other one and becomes its viewer,
 // while this page stays and then shows the new model
 let switching = false;
-let modelFolder = '', topFolder = '';
+let modelFolder = '', topFolder = '', topPath = '';
 const others = new Map(); // files outside the model, by path: read-only
 async function drawFolders() {
   const { current, top, changes } = await (await fetch('/folders')).json();
   if (!top) return;
   modelFolder = current;
   topFolder = top.name;
+  topPath = top.path;
   $('side-files').replaceChildren(folderTree({ ...top, children: [top] , files: [] }, { current, folder: switchTo, file: openFile }));
   markGit(changes);
   offer('files');
@@ -3000,6 +3003,7 @@ async function switchTo(folder, file) {
   if (switching || folder.path === modelFolder) return;
   if (unsaved().length && !confirm('Sizes not saved to code will be lost. Open another model?')) return;
   switching = true;
+  notice = '';
   clearTimeout(writeTimer);
   freeze(true);
   loading(`Opening ${folder.name}…`);
@@ -3010,26 +3014,74 @@ async function switchTo(folder, file) {
   for (const name of [...drafts.keys()]) if (!(await saveDraft(name))) return stay();  // its message says why
   while (busy) await new Promise(r => setTimeout(r, 50));  // a poll under way would draw the old model again
   loading(`Opening ${folder.name}…`);
-  if (!(await post('/open', { path: folder.path }).catch(() => undefined))?.ok) {
-    notice = `Can't open ${folder.name}`;
+  const reply = await post('/open', { path: folder.path }).catch(() => undefined);
+  if (!reply?.ok) {
+    notice = `Can't open ${folder.name}${!reply ? ", the builder isn't running" : reply.status === 400 ? '' : `: ${await reply.text()}`}`;
     return stay();
   }
+  const { name = folder.name, same } = await reply.json();  // a folder above models opens one of them
+  if (same) { stay(); return drawFolders(); }  // the model shown, in a tree that starts at the folder
   message([['note', 'The first time a project is opened takes a minute or two.']]);
   const error = await opened(modelFolder);
   if (error) {  // it doesn't compile: the start page has the port, so it is asked for the model that was open
     notice = `Can't open ${folder.name}: ${error}`;
     message([['bad', notice]]);
     loading('Going back to the open model…');
-    if (!(await post('/launch/open', { path: modelFolder }).catch(() => undefined))?.ok || await opened()) return location.reload();
+    if (!(await post('/launch/open', { path: modelFolder, top: topPath }).catch(() => undefined))?.ok || await opened()) return location.reload();
     if (isolated) post('/focus', { parts: pieces.filter(seen).map(p => p.name) });
     return stay();
   }
   forget();
-  $('title').textContent = folder.name;
+  $('title').textContent = name;
   stay();
   await drawFolders();
   if (file) openFile(file);
 }
+// the Open menu: the Mac's folder picker, asked by the server, and the projects opened before
+function showOpenMenu(on) {
+  $('open-menu').hidden = !on;
+  $('open').setAttribute('aria-expanded', on);
+}
+$('open').onclick = async () => {
+  if (!$('open-menu').hidden) return showOpenMenu(false);
+  const at = $('open').getBoundingClientRect(), menu = $('open-menu');
+  $('open-recent').replaceChildren();
+  showOpenMenu(true);
+  menu.style.left = `${Math.max(8, Math.min(at.left, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${at.bottom + 4}px`;
+  $('open-folder').focus();
+  const reply = await fetch('/recent').catch(() => undefined);
+  const recent = reply?.ok ? await reply.json() : [];
+  if (!recent.length) return;
+  $('open-recent').replaceChildren(Object.assign(document.createElement('strong'), { textContent: 'Recent' }), ...recent.map(p => {
+    const button = Object.assign(document.createElement('button'), { title: p.path, onclick: () => { showOpenMenu(false); switchTo(p); } });
+    button.setAttribute('role', 'menuitem');
+    // the path is cut at its start when it's long, its end tells projects apart; the marks keep its slashes in place
+    button.append(Object.assign(document.createElement('span'), { textContent: p.name }),
+      Object.assign(document.createElement('span'), { textContent: `\u200e${p.path.slice(0, p.path.lastIndexOf('/')) || '/'}\u200e`, className: 'where' }));
+    return button;
+  }));
+};
+let askingFolder = false;
+async function chooseFolder() {
+  showOpenMenu(false);
+  if (switching || askingFolder) return;
+  askingFolder = true;
+  const reply = await post('/pick', {}).catch(() => undefined);
+  askingFolder = false;
+  if (!reply?.ok) {
+    notice = !reply ? "Can't open a folder, the builder isn't running" : 'Restart the viewer to open a folder';
+    return poll();
+  }
+  const { path } = await reply.json();
+  if (path) switchTo({ path: path.replace(/(.)\/$/, '$1'), name: path.split('/').filter(Boolean).pop() ?? '/' });
+}
+$('open-folder').onclick = chooseFolder;
+addEventListener('keydown', e => {
+  if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'o') return;
+  e.preventDefault();
+  if (!e.repeat) chooseFolder();
+});
 // the page follows the viewer on its port again, showing the same model or a new one
 function stay() {
   switching = false;
