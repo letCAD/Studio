@@ -1,0 +1,67 @@
+import Foundation
+import OCCTSwift
+import Testing
+@testable import Code2CAD
+@testable import Code2CADCore
+
+// a lid that goes 0.5 mm into its base, a pin 0.3 mm from it and a board that sits on it
+private struct Stack: Design {
+    static var parameters: [Parameter<Stack>] { [] }
+    func assemble(draft: Bool, only: Set<String>?) throws -> Assembly {
+        func box(_ at: SIMD3<Double>, _ size: SIMD3<Double>) throws -> Shape { try #require(Shape.box(origin: at, width: size.x, height: size.y, depth: size.z)) }
+        return Assembly(parts: [("base", try box([0, 0, 0], [20, 20, 5])), ("lid", try box([0, 0, 4.5], [20, 10, 3])), ("pin", try box([20.3, 0, 0], [2, 2, 5]))],
+                        references: [("board", try box([0, 12, 5], [10, 5, 1])), ("chip", try box([1, 13, 5.5], [2, 2, 3]))],
+                        clashes: [("board / chip", try box([0, 12, 5], [10, 5, 1]), try box([1, 13, 5.5], [2, 2, 3]))], notes: [], info: [], anchors: nil)
+    }
+}
+
+@Suite struct QuickCheckTests {
+    private func built(quick: Bool, config json: String = "{}", requirements: [RequirementMark] = [], shows: () -> Bool = { true }) throws -> (URL, Code2CAD.Report) {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("code2cad-quick-\(UUID().uuidString)")
+        return (out, try build(Stack(), config: try JSONDecoder().decode(Config.self, from: Data(json.utf8)), requirements: requirements, into: out, draft: false, quick: quick, shows: shows))
+    }
+
+    private func pairs(_ report: Code2CAD.Report) throws -> [String: String] {
+        Dictionary(try #require(report.clearance).fits.map { ("\($0.a) / \($0.b)", $0.kind) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    @Test func itFindsWhatTheExactCheckFinds() throws {
+        let (exactFolder, exact) = try built(quick: false), (quickFolder, quick) = try built(quick: true)
+        defer { for folder in [exactFolder, quickFolder] { try? FileManager.default.removeItem(at: folder) } }
+        #expect(try pairs(quick) == pairs(exact))
+        #expect(try pairs(quick) == ["base / lid": "overlap", "base / pin": "gap", "lid / pin": "gap", "base / board": "touch", "base / chip": "gap", "board / chip": "overlap"])
+        #expect(exact.clearance?.quick == nil && quick.clearance?.quick == true)
+        let fits = try #require(quick.clearance?.fits)
+        #expect(fits.first { $0.a == "base" && $0.b == "lid" }?.depth.map { abs($0 - 0.5) < 1e-4 } == true)
+        #expect(fits.first { $0.a == "base" && $0.b == "pin" }.map { abs($0.distance - 0.3) < 1e-4 } == true)
+        #expect(quick.problems.sorted() == ["overlap base / lid: 0.50 mm deep", "overlap board / chip: 0.50 mm deep"])
+        #expect(FileManager.default.fileExists(atPath: quickFolder.appendingPathComponent("assembly.step").path))
+    }
+
+    @Test func itFollowsTheSameRules() throws {
+        let json = #"{"clearance": {"gap": 0.4, "strict": true, "pressed": ["lid / base"], "touching": ["board"], "skip": ["lid / pin"]}}"#
+        let (exactFolder, exact) = try built(quick: false, config: json), (quickFolder, quick) = try built(quick: true, config: json)
+        defer { for folder in [exactFolder, quickFolder] { try? FileManager.default.removeItem(at: folder) } }
+        #expect(try pairs(quick) == pairs(exact))
+        #expect(quick.clearance?.fits.filter(\.expected).map(\.b).sorted() == exact.clearance?.fits.filter(\.expected).map(\.b).sorted())
+        #expect(quick.problems.contains("gap base / pin: 0.30 mm, keep 0.40 mm"))
+        #expect(!quick.problems.contains { $0.contains("lid") })
+    }
+
+    // a viewer shows the model while its requirements are checked
+    @Test func theReportIsThereBeforeTheRequirementsAre() throws {
+        let marks = scanSizes(["Model.swift": """
+            // requirement: wall(base)
+            let thickness = 1.0
+            """]).requirements
+        #expect(marks.contains { $0.check != nil }, "\(marks)")
+        var asked = 0
+        let (out, report) = try built(quick: true, requirements: marks, shows: { asked += 1; return true })
+        defer { try? FileManager.default.removeItem(at: out) }
+        #expect(asked == 1)
+        #expect(report.unfinished == nil)
+        #expect(report.requirements?.map(\.status) == ["met"])
+        let written = try JSONDecoder().decode(Code2CAD.Report.self, from: Data(contentsOf: out.appendingPathComponent("report.json")))
+        #expect(written.id == report.id && written.unfinished == nil)
+    }
+}

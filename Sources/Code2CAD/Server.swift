@@ -94,16 +94,19 @@ final class Server<D: Design>: @unchecked Sendable {
     private var values: [String: Double] = [:]  // sizes of the latest build
     private var shown: (base: String, folder: URL, date: Date)?
     private var movedCode: SizeCode?  // the code after a part was moved, until something else in it changes: the next move doesn't wait for the build
+    private var shownSizes: [String: Double]?, builtSizes: [String: Double] = [:]  // every size of the model shown, nil when unknown, and of the one being built
     private var shownCurrent = true, building = true  // whether the model shown, and the one being built, are of the code as it is now
     private var child: Process?
-    private var stage: String?
+    private var stage: String?  // code, draft, exact, or check: the exact model again, with the exact clash check
+    private var checkAsked = false  // Check was pressed while the model was being built
+    private var childMade: LiveCode?  // the code of the live program, when that is building
     private var focus: Set<String>?  // build only these parts, while the page isolates them
     private var builtFocus: Set<String>?  // the focus of the builds under way and shown, fixed when they start
     private var buildLog: URL?  // the builder writes its steps here
     private var compileLog: URL?, compileStarted = Date(), compileSeconds: Double?
-    private var timings: [Bool: [String: Double]] = [:]  // the last build's steps, by draft or not
+    private var timings: [String: [String: Double]] = [:]  // the last build's steps, by stage
     private var failure: String?
-    private var generation = 0
+    private var generation = 0, compiles = 0
     private var nudge: Nudge?
     private var nudges = 0
     private var plain: (folder: URL, process: Process?)?  // a draft without the nudge, kept until the model changes
@@ -243,13 +246,13 @@ final class Server<D: Design>: @unchecked Sendable {
                 print("Viewer: http://localhost:\(port)  (Ctrl+C to stop)")
                 fflush(stdout)
                 openBrowser()
-                try? FileManager.default.removeItem(at: previews)
                 code = codeDates()
                 latest = SizeCode(texts())
                 compiled = latest
                 keepProgram()
+                showLast()
                 refresh()
-                if shown == nil || code.values.contains(where: { $0 > shown!.date }) {
+                if shown == nil || !shownCurrent || code.values.contains(where: { $0 > shown!.date }) {
                     shownCurrent = false
                     rebuild(values)
                 }
@@ -285,6 +288,53 @@ final class Server<D: Design>: @unchecked Sendable {
 
     // MARK: - builds
 
+    // The model shown when this project was open last, by a viewer on any port, so that there is something to look at while
+    // it's built again. When nothing changed since, it isn't built again
+    private func showLast() {
+        let files = FileManager.default
+        func date(_ url: URL) -> Date? { try? files.attributesOfItem(atPath: url.path)[.modificationDate] as? Date }
+        let folder = previews.appendingPathComponent("last"), build = previews.deletingLastPathComponent()
+        func inside(_ folder: URL) -> [URL] { (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] }
+        let viewers: [URL] = inside(build).filter { $0.lastPathComponent.wholeMatch(of: /preview-(.+)-\d+/)?.1 == project.module[...] }
+        let builds: [URL] = viewers.flatMap(inside).filter { $0.lastPathComponent.contains(/^(last|\d+-(draft|exact|check))$/) }
+        let dated: [(file: URL, date: Date)] = builds.compactMap { folder in
+            let file = folder.appendingPathComponent("report.json")
+            return date(file).map { (file: file, date: $0) }
+        }
+        let reports = dated.sorted { $0.date > $1.date }
+        // the parts isolated then were only some of them
+        var found: (folder: URL, report: Report, date: Date)?
+        for (file, date) in reports {
+            guard let data = try? Data(contentsOf: file), let report = try? JSONDecoder().decode(Report.self, from: data), report.focus == nil else { continue }
+            found = (file.deletingLastPathComponent(), report, date)
+            break
+        }
+        let kept = build.appendingPathComponent("last-\(project.module)-\(port)")
+        try? files.removeItem(at: kept)
+        if let found { try? files.copyItem(at: found.folder, to: kept) }  // another viewer may still show it
+        try? files.removeItem(at: previews)
+        guard let found, (try? files.createDirectory(at: previews, withIntermediateDirectories: true)) != nil, (try? files.moveItem(at: kept, to: folder)) != nil else { return }
+        shown = ("/preview/last/", folder, found.date)
+        // built whole, of the sizes in the code, after everything it's made from: the program and what the model reads, such as a STEP file
+        shownCurrent = !found.report.draft && found.report.unfinished == nil && found.report.values.allSatisfy { $0.value == latest.defaults[$0.key] ?? $0.standard }
+            && date(Bundle.main.executableURL!) ?? .distantPast < found.date && !changed(since: found.date)
+        if shownCurrent { shownSizes = latest.defaults }
+    }
+
+    // whether a file in the project's folder is newer, other than what is built or hidden
+    private func changed(since date: Date) -> Bool {
+        let found = FileManager.default.enumerator(at: project.folder, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey], options: [.skipsHiddenFiles])
+        while let file = found?.nextObject() as? URL {
+            let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey])
+            if values?.isDirectory == true {
+                if file.lastPathComponent == "out" { found?.skipDescendants() }
+            } else if let changed = values?.contentModificationDate, changed > date {
+                return true
+            }
+        }
+        return false
+    }
+
     // picks up a finished `make build`
     private func refresh() {
         let folder = project.folder.appendingPathComponent("out")
@@ -292,7 +342,7 @@ final class Server<D: Design>: @unchecked Sendable {
         guard let date = try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date else { return }
         if shown == nil || date > shown!.date {
             shown = ("/out/", folder, date)
-            shownCurrent = true
+            (shownCurrent, shownSizes) = (true, nil)
             builtFocus = nil
             failure = nil
             values = [:]
@@ -303,12 +353,13 @@ final class Server<D: Design>: @unchecked Sendable {
     private func rebuild(_ values: [String: Double]) {
         self.values = values
         generation += 1
+        checkAsked = false
         dropNudges()
         child?.terminate()
         child = nil
         failure = nil
         builtFocus = focus
-        if !waiting { start(values, draft: true, generation) }  // else it starts once the code is compiled
+        if !waiting { start(values, "draft", generation) }  // else it starts once the code is compiled
     }
 
     // MARK: - code
@@ -351,6 +402,13 @@ final class Server<D: Design>: @unchecked Sendable {
         if latest.differsOnlyInColors(from: before) { return }  // the page picks them up with the state
         for key in latest.changes(from: before).keys { values[key] = nil }  // the code was changed last, so it wins over the slider
         values = values.filter { latest.defaults[$0.key] != nil }  // a size that is gone, or whose struct has another name
+        // the sizes a slider was let go at, written into the code a moment later: the model has them already, or is being built with them
+        let sizes = latest.defaults.merging(values) { $1 }
+        if codeError == nil, !waiting, latest.differsOnlyInSizes(from: before), focus == builtFocus,
+           child != nil ? building && builtSizes == sizes : stage == nil && failure == nil && shownCurrent && shownSizes == sizes {
+            shownCurrent = shownCurrent && shownSizes == sizes
+            return compile()
+        }
         generation += 1
         shownCurrent = false
         dropNudges()
@@ -409,7 +467,7 @@ final class Server<D: Design>: @unchecked Sendable {
     // what the loader shows: compiling, then the builder's steps as its log tells them
     private func steps() -> [Step]? {
         guard let stage else { return nil }
-        let draft = stage != "exact"
+        let draft = stage != "exact" && stage != "check"
         var list: [Step] = []
         if stage == "code" {
             var step = Step(key: "compile", label: "Compiling Swift", state: "active")
@@ -429,7 +487,7 @@ final class Server<D: Design>: @unchecked Sendable {
             + (draft ? [] : [("assembly", "Writing the assembly STEP"), ("checks", "Checking for clashes")]) + (draft || !latest.checksRequirements ? [] : [("requirements", "Checking requirements")])
         let current = stage == "code" ? -1 : names.firstIndex { $0.0 == at?.key } ?? 0
         for (i, (key, label)) in names.enumerated() {
-            var step = Step(key: key, label: label, expected: timings[draft]?[key])
+            var step = Step(key: key, label: label, expected: timings[draft ? "draft" : stage]?[key])
             if i < current { step.state = "done" }
             if i == current {
                 step.state = "active"
@@ -445,8 +503,9 @@ final class Server<D: Design>: @unchecked Sendable {
     private func compile() {
         compiler?.terminate()
         stopLiveCompiler()  // the package compiles one thing at a time
+        compiles += 1
         let process = Process()
-        let output = root.appendingPathComponent(".build/compile-\(project.module)-\(generation).txt")
+        let output = root.appendingPathComponent(".build/compile-\(project.module)-\(compiles).txt")
         FileManager.default.createFile(atPath: output.path, contents: nil)
         let log = try? FileHandle(forWritingTo: output)
         let source = latest
@@ -582,7 +641,7 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     // numbers: told to the live program, nil for the model's own
-    private func arguments(_ values: [String: Double], _ folder: URL, draft: Bool, numbers: [String: String]?) throws -> [String] {
+    private func arguments(_ values: [String: Double], _ folder: URL, draft: Bool, quick: Bool = false, numbers: [String: String]?) throws -> [String] {
         let params = folder.appendingPathComponent("params.json")
         try JSONEncoder().encode(values).write(to: params)
         let defaults = folder.appendingPathComponent("defaults.json")
@@ -599,11 +658,12 @@ final class Server<D: Design>: @unchecked Sendable {
             try JSONEncoder().encode(numbers).write(to: file)
             told = ["--numbers", file.path]
         }
-        return ["build", folder.path, "--params", params.path, "--defaults", defaults.path] + focused + told + (draft ? ["--draft"] : [])
+        return ["build", folder.path, "--params", params.path, "--defaults", defaults.path] + focused + told + (draft ? ["--draft"] : []) + (quick ? ["--quick"] : [])
     }
 
-    private func start(_ values: [String: Double], draft: Bool, _ turn: Int) {
-        let name = "\(turn)-\(draft ? "draft" : "exact")"
+    // step: draft, exact or check
+    private func start(_ values: [String: Double], _ step: String, _ turn: Int) {
+        let name = "\(turn)-\(step)"
         let folder = previews.appendingPathComponent(name)
         let process = Process()
         let output = folder.appendingPathComponent("log.txt")
@@ -614,17 +674,19 @@ final class Server<D: Design>: @unchecked Sendable {
             let log = try FileHandle(forWritingTo: output)
             process.executableURL = numbers == nil ? program : liveProgram
             process.currentDirectoryURL = project.folder
-            process.arguments = try arguments(values, folder, draft: draft, numbers: numbers)
+            process.arguments = try arguments(values, folder, draft: step == "draft", quick: step == "exact", numbers: numbers)
             process.standardOutput = log
             process.standardError = log
             process.terminationHandler = { [self] _ in
-                queue.async { self.finished(values, draft, turn, name, folder, output, made) }
+                queue.async { self.finished(values, step, turn, name, folder, output, made) }
             }
             try process.run()
             child = process
+            childMade = made
             building = codeError == nil  // else it's the last good program, of older code
+            builtSizes = latest.defaults.merging(values) { $1 }
             buildLog = output
-            stage = draft ? "draft" : "exact"
+            stage = step
         } catch {
             stage = nil
             failure = "\(error)"
@@ -632,29 +694,50 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     // made: the code of the live program, when that built it
-    private func finished(_ values: [String: Double], _ draft: Bool, _ turn: Int, _ name: String, _ folder: URL, _ log: URL, _ made: LiveCode?) {
+    private func finished(_ values: [String: Double], _ step: String, _ turn: Int, _ name: String, _ folder: URL, _ log: URL, _ made: LiveCode?) {
         guard turn == generation else {
-            try? FileManager.default.removeItem(at: folder)
+            if shown?.folder != folder { try? FileManager.default.removeItem(at: folder) }  // it can be shown before it's finished
             return
         }
         child = nil
         stage = nil
-        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("report.json").path) else {
-            let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-            let said = text.split(separator: "\n").last { $0.hasPrefix("FAILED: ") }.map { String($0.dropFirst(8)) }
+        let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        let said = text.split(separator: "\n").last { $0.hasPrefix("FAILED: ") }.map { String($0.dropFirst(8)) }
+        guard let report = report(in: folder) else {
             if made != nil, said == "\(BuildError(cantBeTold))", waitForCompile() { return }
             failure = said ?? "The build crashed"
             return
         }
+        show(name, folder, made)
+        guard report.unfinished == nil else { return failure = said ?? "The checks crashed" }
+        timings[step] = report.steps
+        if step == "draft" { start(values, "exact", turn) } else if checkAsked { check() }
+    }
+
+    private func report(in folder: URL) -> Report? {
+        try? JSONDecoder().decode(Report.self, from: Data(contentsOf: folder.appendingPathComponent("report.json")))
+    }
+
+    private func show(_ name: String, _ folder: URL, _ made: LiveCode?) {
         if let made { placeCalls(folder, made) }
-        if let report = try? JSONDecoder().decode(Report.self, from: Data(contentsOf: folder.appendingPathComponent("report.json"))) {
-            timings[draft] = report.steps
-        }
         let old = shown?.folder
         shown = ("/preview/\(name)/", folder, Date())
-        shownCurrent = building
-        if let old, old.path.hasPrefix(previews.path) { removeLater(old) }
-        if draft { start(values, draft: false, turn) }
+        (shownCurrent, shownSizes) = (building, builtSizes)
+        if let old, old != folder, old.path.hasPrefix(previews.path) { removeLater(old) }
+    }
+
+    // an exact model is there before its requirements are checked
+    private func showUnfinished() {
+        guard stage == "exact", let folder = buildLog?.deletingLastPathComponent(), shown?.folder != folder, report(in: folder) != nil else { return }
+        show(folder.lastPathComponent, folder, childMade)
+    }
+
+    // The exact clash check of the model shown, which can take minutes: builds only look for clashes on the meshes.
+    // Asked while it's being built, it comes after that
+    private func check() {
+        checkAsked = stage != nil && stage != "check"
+        guard stage == nil, builtFocus == nil else { return }
+        start(values, "check", generation)
     }
 
     // The live program's code is longer on the lines with numbers, and may be spaced otherwise, so where it says a part's
@@ -807,7 +890,11 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     private func shownReport() -> Report? {
-        shown.flatMap { try? JSONDecoder().decode(Report.self, from: Data(contentsOf: $0.folder.appendingPathComponent("report.json"))) }
+        guard let shown, var report = report(in: shown.folder) else { return nil }
+        if shownCurrent {  // built with a slider's sizes, which the code has by now
+            for i in report.values.indices { report.values[i].standard = latest.defaults[report.values[i].key] ?? report.values[i].standard }
+        }
+        return report
     }
 
     private func viewState() -> ViewState {
@@ -1146,7 +1233,7 @@ final class Server<D: Design>: @unchecked Sendable {
     // other, which can take minutes and which a test doesn't need, so one that has got that far will do
     private func exactFiles() -> URL? {
         guard shownCurrent, codeError == nil, let shown, let report = shownReport() else { return nil }
-        if !report.draft { return stage == nil ? shown.folder : nil }
+        if !report.draft { return stage == nil || stage == "check" || shown.folder == buildLog?.deletingLastPathComponent() ? shown.folder : nil }
         guard stage == "exact", let buildLog, let text = try? String(contentsOf: buildLog, encoding: .utf8) else { return nil }
         let written = text.split(separator: "\n").contains { $0.hasPrefix("PROGRESS\tchecks\t") || $0.hasPrefix("PROGRESS\trequirements\t") }
         return written ? buildLog.deletingLastPathComponent() : nil
@@ -1498,7 +1585,8 @@ final class Server<D: Design>: @unchecked Sendable {
         switch (request[0], path) {
         case ("GET", "/state"):
             refresh()
-            let report = shown.flatMap { try? JSONDecoder().decode(Report.self, from: Data(contentsOf: $0.folder.appendingPathComponent("report.json"))) }
+            showUnfinished()
+            let report = shownReport()
             let state = State(building: stage, error: codeError ?? failure, base: report == nil ? nil : shown?.base, report: report,
                               code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 }, current: shownCurrent, steps: steps(), focus: focus?.sorted(), colors: latest.colors, testable: exactFiles() != nil, simulating: simulating(), installing: installing())
             send(connection, 200, "application/json", (try? JSONEncoder().encode(state)) ?? Data())
@@ -1554,7 +1642,7 @@ final class Server<D: Design>: @unchecked Sendable {
         case ("GET", "/fits"):
             let gap = URLComponents(string: request[1])?.queryItems?.first { $0.name == "gap" }?.value.flatMap(Double.init)
             guard let clearance = shownReport()?.clearance else { return send(connection, 200, "application/json", Data("null".utf8)) }
-            let fits = clearance.fits.map { FitList.Fit(a: $0.a, b: $0.b, kind: $0.kind, distance: $0.distance, volume: $0.volume, points: $0.points, file: $0.file, expected: $0.expected) }
+            let fits = clearance.fits.map { FitList.Fit(a: $0.a, b: $0.b, kind: $0.kind, distance: $0.distance, volume: $0.volume, points: $0.points, file: $0.file, expected: $0.expected, depth: $0.depth) }
             let summary = FitList.summary(fits, gap: gap, buildGap: clearance.gap, reach: clearance.reach)
             send(connection, 200, "application/json", (try? JSONEncoder().encode(summary)) ?? Data())
         case ("POST", "/complete"):
@@ -1614,6 +1702,10 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             rebuild(values)
+            send(connection, 200, "application/json", Data("{}".utf8))
+        case ("POST", "/check"):
+            guard headers["content-type"] == "application/json" else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
+            check()
             send(connection, 200, "application/json", Data("{}".utf8))
         case ("POST", "/focus"):
             // the parts the next builds make, or null for all; the whole model is built again only if a focused build replaced it

@@ -164,7 +164,12 @@ final class Engine: ObservableObject {
             codeStamp = state.code
             if let files: [SourceFile] = await get("/code") { self.files = files }
         }
-        guard let report = state.report, let base = state.base, report.id != shownId else { return }
+        guard let report = state.report, let base = state.base else { return }
+        guard report.id != shownId else {
+            // the requirements, checked after the model was shown
+            if let shown = self.report, shown.id == report.id, shown.unfinished == true, report.unfinished != true { self.report = report }
+            return
+        }
         shownId = report.id
         let files = (report.parts + report.references).map { ($0.name, $0.file, $0.edges, true) }
             + (report.clearance?.fits ?? []).compactMap { $0.file.map { ("fit:" + $0, $0, nil, false) } }
@@ -285,6 +290,11 @@ final class Engine: ObservableObject {
             guard !Task.isCancelled else { return }
             await self?.post("/build", values)
         }
+    }
+
+    // the exact clash check, which can take minutes: builds look for clashes on the meshes
+    func check() {
+        Task { await post("/check", [String: String]()) }
     }
 
     // the instant preview: the model's LetCAD tree for these sizes, described without OpenCascade, see Workspace.sketch

@@ -256,6 +256,18 @@ private let model = """
         #expect(FitList.summary(fits, gap: 0.05, buildGap: 0.2, reach: 1).text == "1 overlap")
         #expect(FitList.summary(fits, gap: 5, buildGap: 0.2, reach: 1).gap == 1)
     }
+
+    // the quick check knows how deep, not how much
+    @Test func overlapsOfTheQuickCheckSayHowDeep() {
+        let fits = [
+            FitList.Fit(a: "cap", b: "body", kind: "overlap", distance: 0, volume: 0, depth: 0.5),
+            FitList.Fit(a: "lid", b: "body", kind: "touch", distance: 0, volume: 0, depth: 0.1),
+        ]
+        let summary = FitList.summary(fits, gap: nil, buildGap: 0.2, reach: 1)
+        #expect(summary.items.map(\.amount) == ["0.50 mm deep", "touching"])
+        #expect(summary.items.map(\.kind) == ["overlap", "close"])
+        #expect(summary.items[1].title.hasPrefix("Touching, or in each other by 0.10 mm"))
+    }
 }
 
 @Suite struct EdgeRuleTests {
