@@ -1,7 +1,7 @@
 import Foundation
 import LetCAD
 
-// Joins a round air duct to a rectangular opening. The plate goes against the opening, the duct over the collar.
+// Joins a round air duct to a rectangular opening. The plate goes against the opening, the duct over the round end.
 struct AirDuctAdapter: Solid {
 
     let color = "#8fa3ad"
@@ -12,13 +12,13 @@ struct AirDuctAdapter: Solid {
 
     var width = 134    // 100...180 Funnel width
     var depth = 80     // 70...120 Funnel depth
-    var duct = 95      // 75...125 Collar diameter, outside
+    var duct = 95      // 75...125 Round end diameter, outside
     var funnel = 26    // 25...60 Funnel height
-    var collar = 20    // 10...40 Collar height
+    var straight = 20  // 10...40 Round end height
     var wall = 2.5     // 1.6...4
 
     // The inside is cut out of each piece before they are joined. That is a lot less work for OpenCascade than one cut
-    // through them all, where the funnel runs smoothly into the collar
+    // through them all, where the funnel runs smoothly into the round end
     var body: some Solid {
         Stack(.up) {
             Rectangle(width + 2 * rim, depth + 2 * rim)
@@ -26,7 +26,7 @@ struct AirDuctAdapter: Solid {
                 .extruded(h: plate)
             shape().subtracting { shape(inset: wall) }
             outline(1).subtracting { outline(1, inset: wall) }
-                .extruded(h: collar)
+                .extruded(h: straight)
         }
     }
 
@@ -38,8 +38,8 @@ struct AirDuctAdapter: Solid {
         })
     }
 
-    // The funnel at a height, from 0 at the plate to 1 at the collar: a rectangle with round corners that turns into a
-    // circle. It slows down on the way and arrives straight up, so there is no edge where the collar starts.
+    // The funnel at a height, from 0 at the plate to 1 at the round end: a rectangle with round corners that turns
+    // into a circle. It slows down on the way and arrives straight up, so there is no edge where the round end starts.
     func outline(_ up: Double, inset: Double = 0) -> Outline {
         let left = 1 - up
         let done = up + up * up - up * up * up, speed = left * (1 + 3 * up) / funnel
