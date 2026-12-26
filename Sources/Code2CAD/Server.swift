@@ -132,10 +132,11 @@ final class Server<D: Design>: @unchecked Sendable {
     private var listener: NWListener?
     private let patience: Date  // the port was this process's own before: it is waited for until then, not given up
     private var opening: URL?  // the model to switch to, once the port is free
+    private var openingTop: URL?  // where its folder tree starts, nil for its package
+    private var given = ProcessInfo.processInfo.environment["CODE2CAD_TOP"].map { URL(fileURLWithPath: $0).standardizedFileURL }
     // the folder tree starts here: where c2c was opened, if this model is under it, else the package
     private var top: URL {
-        let given = ProcessInfo.processInfo.environment["CODE2CAD_TOP"].map { URL(fileURLWithPath: $0).standardizedFileURL }
-        return given.flatMap { project.folder.standardizedFileURL.path.hasPrefix($0.path + "/") ? $0 : nil } ?? root
+        given.flatMap { isInside(project.folder, $0) ? $0 : nil } ?? root
     }
 
     init(project: Project, code2cad: URL, open: Bool, port: UInt16, keeps: Bool) {
@@ -1604,19 +1605,18 @@ final class Server<D: Design>: @unchecked Sendable {
             send(connection, 200, "text/plain; charset=utf-8", Data(text.utf8))
         case ("POST", "/open"):
             guard headers["content-type"] == "application/json", let path = try? JSONDecoder().decode([String: String].self, from: body)["path"],
-                  isModel(URL(fileURLWithPath: path)), ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] != nil else {
+                  ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] != nil else {
                 return send(connection, 400, "text/plain", Data("not a model".utf8))
             }
-            opening = URL(fileURLWithPath: path)
-            send(connection, 200, "application/json", Data("{}".utf8))
-            queue.asyncAfter(deadline: .now() + 0.2) { [self] in
-                compiler?.terminate()
-                stopLiveCompiler()
-                child?.terminate()
-                simulation?.process.terminate()
-                asker.stop()
-                listener?.cancel()
+            open(URL(fileURLWithPath: path), connection)
+        case ("POST", "/pick"):
+            guard headers["content-type"] == "application/json" else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
+            DispatchQueue.global().async { [self] in
+                send(connection, 200, "application/json", (try? JSONEncoder().encode(["path": chooseFolder()])) ?? Data())
             }
+        case ("GET", "/recent"):
+            let current = project.folder.standardizedFileURL.path
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(Recent.items().filter { $0.path != current })) ?? Data())
         case ("POST", "/reveal"):
             // a file or folder of the tree, selected in a Finder window
             let asked = (try? JSONDecoder().decode([String: String].self, from: body))?["path"].map { URL(fileURLWithPath: $0).standardizedFileURL }
@@ -1989,6 +1989,12 @@ private struct SketchRequest: Encodable {
     var numbers: [String: String]? = nil  // told to the live program, by their place in the code
 }
 
+// the answer to /open
+private struct Opened: Encodable {
+    let name: String
+    let same: Bool  // it is the model shown already
+}
+
 private struct Folders: Codable {
     let current: String
     let top: Folder?
@@ -1996,10 +2002,42 @@ private struct Folders: Codable {
 }
 
 extension Server {
+    // A model of the tree, or any folder: its models are looked for beside the server's queue, as a large folder takes a while
+    fileprivate func open(_ folder: URL, _ connection: NWConnection) {
+        DispatchQueue.global().async { [self] in
+            let found = Result { try modelToOpen(folder) }
+            queue.async { [self] in
+                switch found {
+                case .failure(let error): send(connection, 422, "text/plain", Data("\(error)".utf8))
+                case .success(nil): send(connection, 422, "text/plain", Data("there is no Swift package with a model in it".utf8))
+                case .success(let found?): open(found.project.folder, top: found.top, connection)
+                }
+            }
+        }
+    }
+
+    private func open(_ model: URL, top newTop: URL?, _ connection: NWConnection) {
+        guard opening == nil else { return send(connection, 409, "text/plain", Data("another model is being opened".utf8)) }
+        let newTop = newTop ?? (isInside(model, top) ? top : nil)  // the tree stays when the model is in it
+        let same = model.standardizedFileURL.path == project.folder.standardizedFileURL.path
+        send(connection, 200, "application/json", (try? JSONEncoder().encode(Opened(name: model.lastPathComponent, same: same))) ?? Data())
+        if same { given = newTop; return }  // only the tree changes
+        (opening, openingTop) = (model, newTop)
+        queue.asyncAfter(deadline: .now() + 0.2) { [self] in
+            compiler?.terminate()
+            stopLiveCompiler()
+            child?.terminate()
+            simulation?.process.terminate()
+            asker.stop()
+            listener?.cancel()
+        }
+    }
+
     // c2c's start page takes the port, compiles the model and becomes its viewer
     fileprivate func switchTo(_ model: URL) -> Never {
         let command = ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"]!
-        become(command, ["view", "--choose", "--from", top.path, "--open", model.path, "\(port)", "--no-open", keepPort])
+        let from = openingTop.map { ["--from", $0.path] } ?? []
+        become(command, ["view", "--choose"] + from + ["--open", model.path, "\(port)", "--no-open", keepPort])
         print("FAILED: could not start \(command)")
         exit(1)
     }

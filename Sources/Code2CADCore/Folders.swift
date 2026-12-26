@@ -41,6 +41,24 @@ public func isModel(_ folder: URL) -> Bool {
     return found.folder.standardizedFileURL.path == folder.standardizedFileURL.path
 }
 
+// what opening a folder or file shows: the model it is or is in, else the one of those below it that was used last.
+// top: where the tree starts then, nil for the model's package. Nothing when there is no model
+public func modelToOpen(_ given: URL, recent: [URL] = Recent.list()) throws -> (project: Project, top: URL?)? {
+    let given = given.standardizedFileURL
+    if !isModel(given), (try? Project.locate(given)) == nil, let tree = modelTree(given) {
+        let paths = models(in: tree).map(\.path)
+        if let path = recent.map(\.standardizedFileURL.path).first(where: { paths.contains($0) }) ?? paths.first {
+            return try Project.locate(URL(fileURLWithPath: path)).map { ($0, given) }
+        }
+    }
+    return try Project.locate(given).map { ($0, nil) }
+}
+
+// whether a file or folder is somewhere in the folder
+public func isInside(_ path: URL, _ folder: URL) -> Bool {
+    path.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/")
+}
+
 // the models in the tree, top to bottom
 public func models(in tree: Folder) -> [Folder] {
     (tree.model ? [tree] : []) + tree.children.flatMap { models(in: $0) }

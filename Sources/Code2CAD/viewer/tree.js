@@ -1,4 +1,4 @@
-// the file tree: folders, models (open on click) and their code files
+// the file tree: folders, which fold, models (open on click) and their code files
 
 // 16px icons by file type, drawn in currentColor
 const icons = {
@@ -16,20 +16,45 @@ const icon = kind => {
   span.innerHTML = `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">${icons[kind] ?? ''}</svg>`;
   return span;
 };
+const chevron = '<svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>';
+// The folders folded or unfolded by hand, by path, remembered in this browser. Until then only the open model, what is in it
+// and the folders it's in are unfolded, and on the start page, where no model is open, every folder but the models
+const folds = JSON.parse(localStorage.getItem('code2cad.folds') ?? '{}');
+const within = (path, folder) => `${path}/`.startsWith(`${folder}/`);
+const unfolded = (folder, current) => folds[folder.path] ?? (current ? within(current, folder.path) || within(folder.path, current) : !folder.model);
+const remember = (path, open) => { folds[path] = open; localStorage.setItem('code2cad.folds', JSON.stringify(folds)); };
 window.folderTree = (folder, at) => {
   const list = document.createElement('ul');
   list.className = 'tree';
   for (const child of folder.children) {
     const item = document.createElement('li');
-    const name = child.model
-      ? Object.assign(document.createElement('button'), { className: 'model', textContent: child.name + '/', title: `Open ${child.name}`, onclick: () => at.folder(child) })
-      : Object.assign(document.createElement('span'), { className: 'folder', textContent: child.name + '/' });
-    name.prepend(icon(child.model ? 'model' : 'folder'));
-    name.dataset.path = child.path;
-    if (child.path === at.current) name.setAttribute('aria-current', 'true');
-    item.append(name);
     const inner = window.folderTree(child, at);
-    if (inner.children.length) item.append(inner);
+    const fold = Object.assign(document.createElement('button'), { className: 'fold', innerHTML: chevron });
+    const set = open => {
+      inner.hidden = !open;
+      fold.setAttribute('aria-expanded', open);
+      if (child.model) fold.ariaLabel = fold.title = `${open ? 'Fold' : 'Unfold'} ${child.name}`;
+    };
+    const turn = () => { remember(child.path, inner.hidden); set(inner.hidden); };
+    fold.onclick = turn;
+    set(unfolded(child, at.current));
+    let name = fold;
+    if (child.model) {
+      const current = child.path === at.current;
+      name = Object.assign(document.createElement('button'), { className: 'model', textContent: child.name + '/', title: current ? 'The open model' : `Open ${child.name}` });
+      name.onclick = current ? turn : () => { remember(child.path, true); at.folder(child); };
+      if (current) name.setAttribute('aria-current', 'true');
+      name.prepend(icon('model'));
+      const row = Object.assign(document.createElement('div'), { className: 'row-model' });
+      row.append(fold, name);
+      item.append(row);
+    } else {
+      fold.classList.add('folder');
+      fold.append(icon('folder'), child.name + '/');
+      item.append(fold);
+    }
+    name.dataset.path = child.path;
+    if (inner.children.length) item.append(inner); else fold.classList.add('empty');
     list.append(item);
   }
   for (const file of folder.files) {
