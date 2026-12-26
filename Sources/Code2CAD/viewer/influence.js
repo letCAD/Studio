@@ -87,7 +87,7 @@ export function influence(ctx) {
   // part: the selected one, then only what changes it is shown, on it
   let marks = [];  // the requirements, where they were measured: { key, points, label, line, dot }, points of the scene
   let items = new Map();  // by key: { key, name, value, constant, shapes, error, spots, spot, label, line, dot }
-  let part, looking = false, id, seeing, looked, sights = 0, wanted;  // wanted: told as sizes are found, for a surface that was clicked
+  let part, looking = false, laid, id, seeing, looked, sights = 0, wanted;  // wanted: told as sizes are found, for a surface that was clicked
 
   // the sizes now, each keeping what was found for it until something newer is
   function take() {
@@ -121,7 +121,7 @@ export function influence(ctx) {
     makeGrip(item);
     item.label.onpointerenter = item.label.onfocus = () => { layer.dataset.on = ''; for (const e of [item.label, item.line, item.dot, item.grip]) e.classList.add('on'); ctx.point(key); };
     item.label.onpointerleave = item.label.onblur = () => {
-      if (item.pulling) return; delete layer.dataset.on; for (const e of [item.label, item.line, item.dot, item.grip]) e.classList.remove('on'); ctx.point(undefined, key); };
+      if (item.pulling) return; delete layer.dataset.on; for (const e of [item.label, item.line, item.dot, item.grip]) e.classList.remove('on'); ctx.point(undefined, key); ctx.redraw(); };
     item.label.onclick = () => ctx.open(item, () => item.label.getBoundingClientRect());
     lines.append(item.line, item.dot, item.grip);
     layer.append(item.label);
@@ -322,6 +322,16 @@ export function influence(ctx) {
       item.width ??= item.label.offsetWidth;
       shown.push({ item, at });
     }
+    // while one is pointed at they all stay where they are, or it could go from under the pointer: the hint takes room, and sizes are still found
+    const seenFrom = [...ctx.camera.matrixWorldInverse.elements, ...ctx.camera.projectionMatrix.elements].map(v => v.toFixed(3)).concat(width, height).join();
+    if ('on' in layer.dataset && seenFrom === laid) {
+      for (const { item, at } of shown) {
+        if (item.put) draw(item, at); else hide(item);
+      }
+      return;
+    }
+    laid = seenFrom;
+    for (const item of [...items.values(), ...marks]) item.put = undefined;
     const step = 28;
     const panels = [...ctx.main.querySelectorAll('#layers, #shapes, #tools, #cube, #toggle-drawn, #timing, #result, #hint')].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
       .map(r => ({ x: r.left - box.left, y: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top }));
@@ -340,8 +350,7 @@ export function influence(ctx) {
     const widest = Math.max(0, ...shown.map(s => s.item.width)), holds = { left: column('left', widest).holds, right: column('right', widest).holds };
     const rank = ({ item }) => item.label.classList.contains('failed') ? 0 : item.points ? 1 : item.behind ? 3 : 2;
     for (const { item } of [...shown].sort((a, b) => rank(a) - rank(b)).slice(Math.max(holds.left + holds.right, 1))) {
-      item.label.hidden = true;
-      for (const e of [item.line, item.dot, item.grip]) if (e) e.style.display = 'none';
+      hide(item);
       shown.splice(shown.findIndex(s => s.item === item), 1);
     }
     // half of them on each side of the model, by where they point, or more where there is more room
@@ -353,14 +362,23 @@ export function influence(ctx) {
       const { x, top, bottom } = column(side, Math.max(...list.map(s => s.item.width)));
       const ys = spread(list.map(s => s.at[1] - 12), step, top, bottom - 24);
       list.forEach(({ item, at }, i) => {
-        const y = ys[i];
-        item.label.style.transform = `translate(${Math.round(side === 'left' ? x - item.width : x)}px, ${Math.round(y)}px)`;
-        for (const [k, v] of Object.entries({ x1: x, y1: y + 12, x2: at[0], y2: at[1] })) item.line.setAttribute(k, v.toFixed(1));
-        item.dot.setAttribute('cx', at[0].toFixed(1));
-        item.dot.setAttribute('cy', at[1].toFixed(1));
-        for (const e of [item.label, item.line, item.dot, item.grip]) e?.classList.toggle('behind', !!item.behind);
+        item.put = { side, x, y: ys[i] };
+        draw(item, at);
       });
     }
+  }
+  function hide(item) {
+    item.label.hidden = true;
+    for (const e of [item.line, item.dot, item.grip]) if (e) e.style.display = 'none';
+  }
+  // the label where it was put, with its line to a place on the screen
+  function draw(item, at) {
+    const { side, x, y } = item.put;
+    item.label.style.transform = `translate(${Math.round(side === 'left' ? x - item.width : x)}px, ${Math.round(y)}px)`;
+    for (const [k, v] of Object.entries({ x1: x, y1: y + 12, x2: at[0], y2: at[1] })) item.line.setAttribute(k, v.toFixed(1));
+    item.dot.setAttribute('cx', at[0].toFixed(1));
+    item.dot.setAttribute('cy', at[1].toFixed(1));
+    for (const e of [item.label, item.line, item.dot, item.grip]) e?.classList.toggle('behind', !!item.behind);
   }
 
   function show() {
@@ -403,6 +421,7 @@ export function influence(ctx) {
       see();
       ctx.redraw();
     },
+    pointed: () => [...items.values()].find(i => i.label.classList.contains('on') && !i.label.hidden)?.label,  // the label pointed at
     constants: () => toggles.constants.checked,
     // the sizes that change the surface at a point of a part, told again as they are found: tell({ items, edges, left }).
     // `edges` move only what is round it, found at `rim`, points on its edges. Without a part it stops

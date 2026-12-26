@@ -464,6 +464,12 @@ function drawHint() {
   $('hint').replaceChildren(Object.assign(document.createElement('strong'), { textContent: label }),
     !result ? 'Finding what it changes…' : result.error ?? (!labels.length ? "Doesn't change the shape right now"
       : `${result.parts[0].moves ? 'Moves' : 'Changes'}: ${labels.join(', ')}`));
+  // above the name pointed at on the model, where it would cover it
+  $('hint').style.bottom = '';
+  const name = sizeNames?.pointed()?.getBoundingClientRect(), box = $('hint').getBoundingClientRect();
+  if (name && name.left < box.right && name.right > box.left && name.top < box.bottom && name.bottom > box.top) {
+    $('hint').style.bottom = `${document.querySelector('main').getBoundingClientRect().bottom - name.top + 8}px`;
+  }
 }
 
 // the constants and variables on the model, each where it changes it (see influence.js)
