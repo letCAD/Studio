@@ -352,7 +352,7 @@ let selected; // name of a part, so it survives a rebuild
 const grey = new THREE.Color(0xb4bac4);
 function drawSelection() {
   if (sketchView.tree) placeSketch();  // a layer's transparency changed
-  const piece = pieces.find(p => p.name === selected && seen(p));
+  const chosen = pieces.find(p => p.name === selected && seen(p)), piece = pointing ? undefined : chosen;  // what a size changes is shown on all of them
   for (const p of pieces) {
     const color = new THREE.Color(p.tint);
     if (piece ? p !== piece : pointing) color.lerp(grey, 0.8);
@@ -366,9 +366,10 @@ function drawSelection() {
     fade(p);
   }
   for (const g of groups) {
-    g.row?.classList.toggle('selected', g === piece?.group);
+    g.row?.classList.toggle('selected', g === chosen?.group);
     if (g.row) g.row.hidden = pieces.length > 0 && !pieces.some(p => p.group === g);
   }
+  sizeNames?.selected();
   redraw();
 }
 
@@ -400,7 +401,6 @@ const marks = [
 
 function pointAt(key) {
   size = key;
-  if (key) selected = undefined;
   findChanges();
 }
 
@@ -491,6 +491,7 @@ sizeNames = influence({
   },
   busy: () => !!asking || editing,
   root: part => pieces.find(p => p.name === part && (tester.shows(p.name) ?? seen(p)))?.root,
+  part: () => pieces.find(p => p.name === selected && seen(p))?.name,
   size: () => bounds,
   built: () => pieces.length > 0,
   together: () => needRoot.visible,
@@ -1357,8 +1358,9 @@ function drawRequirements() {
     }
   }
   needRoot.visible = Number($('explode').value) === 0 && !tester.showing();
-  // named on the model where they were measured: the failing ones always, the others with the sizes
-  sizeNames.needs(needs.filter(r => r.check && (r.status === 'failed' ? r.spots?.length : r.status === 'met' && r.place && sizeNames.on())).map(r => ({
+  const only = pieces.find(p => p.name === selected && seen(p))?.name, ofSelected = s => !only || s.part === only || s.other === only;
+  // named on the model where they were measured: the failing ones always, the others with the constants, of the selected part if there is one
+  sizeNames.needs(needs.filter(r => r.check && (r.status === 'failed' ? r.spots?.length : r.status === 'met' && r.place && sizeNames.constants() && ofSelected(r.place))).map(r => ({
     key: r.key, name: r.label, text: `${mmText((r.spots?.[0] ?? r.place).value)}, needs ${mmText(r.value)}`, failed: r.status === 'failed', picked: r.key === pickedNeed,
     points: (r.spots?.[0] ?? r.place).points, look: () => lookAtNeed(r),
   })));
