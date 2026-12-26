@@ -65,15 +65,32 @@ private struct Stack: Design {
             let inside = 0.1
             // requirement: gap(pin / board)
             let away = 5.0
+            // requirement: gap(base / lid)
+            let speck = 0.01
+            // requirement: gap(base / board)
+            let touching = 0.02
             // requirement: gap(nothing / base)
             let missing = 1.0
             """]).requirements
         let (exactFolder, exact) = try built(quick: false, requirements: marks), (quickFolder, quick) = try built(quick: true, requirements: marks)
         defer { for folder in [exactFolder, quickFolder] { try? FileManager.default.removeItem(at: folder) } }
         let (full, fast) = (try #require(exact.requirements), try #require(quick.requirements))
-        #expect(full.map(\.status) == ["met", "failed", "met", "failed", "met", "failed", "met", "failed"])
-        #expect(fast.map(\.status) == ["met", "failed", "met", "failed", "unsure", "failed", "met", "failed"])
+        #expect(full.map(\.status) == ["met", "failed", "met", "failed", "met", "failed", "met", "failed", "failed", "failed"])
+        #expect(fast.map(\.status) == full.map(\.status))
         for (a, b) in zip(full, fast) { #expect(a.measured == nil && b.measured == nil || abs((a.measured ?? -1) - (b.measured ?? -1)) < 1e-4, "\(a.label): \(a.measured ?? -1), \(b.measured ?? -1)") }
+        // meshes of round parts are off by up to their deflection, so near its limit a gap is measured on the faces there
+        let mesh = { (shape: Shape, deflection: Double) in
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).stl")
+            defer { try? FileManager.default.removeItem(at: file) }
+            try Exporter.writeSTL(shape: shape, to: file, deflection: deflection)
+            return BuiltMesh("part", file, deflection: deflection)
+        }
+        let pin = try #require(Shape.cylinder(at: .zero, direction: [0, 0, 1], radius: 5, height: 10)), ball = try #require(Shape.sphere(radius: 3)?.translated(by: [8.307, 0.4, 5.1]))
+        let apart = try #require(pin.distance(to: ball)).distance, (a, b) = ((pin, try mesh(pin, 0.05)), (ball, try mesh(ball, 0.05)))
+        for limit in [apart - 0.002, apart + 0.002] {
+            let found = try #require(exactGap(a, b, limit: limit))
+            #expect(abs(found.distance - apart) < 1e-4)
+        }
         #expect(quick.problems.filter { $0.hasPrefix("requirement") } == exact.problems.filter { $0.hasPrefix("requirement") })
     }
 }

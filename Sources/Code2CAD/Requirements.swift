@@ -47,12 +47,16 @@ func checkRequirements(_ marks: [RequirementMark], _ a: Assembly, meshes: [Built
         guard let found = LetCAD.walls(of: all[i].1, thinnerThan: limit) else { return nil }
         return (found.thinnest.map { spot(part, nil, $0.thickness, $0.points) }, found.spots.map { spot(part, nil, $0.thickness, $0.points) })
     }
-    // error: how far off the meshes can be
-    func gap(_ i: Int, _ j: Int) -> (spot: Report.Spot, error: Double)? {
+    // error: how far off that can be
+    func gap(_ i: Int, _ j: Int, _ limit: Double) -> (spot: Report.Spot, error: Double)? {
         if let meshes {
             guard let one = meshes[i].mesh, let other = meshes[j].mesh else { return nil }
             let error = meshes[i].deflection + meshes[j].deflection
-            return MeshFit(one, other, within: .infinity, tolerance: error).map { (spot(all[i].0, all[j].0, $0.distance, $0.points), error) }
+            guard let fit = MeshFit(one, other, within: .infinity, tolerance: error) else { return nil }
+            if fit.kind != .overlap, abs(fit.distance - limit) <= error, let d = exactGap((all[i].1, meshes[i]), (all[j].1, meshes[j]), limit: limit) {
+                return (spot(all[i].0, all[j].0, d.distance, d.points), 0)
+            }
+            return (spot(all[i].0, all[j].0, fit.distance, fit.points), fit.kind == .overlap ? 0 : error)
         }
         guard let d = all[i].1.distance(to: all[j].1) else { return nil }
         // nearer than a micron is touching, or one inside the other
@@ -98,7 +102,7 @@ func checkRequirements(_ marks: [RequirementMark], _ a: Assembly, meshes: [Built
             }
             var spots: [Report.Spot] = []
             for (i, j) in pairs {
-                guard let (found, error) = gap(i, j) else {
+                guard let (found, error) = gap(i, j, mark.value) else {
                     r.status = "failed"
                     r.note = "\(all[i].0) / \(all[j].0) could not be measured"
                     continue

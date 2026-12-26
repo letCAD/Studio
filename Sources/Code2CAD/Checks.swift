@@ -102,6 +102,42 @@ struct BuiltMesh {
     }
 }
 
+extension PartMesh {
+    convenience init?(_ shape: Shape, deflection: Double) {
+        guard let made = shape.mesh(linearDeflection: deflection) else { return nil }
+        let corners = made.vertices
+        self.init(made.indices.flatMap { [corners[Int($0)].x, corners[Int($0)].y, corners[Int($0)].z] })
+    }
+}
+
+// How far apart two shapes are when their meshes can't tell whether that is `limit`: OpenCascade measures only the faces
+// whose meshes come that near, the nearest first. It stops at the first that is too near, as the answer is known then.
+// nil when that takes longer than a second
+func exactGap(_ a: (shape: Shape, mesh: BuiltMesh), _ b: (shape: Shape, mesh: BuiltMesh), limit: Double) -> (distance: Double, points: (SIMD3<Double>, SIMD3<Double>))? {
+    let started = Date(), reach = limit + a.mesh.deflection + b.mesh.deflection
+    func near(_ one: (shape: Shape, mesh: BuiltMesh), _ other: PartMesh) -> [(shape: Shape, mesh: PartMesh)] {
+        one.shape.subShapes(ofType: .face).compactMap { face in
+            guard let box = face.bounds, other.isNear(box.min, box.max, within: reach), let mesh = PartMesh(face, deflection: one.mesh.deflection),
+                  mesh.distance(to: other, within: reach) != nil else { return nil }
+            return (face, mesh)
+        }
+    }
+    guard let one = a.mesh.mesh, let other = b.mesh.mesh else { return nil }
+    let (left, right) = (near(a, other), near(b, one))
+    var pairs: [(a: Shape, b: Shape, distance: Double)] = []
+    for x in left {
+        for y in right { if let d = x.mesh.distance(to: y.mesh, within: reach) { pairs.append((x.shape, y.shape, d)) } }
+        if Date().timeIntervalSince(started) > 1 { return nil }
+    }
+    var best: (distance: Double, points: (SIMD3<Double>, SIMD3<Double>))?
+    for pair in pairs.sorted(by: { $0.distance < $1.distance }) {
+        guard Date().timeIntervalSince(started) < 1, let d = pair.a.distance(to: pair.b) else { return nil }
+        if d.distance < best?.distance ?? .infinity { best = (d.distance < 1e-3 ? 0 : d.distance, (d.pointOnShape1, d.pointOnShape2)) }
+        if d.distance < limit - 1e-6 { break }
+    }
+    return best
+}
+
 // The same pairs measured on the STL files the build just wrote, for the viewers: a moment, where OpenCascade can take
 // minutes. It says how deep parts go into each other and not how much they share. Parts that go in by less than
 // `shallow` are listed as touching, as a mesh can stick out of its shape by that where a thread ends
@@ -143,10 +179,7 @@ func checkFitQuickly(_ a: Assembly, _ rule: Config.ClearanceRule?, meshes built:
         let sides = name.components(separatedBy: " / ")
         func mesh(_ shape: Shape) -> PartMesh? {
             if let known = names[ObjectIdentifier(shape)] { return meshes.first { $0.name == known }?.mesh }
-            return shape.mesh(linearDeflection: 0.05).map { made in
-                let corners = made.vertices
-                return PartMesh(made.indices.flatMap { [corners[Int($0)].x, corners[Int($0)].y, corners[Int($0)].z] })
-            }
+            return PartMesh(shape, deflection: 0.05)
         }
         guard let one = mesh(first), let other = mesh(second) else { problems.append("could not check \(name)"); continue }
         measure(sides.count == 2 ? sides[0] : name, sides.count == 2 ? sides[1] : "", one, other, tolerance: 0.1, overlapOnly: true)

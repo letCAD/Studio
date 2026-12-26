@@ -178,6 +178,17 @@ public final class PartMesh {
         return out
     }
 
+    // whether a box around something comes that near to the box around this
+    public func isNear(_ low: Point, _ high: Point, within reach: Double) -> Bool {
+        !isEmpty && box.squaredDistance(to: Box(low: low, high: high)) < reach * reach
+    }
+
+    // between the surfaces, nil when they are `reach` apart or more
+    public func distance(to other: PartMesh, within reach: Double) -> Double? {
+        guard !isEmpty, !other.isEmpty else { return nil }
+        return nearest(other, within: reach).map { $0.squared.squareRoot() }
+    }
+
     // the nearest points of both surfaces, nil when they are `reach` apart or more
     func nearest(_ other: PartMesh, within reach: Double) -> Pair? {
         var best = Pair(squared: reach * reach, p: .zero, q: .zero), found = false
