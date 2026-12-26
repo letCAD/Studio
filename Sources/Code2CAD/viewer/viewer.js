@@ -918,6 +918,7 @@ async function show(state) {
   paintColors();
   drawMarks();
   tester.model(report);
+  if (!report.draft && !report.focus) redrawThumbnail(modelFolder);
   if (first) look(new THREE.Vector3(...(report.views[0]?.direction ?? [1, -1.3, 0.8])));
 }
 
@@ -3065,7 +3066,7 @@ $('open').onclick = async () => {
     const button = Object.assign(document.createElement('button'), { title: p.path, onclick: () => { showOpenMenu(false); switchTo(p); } });
     button.setAttribute('role', 'menuitem');
     // the path is cut at its start when it's long, its end tells projects apart; the marks keep its slashes in place
-    button.append(Object.assign(document.createElement('span'), { textContent: p.name }),
+    button.append(thumbnail(p.path), Object.assign(document.createElement('span'), { textContent: p.name }),
       Object.assign(document.createElement('span'), { textContent: `\u200e${p.path.slice(0, p.path.lastIndexOf('/')) || '/'}\u200e`, className: 'where' }));
     return button;
   }));

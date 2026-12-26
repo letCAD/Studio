@@ -16,6 +16,54 @@ const icon = kind => {
   span.innerHTML = `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">${icons[kind] ?? ''}</svg>`;
   return span;
 };
+// A small picture of the model in a folder as its last build left it, over the model icon, which stays when it was never built.
+// They're asked for when they come into view and one at a time, so that a folder of many models doesn't hold up the page.
+// The ones here already are shown at once when the list is drawn again
+const pictures = new Map();  // path: its picture's address
+const waitingPictures = [];
+let fetchingPictures = false;
+const inView = new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting) continue;
+    inView.unobserve(target);
+    waitingPictures.push(target);
+  }
+  fetchPictures();
+});
+async function fetchPictures() {
+  if (fetchingPictures) return;
+  fetchingPictures = true;
+  while (waitingPictures.length) {
+    const span = waitingPictures.shift(), path = span.dataset.picture;
+    if (!span.isConnected) continue;
+    const reply = await fetch(`/thumbnail?path=${encodeURIComponent(path)}`).catch(() => undefined);
+    if (!reply?.ok) continue;
+    const old = pictures.get(path);
+    pictures.set(path, URL.createObjectURL(await reply.blob()));
+    for (const s of document.querySelectorAll('.thumbnail')) if (s.dataset.picture === path) showPicture(s);
+    if (old) URL.revokeObjectURL(old);
+  }
+  fetchingPictures = false;
+}
+function showPicture(span) {
+  const image = span.querySelector('img') ?? span.appendChild(Object.assign(document.createElement('img'), { alt: '' }));
+  image.src = pictures.get(span.dataset.picture);
+  span.classList.add('drawn');
+}
+window.thumbnail = path => {
+  const span = icon('model');
+  span.classList.add('thumbnail');
+  span.dataset.picture = path;
+  if (pictures.has(path)) showPicture(span);
+  inView.observe(span);
+  return span;
+};
+// after a build of the model in this folder
+window.redrawThumbnail = path => {
+  for (const s of document.querySelectorAll('.thumbnail')) if (s.dataset.picture === path) { inView.unobserve(s); inView.observe(s); }
+};
+const modelCount = folder => (folder.model ? 1 : 0) + folder.children.reduce((n, child) => n + modelCount(child), 0);
+
 const chevron = '<svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>';
 // The folders folded or unfolded by hand, by path, remembered in this browser. Until then only the open model, what is in it
 // and the folders it's in are unfolded, and on the start page, where no model is open, every folder but the models
@@ -23,7 +71,9 @@ const folds = JSON.parse(localStorage.getItem('code2cad.folds') ?? '{}');
 const within = (path, folder) => `${path}/`.startsWith(`${folder}/`);
 const unfolded = (folder, current) => folds[folder.path] ?? (current ? within(current, folder.path) || within(folder.path, current) : !folder.model);
 const remember = (path, open) => { folds[path] = open; localStorage.setItem('code2cad.folds', JSON.stringify(folds)); };
+// at.pictures: whether the models have their pictures, by default when there are several to tell apart
 window.folderTree = (folder, at) => {
+  at.pictures ??= modelCount(folder) > 1;
   const list = document.createElement('ul');
   list.className = 'tree';
   for (const child of folder.children) {
@@ -44,7 +94,7 @@ window.folderTree = (folder, at) => {
       name = Object.assign(document.createElement('button'), { className: 'model', textContent: child.name + '/', title: current ? 'The open model' : `Open ${child.name}` });
       name.onclick = current ? turn : () => { remember(child.path, true); at.folder(child); };
       if (current) name.setAttribute('aria-current', 'true');
-      name.prepend(icon('model'));
+      name.prepend(at.pictures ? thumbnail(child.path) : icon('model'));
       const row = Object.assign(document.createElement('div'), { className: 'row-model' });
       row.append(fold, name);
       item.append(row);

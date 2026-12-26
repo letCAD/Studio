@@ -1,6 +1,7 @@
 import Code2CADCore
 import Foundation
 import Network
+import Thumbnails
 
 // the page shown when c2c is started outside a project: pick one, compile it, then become its viewer on the same port
 final class StartPage: @unchecked Sendable {
@@ -158,6 +159,10 @@ final class StartPage: @unchecked Sendable {
             }
             if opening == nil, let from = asked["top"] { top = URL(fileURLWithPath: from).standardizedFileURL }  // the viewer goes back to what it showed
             start(given, connection)
+        case ("GET", "/thumbnail"):
+            Thumbnail.answer(request[1], under: top) { [self] png in
+                send(connection, png == nil ? 404 : 200, png == nil ? "text/plain" : "image/png", png ?? Data("no picture".utf8))
+            }
         case ("GET", _):
             let name = path == "/" ? "open.html" : String(path.dropFirst())
             let types = ["html": "text/html", "js": "text/javascript", "css": "text/css"]

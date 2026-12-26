@@ -3,6 +3,7 @@ import Foundation
 import enum LetCAD.Picking
 import struct LetCAD.Material
 import Network
+import Thumbnails
 
 // serves the viewer on this Mac only, compiles saved code and rebuilds the model in child processes
 final class Server<D: Design>: @unchecked Sendable {
@@ -292,21 +293,12 @@ final class Server<D: Design>: @unchecked Sendable {
     // it's built again. When nothing changed since, it isn't built again
     private func showLast() {
         let files = FileManager.default
-        func date(_ url: URL) -> Date? { try? files.attributesOfItem(atPath: url.path)[.modificationDate] as? Date }
         let folder = previews.appendingPathComponent("last"), build = previews.deletingLastPathComponent()
-        func inside(_ folder: URL) -> [URL] { (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] }
-        let viewers: [URL] = inside(build).filter { $0.lastPathComponent.wholeMatch(of: /preview-(.+)-\d+/)?.1 == project.module[...] }
-        let builds: [URL] = viewers.flatMap(inside).filter { $0.lastPathComponent.contains(/^(last|\d+-(draft|exact|check))$/) }
-        let dated: [(file: URL, date: Date)] = builds.compactMap { folder in
-            let file = folder.appendingPathComponent("report.json")
-            return date(file).map { (file: file, date: $0) }
-        }
-        let reports = dated.sorted { $0.date > $1.date }
         // the parts isolated then were only some of them
         var found: (folder: URL, report: Report, date: Date)?
-        for (file, date) in reports {
-            guard let data = try? Data(contentsOf: file), let report = try? JSONDecoder().decode(Report.self, from: data), report.focus == nil else { continue }
-            found = (file.deletingLastPathComponent(), report, date)
+        for (folder, date) in project.viewerBuilds() {
+            guard let data = try? Data(contentsOf: folder.appendingPathComponent("report.json")), let report = try? JSONDecoder().decode(Report.self, from: data), report.focus == nil else { continue }
+            found = (folder, report, date)
             break
         }
         let kept = build.appendingPathComponent("last-\(project.module)-\(port)")
@@ -317,7 +309,7 @@ final class Server<D: Design>: @unchecked Sendable {
         shown = ("/preview/last/", folder, found.date)
         // built whole, of the sizes in the code, after everything it's made from: the program and what the model reads, such as a STEP file
         shownCurrent = !found.report.draft && found.report.values.allSatisfy { $0.value == latest.defaults[$0.key] ?? $0.standard }
-            && date(Bundle.main.executableURL!) ?? .distantPast < found.date && !changed(since: found.date)
+            && modified(Bundle.main.executableURL!) ?? .distantPast < found.date && !changed(since: found.date)
         if shownCurrent { shownSizes = latest.defaults }
     }
 
@@ -1593,6 +1585,10 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 404, "text/plain", Data("not found".utf8))
             }
             send(connection, 200, "text/plain; charset=utf-8", Data(text.utf8))
+        case ("GET", "/thumbnail"):
+            Thumbnail.answer(request[1], under: top) { [self] png in
+                send(connection, png == nil ? 404 : 200, png == nil ? "text/plain" : "image/png", png ?? Data("no picture".utf8))
+            }
         case ("POST", "/open"):
             guard headers["content-type"] == "application/json", let path = try? JSONDecoder().decode([String: String].self, from: body)["path"],
                   ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] != nil else {

@@ -12,7 +12,7 @@ let isHarness = Context.environment["CODE2CAD_HARNESS"] != nil
 let parser: [Package.Dependency] = isHarness ? [] : [.package(url: "https://github.com/swiftlang/swift-syntax.git", exact: "604.0.0")]
 let editing: [Target] = isHarness ? [] : [
     .target(name: "Code2CADEditing", dependencies: ["Code2CADCore", .product(name: "SwiftSyntax", package: "swift-syntax"), .product(name: "SwiftParser", package: "swift-syntax")]),
-    .executableTarget(name: "Command", dependencies: ["Code2CADCore", "Code2CADEditing"]),
+    .executableTarget(name: "Command", dependencies: ["Code2CADCore", "Code2CADEditing", "Thumbnails"]),
     // the letCAD Studio icon, which runs c2c and opens the browser: `make launcher`
     .executableTarget(name: "Launcher", exclude: ["Info.plist", "icon.icns"]),
     .testTarget(name: "Code2CADEditingTests", dependencies: ["Code2CADEditing", "Code2CADCore"]),
@@ -40,12 +40,15 @@ let package = Package(
         // the quick clash check, on the parts' meshes: always optimized, since a project builds this package for debugging.
         // Unsafe flags are allowed as projects depend on this package by its path
         .target(name: "MeshFit", swiftSettings: [.unsafeFlags(["-O"])]),
+        // small pictures of the models in a folder, drawn from their last builds, for the lists to choose one from: optimized as MeshFit is
+        .target(name: "Thumbnails", dependencies: ["Code2CADCore"], swiftSettings: [.unsafeFlags(["-O"])]),
         // OpenCascade's setting to use every core, which OCCTSwift doesn't pass on; OCCTSwift links OpenCascade
         .target(name: "Parallel", dependencies: [.product(name: "OCCTSwift", package: "OCCTSwift")]),
         // builds, checks and shows the model; the viewer is read from the source folder, so it is not a resource. It uses letCAD's clearance check
-        .target(name: "Code2CAD", dependencies: ["Code2CADCore", "MeshFit", "Parallel", .product(name: "LetCAD", package: "letCAD"), .product(name: "OCCTSwift", package: "OCCTSwift")], exclude: ["viewer"]),
+        .target(name: "Code2CAD", dependencies: ["Code2CADCore", "MeshFit", "Parallel", "Thumbnails", .product(name: "LetCAD", package: "letCAD"), .product(name: "OCCTSwift", package: "OCCTSwift")], exclude: ["viewer"]),
         .testTarget(name: "Code2CADCoreTests", dependencies: ["Code2CADCore"]),
         .testTarget(name: "MeshFitTests", dependencies: ["MeshFit"]),
+        .testTarget(name: "ThumbnailsTests", dependencies: ["Thumbnails", "Code2CADCore"]),
         .testTarget(name: "Code2CADTests", dependencies: ["Code2CAD", "Code2CADCore", .product(name: "OCCTSwift", package: "OCCTSwift")]),
     ] + editing
 )
