@@ -3,6 +3,7 @@
 // change. ⇧⌥-click adds edges to the same rule. The program finds the edges at the step that rounds them, before
 // the steps after it, and the page shows in orange the edges the rule takes.
 import * as THREE from 'three';
+import { highlight, highlights } from './edges.js';
 
 // ctx: { camera, renderer, redraw, post, editor, file(), text(file), saved(file), sizes() }
 // Which call the caret is in and where the rule goes are worked out by the server, as the Mac app does
@@ -20,21 +21,16 @@ export function picking(ctx) {
   }
 
   function clear() {
-    for (const [root, line] of shown) { root.remove(line); line.geometry.dispose(); line.material.dispose(); }
+    for (const [root, line] of shown) { root.remove(line); line.dispose(); }
     shown = [];
     ctx.redraw();
   }
 
   function draw(piece, edges) {
     clear();
-    const material = new THREE.LineBasicMaterial({ color: 0xf97316, depthTest: false, transparent: true });
-    for (const points of edges) {
-      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points.map(p => new THREE.Vector3(...p))), material.clone());
-      line.renderOrder = 200;
-      piece.root.add(line);
-      shown.push([piece.root, line]);
-    }
-    material.dispose();
+    const line = highlight(edges.map(points => points.flat()), highlights.selected, 200, true);
+    piece.root.add(line);
+    shown.push([piece.root, line]);
     ctx.redraw();
   }
 
