@@ -3081,7 +3081,7 @@ async function chooseFolder() {
   showOpenMenu(false);
   if (switching || askingFolder) return;
   askingFolder = true;
-  const reply = await post('/pick', {}).catch(() => undefined);
+  const reply = await post('/open/choose', {}).catch(() => undefined);
   askingFolder = false;
   if (!reply?.ok) {
     notice = !reply ? "Can't open a folder, the builder isn't running" : 'Restart the viewer to open a folder';

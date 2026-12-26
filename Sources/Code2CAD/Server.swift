@@ -1595,7 +1595,7 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("not a model".utf8))
             }
             open(URL(fileURLWithPath: path), connection)
-        case ("POST", "/pick"):
+        case ("POST", "/open/choose"):
             guard headers["content-type"] == "application/json" else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
             DispatchQueue.global().async { [self] in
                 send(connection, 200, "application/json", (try? JSONEncoder().encode(chooseFolder())) ?? Data())
