@@ -284,6 +284,7 @@ let isolated; // { layer } or { part }, by name so it survives a rebuild
 const seen = p => isolated ? (isolated.part ? p.name === isolated.part : p.group.label === isolated.layer) : p.group.on;
 function isolate(next) {
   isolated = next && JSON.stringify(next) !== JSON.stringify(isolated) ? next : undefined;
+  if (isolated) mover.stop();  // a part is moved among the others
   // focus: while isolated, changes build only what is shown; the server builds the rest again if a change replaced it
   post('/focus', { parts: isolated ? pieces.filter(seen).map(p => p.name) : null });
   allSizes = false;
@@ -632,10 +633,11 @@ const mover = moving({
   ...shaping, controls, scene, knows: () => shapeTools.includes('move'),
   entered() {
     bevel.stop(); hole.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select();
+    if (isolated) isolate();
     if (Number($('explode').value)) { $('explode').value = 0; arrange(); }  // they are moved where they are put together
   },
   async look(part) {
-    if (shown.report?.focus) return 'Show all parts first, then move it';
+    if (shown.report?.focus) return 'Wait until the other parts are built, then try again';
     const reply = await post('/move', { part }).catch(() => undefined);
     return !reply ? "The builder isn't running" : reply.ok ? (await reply.json()).look : reply.status === 409 ? reply.text() : 'Restart the viewer to move parts';
   },
