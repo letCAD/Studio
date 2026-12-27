@@ -2057,6 +2057,22 @@ function message(lines) {
 
 let busy = false;
 let lastSeen;
+// while something is built the server says when it's done, so it is shown at once and not at the next poll
+let following = false;
+async function follow() {
+  if (following) return;
+  following = true;
+  try {
+    while (shown.building && !switching && !document.hidden) {  // a browser keeps only a few requests open for all its tabs
+      const { version } = shown;
+      if (!(await fetch(`/changed?version=${version}&seconds=10`)).ok) break;
+      while (busy) await new Promise(r => setTimeout(r, 20));
+      await poll();
+      if (shown.version === version) break;  // nothing new, a later poll follows again
+    }
+  } catch {}  // offline, which the next poll says
+  following = false;
+}
 async function poll() {
   if (busy || switching) return;
   busy = true;
@@ -2141,6 +2157,7 @@ async function poll() {
     offline(true);
   }
   busy = false;
+  follow();
 }
 
 // ---- code

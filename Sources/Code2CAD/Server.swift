@@ -21,6 +21,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let error: String?
         let base: String?
         let report: Report?
+        let version: Int  // of what is shown and being built, for /changed
         let code: Double  // changes when a source file does
         let current: Bool  // the model shown was built from the code as it is now
         let steps: [Step]?
@@ -101,13 +102,15 @@ final class Server<D: Design>: @unchecked Sendable {
     private var latest = SizeCode([:])
     private var codeError: String?
     private var values: [String: Double] = [:]  // sizes of the latest build
-    private var shown: (base: String, folder: URL, date: Date)?
+    private var shown: (base: String, folder: URL, date: Date)? { didSet { news.changed() } }
     private var movedCode: SizeCode?  // the code after a part was moved, until something else in it changes: the next move doesn't wait for the build
     private var shownSizes: [String: Double]?, builtSizes: [String: Double] = [:]  // every size of the model shown, nil when unknown, and of the one being built
     private var shownCurrent = true, building = true  // whether the model shown, and the one being built, are of the code as it is now
     private var child: Process?
     private var draft: (turn: Int, name: String, folder: URL, exact: URL, made: LiveCode?)?  // the one being built, whose program goes on to the exact model
-    private var stage: String?  // code, draft, exact, or check: the exact model again, with the exact clash check
+    private lazy var news = News(queue)
+    private var stage: String? { didSet { if stage != oldValue { news.changed() } } }  // code, draft, exact, or check: the exact model again, with the exact clash check
+    private var isWatchingDraft = false
     private var checkAsked = false  // Check was pressed while the model was being built
     private var focus: Set<String>?  // build only these parts, while the page isolates them
     private var builtFocus: Set<String>?  // the focus of the builds under way and shown, fixed when they start
@@ -775,6 +778,17 @@ final class Server<D: Design>: @unchecked Sendable {
         if focus == builtFocus, plain == nil { plain = (draft.folder, nil) }
         buildFolder = draft.exact
         stage = "exact"
+    }
+
+    // its program says nothing when the draft is done, so it is looked for often while the page waits
+    private func watchDraft() {
+        guard !isWatchingDraft, draft != nil, news.isWaitedFor else { return }
+        isWatchingDraft = true
+        queue.asyncAfter(deadline: .now() + 0.02) { [self] in
+            isWatchingDraft = false
+            draftBuilt()
+            watchDraft()
+        }
     }
 
     // made: the code of the live program, when that built it
@@ -1752,9 +1766,17 @@ final class Server<D: Design>: @unchecked Sendable {
             draftBuilt()
             refresh()
             let report = shownReport()
-            let state = State(building: stage, error: codeError ?? failure, base: report == nil ? nil : shown?.base, report: report,
+            let state = State(building: stage, error: codeError ?? failure, base: report == nil ? nil : shown?.base, report: report, version: news.version,
                               code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 }, current: shownCurrent, steps: steps(), focus: focus?.sorted(), colors: latest.colors, changes: readyChanges() != nil, testable: exactFiles() != nil, simulating: simulating(), installing: installing())
             send(connection, 200, "application/json", (try? JSONEncoder().encode(state)) ?? Data())
+        // answered when the state is newer than the version known, or after the seconds asked for
+        case ("GET", "/changed"):
+            let asked = URLComponents(string: request[1])?.queryItems ?? []
+            func number(_ name: String) -> Double? { asked.first { $0.name == name }?.value.flatMap(Double.init) }
+            news.wait(known: number("version").flatMap(Int.init(exactly:)), seconds: min(max(number("seconds") ?? 10, 0), 30)) { [self] in
+                send(connection, 200, "application/json", Data("{}".utf8))
+            }
+            watchDraft()
         case ("GET", "/folders"):
             let folders = Folders(current: project.folder.standardizedFileURL.path, top: modelTree(top), changes: gitStatus(top))
             send(connection, 200, "application/json", (try? JSONEncoder().encode(folders)) ?? Data())
