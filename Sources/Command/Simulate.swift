@@ -14,10 +14,7 @@ func simulate(_ folder: URL) -> Never {
             fflush(nil)
         }
         // stopped by the server: Gmsh or CalculiX is stopped too
-        signal(SIGTERM, SIG_IGN)
-        let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
-        stop.setEventHandler { run.stop() }
-        stop.resume()
+        let stop = whenStopped([SIGTERM], on: .global()) { _ in run.stop() }
         let result = run.run()
         try JSONEncoder().encode(result).write(to: folder.appendingPathComponent("result.json"), options: .atomic)
         withExtendedLifetime(stop) {}

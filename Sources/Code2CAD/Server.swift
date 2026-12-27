@@ -250,15 +250,9 @@ final class Server<D: Design>: @unchecked Sendable {
 
     func run() throws -> Never {
         // stopped otherwise than by Ctrl+C in the terminal, which reaches them too, as by the app in the Dock: nothing goes on without it
-        let stops = [SIGINT, SIGTERM].map { number in
-            signal(number) { _ in }  // not ignored, which what it starts would inherit
-            let stop = DispatchSource.makeSignalSource(signal: number, queue: queue)
-            stop.setEventHandler { [self] in
-                for process in [compiler, liveCompiler, child, plain?.process, picker?.process, simulation?.process, installer?.process] + finding.values.map(\.process) where process?.isRunning == true { process?.terminate() }
-                exit(128 + number)
-            }
-            stop.resume()
-            return stop
+        let stops = whenStopped(on: queue) { [self] number in
+            for process in [compiler, liveCompiler, child, plain?.process, picker?.process, simulation?.process, installer?.process] + finding.values.map(\.process) where process?.isRunning == true { process?.terminate() }
+            exit(128 + number)
         }
         try listen()
         withExtendedLifetime(stops) { dispatchMain() }
