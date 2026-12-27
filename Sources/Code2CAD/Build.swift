@@ -85,6 +85,9 @@ func plateItem(_ part: Report.Part, in folder: URL, color: Int) throws -> ThreeM
     ThreeMF.Item(name: part.name, positions: STL.read(try Data(contentsOf: folder.appendingPathComponent(part.file))), color: color)
 }
 
+// a draft's instant preview: beside it, one of other sizes shows which parts they touch
+let previewFile = "preview.json"
+
 // a line the server reads from the log while building: the step, how much of it is done, and of how much
 func progress(_ step: String, _ done: Int, _ total: Int, since: Date) {
     print("PROGRESS\t\(step)\t\(done)\t\(total)\t\(since.timeIntervalSince1970)")
@@ -96,6 +99,7 @@ struct Made {
     let assembly: Assembly
     let problems: [String]
     let paints: [String: PartPaint], materials: [String: PartMaterial]
+    let preview: String?
 
     init<D: Design>(_ model: D, draft: Bool, only: Set<String>?, preview: String? = nil) throws {
         var a = try model.assemble(draft: draft, only: only)
@@ -105,8 +109,9 @@ struct Made {
             a.clashes = []
         }
         // the build goes on without a part whose sketch can't be made, so its checks alone would all pass
+        self.preview = preview ?? model.preview(only: only)
         var problems: [String]
-        (problems, a.notes) = UnsolvedSketches(preview: preview ?? model.preview(only: only)).sort(a.notes)
+        (problems, a.notes) = UnsolvedSketches(preview: self.preview).sort(a.notes)
         if only == nil, a.parts.isEmpty, a.references.isEmpty { problems.append("no part was made") }
         (assembly, self.problems, paints, materials) = (a, problems, model.paints(only: only), model.materials(only: only))
     }
@@ -137,6 +142,41 @@ public final class KeptShapes {
         if let copy = shape.copy(copyGeometry: false) { return copy }
         made = nil
         return shape
+    }
+}
+
+// A draft that is there already, to make another one from with other sizes: only what differs is built
+struct EarlierDraft {
+    let folder: URL, report: Report, preview: String
+
+    init?(_ folder: URL) {
+        guard let preview = try? String(contentsOf: folder.appendingPathComponent(previewFile), encoding: .utf8),
+              let report = try? JSONDecoder().decode(Report.self, from: Data(contentsOf: folder.appendingPathComponent("report.json"))), report.draft else { return nil }
+        (self.folder, self.report, self.preview) = (folder, report, preview)
+    }
+
+    // The parts touched: the same solid somewhere else is its mesh moved. nil when they don't go by the names in the preview
+    func changed(_ touched: TouchedParts, into out: URL, build: (Set<String>) throws -> Report) throws -> Report? {
+        let files = FileManager.default
+        let known = Dictionary((report.parts + report.references).map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+        guard touched.moved.keys.allSatisfy({ known[$0] != nil }) else { return nil }
+        var made = Report(id: UUID().uuidString, draft: true)
+        if !touched.others.isEmpty {
+            made = try build(touched.others)
+            guard Set((made.parts + made.references).map(\.name)) == touched.others else { return nil }
+            try files.removeItem(at: out.appendingPathComponent("report.json"))
+        }
+        let printed = Set(report.parts.map(\.name))
+        for (name, move) in touched.moved {
+            let part = known[name]!, to = out.appendingPathComponent(part.file)
+            try files.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try STL.write(move(STL.read(Data(contentsOf: folder.appendingPathComponent(part.file))))).write(to: to)
+            if printed.contains(name) { made.parts.append(part) } else { made.references.append(part) }
+        }
+        made.focus = touched.names.sorted()
+        made.anchors = report.anchors
+        try made.write(to: out)
+        return made
     }
 }
 
@@ -196,6 +236,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     try files.createDirectory(at: out.appendingPathComponent("stl/reference"), withIntermediateDirectories: true)
     if !draft { try files.createDirectory(at: out.appendingPathComponent("step/reference"), withIntermediateDirectories: true) }
     try files.createDirectory(at: out.appendingPathComponent("edges/reference"), withIntermediateDirectories: true)  // for the viewers
+    if draft { try? made.preview?.write(to: out.appendingPathComponent(previewFile), atomically: true, encoding: .utf8) }
     func entry(_ name: String, _ shape: Shape, _ file: String, edges: String, printed: Bool, volume: Double? = nil) -> Report.Part {
         let rules = (config.parts ?? []).filter { matches($0.match, name) }
         return .init(name: name, file: file, layer: layer(name, printed: printed), volume: volume ?? (shape.volume ?? 0) / 1000,

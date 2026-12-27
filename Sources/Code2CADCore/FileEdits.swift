@@ -41,7 +41,7 @@ public struct FileEdit: Codable, Sendable, Equatable {
 
     public func applied(to text: String) -> String? { Self.replace(changes, in: Data(text.utf8)).map { String(decoding: $0, as: UTF8.self) } }
 
-    static func fingerprint(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+    public static func fingerprint(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
     // nil when a word isn't where it was
     static func replace(_ changes: [Change], in data: Data) -> Data? {

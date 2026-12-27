@@ -202,7 +202,7 @@ export function influence(ctx) {
     return [dx / long, dy / long, sideways];
   }
 
-  // one after the other, the server builds one at a time
+  // one after the other, the server builds the next ones meanwhile
   async function look() {
     if (looking) return;
     looking = true;
@@ -211,11 +211,11 @@ export function influence(ctx) {
       while (any() || wanted) {
         const now = ctx.state();
         if (now !== id) { id = now; refused = 0; for (const item of items.values()) item.found = false; }
-        const next = [...items.values()].find(i => !i.found && (wanted || asked(i)));
+        const left = [...items.values()].filter(i => !i.found && (wanted || asked(i))), next = left[0];
         tell();
         if (!next || !now) break;
         if (ctx.busy()) { await wait(400); continue; }
-        const result = await ctx.find(next.key).catch(() => undefined);
+        const result = await ctx.find(next.key, left.slice(1, 9).map(i => i.key)).catch(() => undefined);
         if (ctx.state() !== now) continue;
         if (!result) {  // not now: something is being built, or a size is pointed at. Not for ever, a code it can't try stays so
           if (++refused > 40) { next.found = true; refused = 0; }

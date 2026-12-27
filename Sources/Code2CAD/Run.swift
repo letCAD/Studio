@@ -5,7 +5,7 @@ import FoundationNetworking
 #endif
 import OCCTSwift
 
-// The generated runner: `build <folder> [--params file] [--draft [--then folder]] [--quick] [--defaults file] [--numbers file]`, `view [port]` or `sketch`, in the project folder
+// The generated runner: `build <folder> [--params file] [--draft [--then folder | --beside folder]] [--quick] [--defaults file] [--numbers file]`, `view [port]` or `sketch`, in the project folder
 public func run<D: Design>(_ design: D.Type, project: String, folder: String, sources: String, module: String, code2cad: String, numbers: ToldNumbers? = nil) -> Never {
     let place = Project(root: URL(fileURLWithPath: project), folder: URL(fileURLWithPath: folder), sources: URL(fileURLWithPath: sources), module: module)
     run(design, place, code2cad: URL(fileURLWithPath: code2cad), arguments: Array(CommandLine.arguments.dropFirst()), ready: nil, numbers)
@@ -28,6 +28,7 @@ private func run<D: Design>(_ design: D.Type, _ place: Project, code2cad: URL, a
     do {
         let draft = take("--draft"), quick = take("--quick")
         let later = value("--then")  // where a draft goes on to the exact model, for the viewers
+        let beside = value("--beside")  // of another draft: only the parts that differ from it are wanted
         let file = value("--params")
         let defaults = value("--defaults")  // sizes in newer code than this program
         let only = try value("--only").map { Set(try JSONDecoder().decode([String].self, from: Data(contentsOf: $0))) }
@@ -51,7 +52,7 @@ private func run<D: Design>(_ design: D.Type, _ place: Project, code2cad: URL, a
             let model = try file.map { try D(overrides: $0, on: standard) } ?? standard
             let texts = place.texts(), scan = scanSizes(texts)
             let config = try Config.load(place.folder), shapes = later == nil ? nil : KeptShapes()
-            func made(into out: URL, draft: Bool, quick: Bool, launched: Date) throws -> Report {
+            func made(into out: URL, draft: Bool, quick: Bool, only: Set<String>?, launched: Date) throws -> Report {
                 let report = try build(model, standard: standard, config: config, requirements: scan.requirements, constants: scan.constants, colors: scan.colors, structs: ModelRoot.files(of: texts), into: out, draft: draft, quick: quick, only: only, shapes: shapes, launched: launched)
                 if numbers?.missed() == true {
                     try? FileManager.default.removeItem(at: out.appendingPathComponent("report.json"))  // it says a build is done
@@ -59,10 +60,19 @@ private func run<D: Design>(_ design: D.Type, _ place: Project, code2cad: URL, a
                 }
                 return report
             }
-            var report = try made(into: out, draft: draft, quick: quick, launched: launched)
+            if let beside, !D.hasOwnDraft, let earlier = EarlierDraft(beside), let after = model.preview(only: only), var touched = TouchedParts.between(earlier.preview, after) {
+                if let only { touched = touched.of(only) }
+                if numbers?.missed() == true { throw BuildError(cantBeTold) }
+                // when nothing seems to differ, something the preview doesn't show may
+                if !touched.names.isEmpty, let report = try earlier.changed(touched, into: out, build: { try made(into: out, draft: true, quick: false, only: $0, launched: launched) }) {
+                    print("built \(touched.others.count) parts, moved \(touched.moved.count)")
+                    exit(report.problems.isEmpty ? 0 : 1)
+                }
+            }
+            var report = try made(into: out, draft: draft, quick: quick, only: only, launched: launched)
             if draft, let later {
                 try FileManager.default.createDirectory(at: later, withIntermediateDirectories: true)  // tells the server the draft is done
-                report = try made(into: later, draft: false, quick: true, launched: Date())
+                report = try made(into: later, draft: false, quick: true, only: only, launched: Date())
             }
             for part in report.parts { print("\(part.name): \(mm(part.volume)) cm3") }
             for line in report.info { print(line) }

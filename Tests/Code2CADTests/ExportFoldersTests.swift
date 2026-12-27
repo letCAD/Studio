@@ -220,4 +220,23 @@ private struct Plate: Design {
         _ = try build(plate, shapes, draft: false, into: out)
         #expect(plate.asked.drafts == [true, false])
     }
+
+    // the pink areas are found between a draft and the parts of it that another size touches
+    @Test func aDraftIsMadeFromAnEarlierOne() throws {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("code2cad-earlier-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let first = out.appendingPathComponent("first"), next = out.appendingPathComponent("next")
+        _ = try build(Plate(), nil, draft: true, into: first)
+        let earlier = try #require(EarlierDraft(first))
+        let node = { (x: Int) in #"{"op":"place","m":[1,0,0,\#(x),0,1,0,0,0,0,1,0],"child":{"op":"box"}}"# }
+        let preview = { (x: Int) in #"{"issues":[],"parts":[{"name":"plate","opaque":false,"node":\#(node(0))},{"name":"ball","opaque":false,"node":\#(node(x))}]}"# }
+        let touched = try #require(TouchedParts.between(preview(0), preview(5)))
+        let made = try #require(try earlier.changed(touched, into: next) { _ in throw BuildError("nothing has to be built") })
+        #expect(made.focus == ["ball"] && made.parts.isEmpty && made.references.map(\.name) == ["ball"])
+        let mesh = { (folder: URL) in STL.read(try Data(contentsOf: folder.appendingPathComponent("stl/reference/ball.stl"))) }
+        let (before, after) = (try mesh(first), try mesh(next))
+        #expect(zip(before, after).enumerated().allSatisfy { n, p in abs(p.1 - p.0 - (n % 3 == 0 ? 5 : 0)) < 1e-4 })
+        let changes = try #require(ChangedPart.find(first, next, by: 5))
+        #expect(changes.map(\.name) == ["ball"] && changes[0].moves)
+    }
 }

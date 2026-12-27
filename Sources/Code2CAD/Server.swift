@@ -47,8 +47,8 @@ final class Server<D: Design>: @unchecked Sendable {
     }
     // a draft with one size changed a little, to show on the page which surfaces it moves
     private struct Nudge {
-        let connection: NWConnection
-        let key: String
+        let turn: Int
+        var waiting: [NWConnection]  // none for one that is found ahead
         let folder: URL
         var tries: [Nudged]  // left to try
         var by = 0.0  // how much more the size is in the one tried now
@@ -115,7 +115,11 @@ final class Server<D: Design>: @unchecked Sendable {
     private var timings: [String: [String: Double]] = [:]  // the last build's steps, by stage
     private var failure: String?
     private var generation = 0, compiles = 0
-    private var nudge: Nudge?
+    private var finding: [String: Nudge] = [:]  // by size, those being built now
+    private var ahead: [String] = []  // the sizes the page asks about next
+    private var found: [String: [ChangedPart]?] = [:]  // what each changes in the model as it is, nil when no number close to it can be built
+    private var foundIn: URL?  // where that is kept for the next time the model is the same, nil until looked for
+    private var keepsFound = false  // something was found since
     private var nudges = 0
     private let changes: ReadyChanges?  // the example's, see readyChanges
     private var original: (code: [String: Date], same: Bool)?  // whether that code is the example's
@@ -248,7 +252,7 @@ final class Server<D: Design>: @unchecked Sendable {
             signal(number) { _ in }  // not ignored, which what it starts would inherit
             let stop = DispatchSource.makeSignalSource(signal: number, queue: queue)
             stop.setEventHandler { [self] in
-                for process in [compiler, liveCompiler, child, nudge?.process, plain?.process, picker?.process, simulation?.process, installer?.process] where process?.isRunning == true { process?.terminate() }
+                for process in [compiler, liveCompiler, child, plain?.process, picker?.process, simulation?.process, installer?.process] + finding.values.map(\.process) where process?.isRunning == true { process?.terminate() }
                 exit(128 + number)
             }
             stop.resume()
@@ -436,6 +440,7 @@ final class Server<D: Design>: @unchecked Sendable {
         if codeError == nil, !waiting, latest.differsOnlyInSizes(from: before), focus == builtFocus,
            child != nil ? building && builtSizes == sizes : stage == nil && failure == nil && shownCurrent && shownSizes == sizes {
             shownCurrent = shownCurrent && shownSizes == sizes
+            foundIn = nil
             return compile()
         }
         generation += 1
@@ -743,6 +748,7 @@ final class Server<D: Design>: @unchecked Sendable {
         self.draft = nil
         show(draft.name, draft.folder, draft.made)
         timings["draft"] = report.steps
+        if focus == builtFocus, plain == nil { plain = (draft.folder, nil) }
         buildFolder = draft.exact
         stage = "exact"
     }
@@ -780,7 +786,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let old = shown?.folder
         shown = ("/preview/\(name)/", folder, Date())
         (shownCurrent, shownSizes) = (building, builtSizes)
-        if let old, old != folder, old.path.hasPrefix(previews.path) { removeLater(old) }
+        if let old, old != folder, old != plain?.folder, old.path.hasPrefix(previews.path) { removeLater(old) }
     }
 
     // The exact check of the model shown, which can take minutes: builds only look for clashes and measure the requirements on the meshes.
@@ -819,35 +825,57 @@ final class Server<D: Design>: @unchecked Sendable {
 
     // MARK: - what a size changes
 
-    private func startNudge(_ key: String, _ connection: NWConnection) {
-        stopNudge()
+    // next: the sizes that are asked about after this one, found meanwhile
+    private func startNudge(_ key: String, next: [String], _ connection: NWConnection) {
         switch readyChanges()?.answer(key) {
-        case .parts(let parts):
-            let previews = previews
-            return DispatchQueue.global(qos: .userInitiated).async { [self] in
-                let answer = try? JSONEncoder().encode(Self.answer(parts, into: previews))
-                queue.async { [self] in send(connection, 200, "application/json", answer ?? Data()) }
-            }
-        case .some(.none): return send(connection, 422, "text/plain", Data("no number close to it can be built".utf8))
+        case .parts(let parts): return answer(parts, [connection])
+        case .some(.none): return answer(nil, [connection])
         case .unknown, nil: break
         }
         guard stage != "draft", stage != "code", let shown,
-              let report = try? JSONDecoder().decode(Report.self, from: Data(contentsOf: shown.folder.appendingPathComponent("report.json"))),
-              case let tries = tries(key, report), !tries.isEmpty || !key.contains(":") || live != nil || liveCompiler == nil else {
+              let report = try? JSONDecoder().decode(Report.self, from: Data(contentsOf: shown.folder.appendingPathComponent("report.json"))) else {
             return send(connection, 409, "text/plain", Data("not now".utf8))
         }
+        recallFound()
+        if !next.isEmpty { ahead = next }
+        if let known = found[key] {
+            answer(known, [connection])
+        } else if finding[key] != nil {
+            finding[key]?.waiting.append(connection)
+        } else {
+            let tries = tries(key, report)
+            guard !tries.isEmpty || !key.contains(":") || live != nil || liveCompiler == nil else { return send(connection, 409, "text/plain", Data("not now".utf8)) }
+            // room for it: one that nobody asked for yet, else the one asked for first
+            if finding.count >= Self.mostNudges, let other = finding.min(by: { ($0.value.waiting.count, $0.value.turn) < ($1.value.waiting.count, $1.value.turn) })?.key { stopNudge(other) }
+            find(key, tries, [connection])
+        }
+        findAhead(report)
+    }
+
+    // a draft uses little more than one core
+    private static var mostNudges: Int { max(1, min(6, ProcessInfo.processInfo.activeProcessorCount * 3 / 4)) }
+
+    private func findAhead(_ report: Report) {
+        while finding.count < Self.mostNudges, !ahead.isEmpty {
+            let key = ahead.removeFirst()
+            guard found[key] == nil, finding[key] == nil, case let tries = tries(key, report), !tries.isEmpty else { continue }
+            find(key, tries, [])
+        }
+    }
+
+    private func find(_ key: String, _ tries: [Nudged], _ waiting: [NWConnection]) {
         nudges += 1
-        nudge = Nudge(connection: connection, key: key, folder: previews.appendingPathComponent("nudge-\(nudges)"), tries: tries)
+        finding[key] = Nudge(turn: nudges, waiting: waiting, folder: previews.appendingPathComponent("nudge-\(nudges)"), tries: tries)
         if plain == nil {
             let folder = previews.appendingPathComponent("plain-\(nudges)")
             plain = (folder, nil)
             plain?.process = sample(Nudged(values: values), folder) { [self] done in
                 guard plain?.folder == folder else { return }
                 plain?.process = nil
-                if done { answerNudge() } else { failNudge(); plain = nil }
+                if done { for key in Array(finding.keys) { answerNudge(key) } } else { dropNudges(422) }
             }
         }
-        tryNudge()
+        tryNudge(key)
     }
 
     private func tries(_ key: String, _ report: Report) -> [Nudged] { Nudged.tries(key, report, values: values, texts: texts(), live: live) }
@@ -859,25 +887,28 @@ final class Server<D: Design>: @unchecked Sendable {
         return original?.same == true ? changes : nil
     }
 
-    private func tryNudge() {
-        guard let folder = nudge?.folder else { return }
-        guard nudge?.tries.isEmpty == false, let next = nudge?.tries.removeFirst() else { return failNudge() }
-        nudge?.by = next.by
-        nudge?.process = sample(next, folder) { [self] done in
-            guard nudge?.folder == folder else { return }
-            nudge?.process = nil
-            nudge?.ready = done
-            done ? answerNudge() : tryNudge()
+    private func tryNudge(_ key: String) {
+        guard let nudge = finding[key] else { return }
+        guard let next = nudge.tries.first else { return foundNudge(key, nil) }
+        finding[key]?.tries.removeFirst()
+        finding[key]?.by = next.by
+        finding[key]?.process = sample(next, nudge.folder, beside: plain.flatMap { $0.process == nil ? $0.folder : nil }, waited: !nudge.waiting.isEmpty) { [self] done in
+            guard finding[key]?.turn == nudge.turn else { return }
+            finding[key]?.process = nil
+            finding[key]?.ready = done
+            done ? answerNudge(key) : tryNudge(key)
         }
     }
 
-    private func sample(_ asked: Nudged, _ folder: URL, _ done: @escaping @Sendable (Bool) -> Void) -> Process? {
+    private func sample(_ asked: Nudged, _ folder: URL, beside: URL? = nil, waited: Bool = true, _ done: @escaping @Sendable (Bool) -> Void) -> Process? {
         let process = Process()
         let numbers = asked.numbers ?? toldNumbers()
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             process.currentDirectoryURL = project.folder
-            setProgram(of: process, live: numbers != nil, try arguments(asked.values, folder, draft: true, only: focus, numbers: numbers))  // only what is isolated can show a change
+            setProgram(of: process, live: numbers != nil, try arguments(asked.values, folder, draft: true, only: focus, numbers: numbers)  // only what is isolated can show a change
+                + (beside.map { ["--beside", $0.path] } ?? []))
+            if !waited { process.qualityOfService = .utility }
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             process.terminationHandler = { [self] _ in
@@ -892,15 +923,89 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     // the surfaces the nudge moved, found in Code2CADCore and written as STL files beside the drafts for the page to load
-    private func answerNudge() {
-        guard let nudge, nudge.ready, let plain, plain.process == nil else { return }
-        self.nudge = nil
-        let (before, after, previews) = (plain.folder, nudge.folder, previews)
+    private func answerNudge(_ key: String) {
+        guard let nudge = finding[key], nudge.ready, let plain, plain.process == nil else { return }
+        finding[key]?.ready = false
+        let before = plain.folder
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let answer = ChangedPart.find(before, after, by: nudge.by).map { Self.answer($0, into: previews) }
+            let parts = ChangedPart.find(before, nudge.folder, by: nudge.by)
             queue.async { [self] in
-                send(nudge.connection, answer == nil ? 422 : 200, "application/json", answer.flatMap { try? JSONEncoder().encode($0) } ?? Data())
-                removeLater(nudge.folder)
+                guard finding[key]?.turn == nudge.turn else { return }
+                foundNudge(key, parts)
+            }
+        }
+    }
+
+    // nil: no number close to it can be built
+    private func foundNudge(_ key: String, _ parts: [ChangedPart]?) {
+        guard let nudge = finding.removeValue(forKey: key) else { return }
+        found.updateValue(parts, forKey: key)
+        keepsFound = true
+        answer(parts, nudge.waiting)
+        removeLater(nudge.folder)
+        if let report = shownReport() { findAhead(report) }
+        if finding.isEmpty || found.count % 8 == 0 { keepFound() }
+    }
+
+    private func answer(_ parts: [ChangedPart]?, _ connections: [NWConnection]) {
+        guard !connections.isEmpty else { return }
+        guard let parts else { return connections.forEach { send($0, 422, "text/plain", Data("no number close to it can be built".utf8)) } }
+        let previews = previews
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let answer = (try? JSONEncoder().encode(Self.answer(parts, into: previews))) ?? Data()
+            queue.async { [self] in connections.forEach { send($0, 200, "application/json", answer) } }
+        }
+    }
+
+    // What was found is kept beside the builds, for when the model is the same again: opened another time, or a number put back.
+    // Its folder is named after all that the model is made from
+    private struct MadeFrom: Encodable { let texts: [String: String], values: [String: Double], files: [String: Date], studio: String }
+    private func foundFolder() -> URL {
+        var files: [String: Date] = [:]  // that the model may read, such as a STEP file
+        let all = FileManager.default.enumerator(at: project.folder, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey], options: [.skipsHiddenFiles])
+        while let file = all?.nextObject() as? URL {
+            let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
+            if file.lastPathComponent == "out" { all?.skipDescendants() }
+            if values?.isRegularFile == true, file.pathExtension != "swift", !["code2cad.json", "simulation.json"].contains(file.lastPathComponent) { files[file.path] = values?.contentModificationDate }
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let made = MadeFrom(texts: texts(), values: values.filter { latest.defaults[$0.key] != $0.value }, files: files, studio: StudioLibrary(code2cad).version)
+        let name = FileEdit.fingerprint((try? encoder.encode(made)) ?? Data()).prefix(24)
+        return root.appendingPathComponent(".build/changes-\(project.module)/\(name)")
+    }
+
+    private func recallFound() {
+        guard foundIn == nil, focus == nil else { return }
+        let folder = foundFolder()
+        foundIn = folder
+        guard let kept = ReadyChanges(in: folder) else { return }
+        for key in kept.keys where found[key] == nil {
+            switch kept.answer(key) {
+            case .parts(let parts): found[key] = parts
+            case .none: found.updateValue(nil, forKey: key)
+            case .unknown: break
+            }
+        }
+    }
+
+    private func keepFound() {
+        guard keepsFound, let folder = foundIn else { return }
+        keepsFound = false
+        let found = found
+        DispatchQueue.global(qos: .utility).async {
+            let files = FileManager.default, all = folder.deletingLastPathComponent()
+            let part = all.appendingPathComponent("\(folder.lastPathComponent)-\(UUID().uuidString.prefix(8))")
+            guard (try? ReadyChanges.write(found, to: part)) != nil else { return _ = try? files.removeItem(at: part) }
+            try? files.removeItem(at: folder)
+            try? files.moveItem(at: part, to: folder)
+            // the latest ones, up to 50 MB for a project
+            let kept = ((try? files.contentsOfDirectory(at: all, includingPropertiesForKeys: nil)) ?? []).map { ($0, modified($0) ?? .distantPast) }.sorted { $0.1 > $1.1 }
+            var room = 50_000_000
+            for (n, (old, _)) in kept.enumerated() {
+                let meshes = (try? files.contentsOfDirectory(at: old, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+                room -= meshes.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+                if n > 0, room < 0 { try? files.removeItem(at: old) }
             }
         }
     }
@@ -987,24 +1092,19 @@ final class Server<D: Design>: @unchecked Sendable {
         return symbols
     }
 
-    private func failNudge() {
-        guard let nudge else { return }
-        stopNudge(422)
-        removeLater(nudge.folder)
-    }
-
-    private func stopNudge(_ status: Int = 409) {
-        guard let old = nudge else { return }
-        nudge = nil
+    private func stopNudge(_ key: String, _ status: Int = 409) {
+        guard let old = finding.removeValue(forKey: key) else { return }
         old.process?.terminate()
-        send(old.connection, status, "text/plain", Data("stopped".utf8))
+        for connection in old.waiting { send(connection, status, "text/plain", Data("stopped".utf8)) }
         removeLater(old.folder)
     }
 
-    private func dropNudges() {
-        stopNudge()
+    private func dropNudges(_ status: Int = 409) {
+        keepFound()
+        for key in Array(finding.keys) { stopNudge(key, status) }
+        (ahead, found, foundIn) = ([], [:], nil)
         plain?.process?.terminate()
-        if let folder = plain?.folder { removeLater(folder) }
+        if let folder = plain?.folder, folder != shown?.folder { removeLater(folder) }
         plain = nil
     }
 
@@ -1873,10 +1973,10 @@ final class Server<D: Design>: @unchecked Sendable {
             simulation?.process.terminate()
             send(connection, 200, "application/json", Data("{}".utf8))
         case ("POST", "/nudge"):
-            guard headers["content-type"] == "application/json", let key = try? JSONDecoder().decode([String].self, from: body).first else {
+            guard headers["content-type"] == "application/json", let keys = try? JSONDecoder().decode([String].self, from: body), let key = keys.first else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
-            startNudge(key, connection)  // answers when both drafts are built
+            startNudge(key, next: Array(keys.dropFirst()), connection)  // answers when both drafts are built
         case ("GET", _):
             serve(connection, path)
         default:

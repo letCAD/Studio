@@ -444,8 +444,9 @@ async function compareModels(key) {
   await new Promise(r => setTimeout(r, 150)); // not for sizes that are only passed
   if (size === key) return nudged(key);
 }
-async function nudged(key) {
-  const reply = await post('/nudge', [key]);
+// next: the sizes that come after it, which the server finds meanwhile
+async function nudged(key, next = []) {
+  const reply = await post('/nudge', [key, ...next]);
   if (reply.status === 404) return { error: 'Restart the viewer to see what it changes' };
   if (reply.status === 422) return { error: "Couldn't find what it changes" };
   if (!reply.ok) return;
@@ -487,10 +488,10 @@ sizeNames = influence({
   ],
   state: () => { const now = shownModel(); return now && JSON.stringify(now); },
   // what one changes, kept with what the eyes in the panel found
-  async find(key) {
+  async find(key, next) {
     const now = shownModel(), id = now && JSON.stringify([key, ...now]);
     if (!id || found.has(id)) return found.get(id);
-    const result = await nudged(key);
+    const result = await nudged(key, next.filter(k => !found.has(JSON.stringify([k, ...now]))));
     if (result) { found.set(id, result); if (found.size > 400) found.delete(found.keys().next().value); }
     return result;
   },
