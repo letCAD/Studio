@@ -1,21 +1,21 @@
-import LetCADParts
-import LetCAD
+import Parts
 
-// The flat lid, standing on z = 0, with a counterbore in each corner so the button heads sit flush
 struct Lid: Solid {
-    // size: 2...8 Thickness
-    var thickness: Double = 4
-    // color
-    var color = "#e8994a"
 
-    var housing = Housing()  // set by the Model
+    let color = "#e8994a"
+
+    var thickness = 4  // 2...8
+
+    let width, depth: Double
+    let screw: Metric
+    let holes: [SIMD2<Double>]
 
     var body: some Solid {
-        let h = housing
-        Box(h.outerWidth, h.outerDepth, thickness)
-            .rounded(3, edges: .vertical)
+        Box(width, depth, thickness)
+            .fillet(3, edges: .vertical)
             .subtracting {
-                Hole.counterbore(h.screws.thread, depth: thickness, head: .button).at(h.posts).offset(z: thickness)
+                Hole.counterbore(screw, depth: thickness, head: .button)
+                    .at(holes).offset(z: thickness)
             }
     }
 }

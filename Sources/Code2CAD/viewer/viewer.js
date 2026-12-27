@@ -2,8 +2,19 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { SketchView } from './sketch.js';
+import { comparing } from './before.js';
+import { declaration, drawnSketches, ruled } from './drawn.js';
+import { influence } from './influence.js';
+import { madeBy } from './made.js';
 import { creases, edgeLines, lineColor, strengths } from './edges.js';
 import { picking } from './pick.js';
+import { testing } from './test.js';
+import { renaming } from './rename.js';
+import { beveling } from './bevel.js';
+import { holing } from './hole.js';
+import { moving } from './move.js';
+import { besides, crosses, repeating } from './copy.js';
+import { asking as askPanel } from './ask.js';
 
 const $ = id => document.getElementById(id);
 
@@ -55,6 +66,7 @@ new ResizeObserver(() => {
   redraw();
 }).observe(renderer.domElement.parentElement);
 
+let sizeNames;  // the constants and variables on the model, made further down
 let drawnAt = 0;  // when the last frame was drawn, 0 if nothing changed since
 renderer.setAnimationLoop(now => {
   if (drawnAt) keepUp(now - drawnAt);
@@ -62,6 +74,7 @@ renderer.setAnimationLoop(now => {
   if (!dirty) return;
   dirty = false;
   renderer.render(scene, camera);
+  sizeNames?.place();
 });
 
 function look(direction) {
@@ -205,6 +218,7 @@ function paintColors() {
   for (const g of groups) {
     if (!g.swatch) continue;
     const mine = pieces.filter(p => p.group === g);
+    g.row.querySelector('span').title = mine.length === 1 ? 'Double-click to rename' : 'To rename one of these parts, right-click it on the model';
     g.mark = markOf(view.colors.layers[g.label]);
     const shown = g.mark ? hex(g.mark.value) : mine[0]?.tint ?? g.color;
     g.shown = `#${shown.toString(16).padStart(6, '0')}`;
@@ -212,7 +226,7 @@ function paintColors() {
     g.swatch.classList.toggle('editable', !!g.mark);
     g.picker.hidden = !g.mark;
     if (g.mark && !choosing) g.picker.value = g.mark.value.toLowerCase();
-    g.swatch.title = g.mark ? `Colour, saved to ${g.mark.file}` : 'Give it a colour in the code to change it here: var color: Color = "#5b8ec4"';
+    g.swatch.title = g.mark ? `Colour, saved to ${g.mark.file}` : 'Give it a colour in the code to change it here: let color = "#5b8ec4"';
   }
   drawSelection();
   tintSizes();
@@ -241,7 +255,8 @@ function makePiece(part, geometry, lines, order) {
   const tint = tintOf(name, part.color, group);
   const root = new THREE.Group();
   const solid = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: tint, roughness: 0.65, side: THREE.DoubleSide }));
-  const edges = edgeLines(lines ?? creases(geometry));
+  lines ??= creases(geometry);
+  const edges = edgeLines(lines);
   const counters = [stencil(geometry, THREE.BackSide, THREE.IncrementWrapStencilOp), stencil(geometry, THREE.FrontSide, THREE.DecrementWrapStencilOp)];
   const face = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshStandardMaterial({
     color: new THREE.Color(tint).multiplyScalar(0.75), roughness: 0.9, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0,
@@ -253,7 +268,7 @@ function makePiece(part, geometry, lines, order) {
   solid.renderOrder = edges.renderOrder = 100;
   root.add(solid, edges, ...counters);
   scene.add(root, face);
-  return { marks: [], name, group, tint, json: part.color, move: part.explode, root, solid, edges, counters, face, box: new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position')) };
+  return { marks: [], moved: new THREE.Vector3(), written: new THREE.Vector3(), lines, name, group, tint, json: part.color, move: part.explode, root, solid, edges, counters, face, box: new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position')) };
 }
 
 function removePiece(p) {
@@ -269,6 +284,7 @@ let isolated; // { layer } or { part }, by name so it survives a rebuild
 const seen = p => isolated ? (isolated.part ? p.name === isolated.part : p.group.label === isolated.layer) : p.group.on;
 function isolate(next) {
   isolated = next && JSON.stringify(next) !== JSON.stringify(isolated) ? next : undefined;
+  if (isolated) mover.stop();  // a part is moved among the others
   // focus: while isolated, changes build only what is shown; the server builds the rest again if a change replaced it
   post('/focus', { parts: isolated ? pieces.filter(seen).map(p => p.name) : null });
   allSizes = false;
@@ -285,7 +301,10 @@ function drawIsolation() {
   $('isolated').firstChild.textContent = isolated ? `Only ${name}` : '';
   for (const g of groups) {
     g.row?.classList.toggle('aside', !!isolated && !(isolated.layer === g.label || pieces.some(p => p.name === isolated.part && p.group === g)));
-    g.alone?.setAttribute('aria-pressed', isolated?.layer === g.label);
+    if (!g.alone) continue;
+    const on = isolated?.layer === g.label;
+    g.alone.setAttribute('aria-pressed', on);
+    g.alone.title = on ? 'Show all again' : `Isolate: show only ${g.label}`;
   }
 }
 $('isolated').lastChild.onclick = () => isolate();
@@ -298,7 +317,7 @@ function arrange() {
   const spread = Number($('explode').value);
   const all = new THREE.Box3();
   for (const p of pieces) {
-    p.root.position.fromArray(p.move).multiplyScalar(spread);
+    p.root.position.fromArray(p.move).multiplyScalar(spread).add(p.moved);
     if (seen(p)) all.union(p.box.clone().translate(p.root.position));
   }
   if (!all.isEmpty()) bounds = all;
@@ -311,8 +330,9 @@ function arrange() {
     plane.constant = -sign * at;
   }
   if (sketchView.tree) placeSketch();
+  compared.place(axis ? plane : null);
   for (const p of pieces) {
-    p.root.visible = seen(p) && !sketched.has(p.name);  // the instant preview draws it meanwhile
+    p.root.visible = (tester.shows(p.name) ?? seen(p)) && !sketched.has(p.name);  // the instant preview draws it meanwhile
     p.face.visible = p.root.visible && !!axis;
     p.counters.forEach(c => { c.visible = !!axis; });
     for (const m of [p.solid.material, p.edges.material]) m.clippingPlanes = axis ? [plane] : null;
@@ -322,8 +342,8 @@ function arrange() {
     }
   }
   for (const m of marks) m.clippingPlanes = axis ? [plane] : null;
-  fitRoot.visible = needRoot.visible = spread === 0;  // measured where the parts are put together
-  for (const root of [fitRoot, needRoot]) root.traverse(o => { if (o.material) o.material.clippingPlanes = axis ? [plane] : null; });
+  fitRoot.visible = needRoot.visible = spread === 0 && !tester.showing() && !pieces.some(p => p.moved.lengthSq());  // measured where the parts are put together
+  for (const root of [fitRoot, needRoot, tester.bent]) root.traverse(o => { if (o.material) o.material.clippingPlanes = axis ? [plane] : null; });
   drawSelection();
 }
 
@@ -332,7 +352,7 @@ let selected; // name of a part, so it survives a rebuild
 const grey = new THREE.Color(0xb4bac4);
 function drawSelection() {
   if (sketchView.tree) placeSketch();  // a layer's transparency changed
-  const piece = pieces.find(p => p.name === selected && seen(p));
+  const chosen = pieces.find(p => p.name === selected && seen(p)), piece = pointing ? undefined : chosen;  // what a size changes is shown on all of them
   for (const p of pieces) {
     const color = new THREE.Color(p.tint);
     if (piece ? p !== piece : pointing) color.lerp(grey, 0.8);
@@ -346,9 +366,10 @@ function drawSelection() {
     fade(p);
   }
   for (const g of groups) {
-    g.row?.classList.toggle('selected', g === piece?.group);
+    g.row?.classList.toggle('selected', g === chosen?.group);
     if (g.row) g.row.hidden = pieces.length > 0 && !pieces.some(p => p.group === g);
   }
+  sizeNames?.selected();
   redraw();
 }
 
@@ -380,7 +401,6 @@ const marks = [
 
 function pointAt(key) {
   size = key;
-  if (key) selected = undefined;
   findChanges();
 }
 
@@ -396,7 +416,7 @@ async function findChanges() {
   drawHint();
   const result = await compareModels(size).catch(() => undefined);
   if (result) found.set(id, result);
-  if (found.size > 80) found.delete(found.keys().next().value);
+  if (found.size > 400) found.delete(found.keys().next().value);
   if (asking !== mine) return;
   asking = undefined;
   if (asked === id) drawMarks(); // without a result the next poll tries again
@@ -405,7 +425,9 @@ let asking;
 
 async function compareModels(key) {
   await new Promise(r => setTimeout(r, 150)); // not for sizes that are only passed
-  if (size !== key) return;
+  if (size === key) return nudged(key);
+}
+async function nudged(key) {
   const reply = await post('/nudge', [key]);
   if (reply.status === 404) return { error: 'Restart the viewer to see what it changes' };
   if (reply.status === 422) return { error: "Couldn't find what it changes" };
@@ -413,7 +435,7 @@ async function compareModels(key) {
   // the server compares the two drafts (Code2CADCore's SurfaceChanges) and sends the changed surfaces as STL
   const { parts } = await reply.json();
   const shapes = await Promise.all(parts.map(p => loader.loadAsync(p.file)));
-  return { parts: parts.map((p, i) => ({ name: p.name, moves: p.moves, positions: shapes[i].getAttribute('position').array })) };
+  return { parts: parts.map((p, i) => ({ name: p.name, moves: p.moves, rates: p.rates, positions: shapes[i].getAttribute('position').array })) };
 }
 
 function drawMarks() {
@@ -435,20 +457,136 @@ function drawMarks() {
 
 function drawHint() {
   const result = found.get(asked);
-  const label = shown.report?.values.find(v => v.key === size)?.label;
+  const label = [...shown.report?.values ?? [], ...shown.report?.constants ?? []].find(v => v.key === size)?.label;
   $('hint').hidden = !label;
   if (!label) return;
   const labels = [...new Set((result?.parts ?? []).map(c => pieces.find(p => p.name === c.name)?.group.label).filter(Boolean))];
   $('hint').replaceChildren(Object.assign(document.createElement('strong'), { textContent: label }),
     !result ? 'Finding what it changes…' : result.error ?? (!labels.length ? "Doesn't change the shape right now"
       : `${result.parts[0].moves ? 'Moves' : 'Changes'}: ${labels.join(', ')}`));
+  // above the name pointed at on the model, where it would cover it
+  $('hint').style.bottom = '';
+  const name = sizeNames?.pointed()?.getBoundingClientRect(), box = $('hint').getBoundingClientRect();
+  if (name && name.left < box.right && name.right > box.left && name.top < box.bottom && name.bottom > box.top) {
+    $('hint').style.bottom = `${document.querySelector('main').getBoundingClientRect().bottom - name.top + 8}px`;
+  }
+}
+
+// the constants and variables on the model, each where it changes it (see influence.js)
+let pulled;  // a constant being pulled on the model, with its value now
+const shownModel = () => shown.report && !shown.building && [shown.code, shown.report.values.map(v => v.value)];
+sizeNames = influence({
+  camera, redraw, main: document.querySelector('main'), canvas: renderer.domElement,
+  model: () => [
+    ...(shown.report?.values ?? []).map(v => {
+      const n = inputs.get(v.key)?.number.value ?? v.value;
+      return { key: v.key, name: v.field, says: v.label, group: v.group, tint: layerOf(v.key)?.shown, value: v.toggle ? (Number(n) ? 'on' : 'off') : String(+Number(n).toFixed(3)) };
+    }),
+    ...(shown.report?.constants ?? []).map(c => ({ key: c.key, name: c.field, group: c.group, value: String(+(pulled?.key === c.key ? pulled.value : writtenNow(c)).toFixed(6)), constant: c })),
+    // the requirements that drive the shape; the others are shown where they were measured, see drawRequirements
+    ...needs.filter(r => !r.check).map(r => ({ key: `need:${r.key}`, name: r.label, group: r.group, value: mmText(r.value), constant: { ...r, field: r.key }, need: r })),
+  ],
+  state: () => { const now = shownModel(); return now && JSON.stringify(now); },
+  // what one changes, kept with what the eyes in the panel found
+  async find(key) {
+    const now = shownModel(), id = now && JSON.stringify([key, ...now]);
+    if (!id || found.has(id)) return found.get(id);
+    const result = await nudged(key);
+    if (result) { found.set(id, result); if (found.size > 400) found.delete(found.keys().next().value); }
+    return result;
+  },
+  busy: () => !!asking || editing,
+  root: part => pieces.find(p => p.name === part && (tester.shows(p.name) ?? seen(p)))?.root,
+  part: () => pieces.find(p => p.name === selected && seen(p))?.name,
+  size: () => bounds,
+  built: () => pieces.length > 0,
+  together: () => needRoot.visible,
+  toggled: () => drawRequirements(),
+  sees(point) {
+    if ($('axis').value && plane.distanceToPoint(point) < 0) return false;
+    const way = point.clone().sub(camera.position), far = way.length();
+    const ray = new THREE.Raycaster(camera.position, way.normalize(), 0, far - 0.1);
+    return !ray.intersectObjects(pieces.filter(p => p.group.clear < 0.3 && (tester.shows(p.name) ?? seen(p))).map(p => p.solid), false).some(h => !$('axis').value || plane.distanceToPoint(h.point) >= 0);
+  },
+  point(key, left) { if (key || !left || size === left) pointAt(key); },
+  pulls: key => { if (key.startsWith('need:')) return false; const i = inputs.get(key); return !i?.box && !i?.choices; },
+  pull: item => item.constant ? pullConstant(item.constant) : pullSize(item.key),
+  open(item, anchor) {
+    if (item.need) return lookAtNeed(item.need);
+    const c = item.constant, place = c ? undefined : placeOf(item.key), file = c?.file ?? place?.file;
+    const at = c ? code.has(file) && { file, ...declaration(code.get(file).split('\n'), c.line, c.field) } : place;
+    if (at && at.line !== undefined) editPlace({ at, name: item.name, over: true, anchor, within: document.querySelector('main'), hold: on => { item.label.style.visibility = on ? 'hidden' : ''; } });
+  },
+});
+
+// a constant as the code has it now: just saved, it isn't built yet
+function writtenNow(c) {
+  const old = code.has(c.file) ? declaration(code.get(c.file).split('\n'), c.line, c.field)?.old : undefined;
+  return old === undefined ? c.value : Number(old);
+}
+
+// A size pulled on the model, as its slider would be moved: { from, min, max, whole, to(value), end(keep) }, or nothing when it can't be now
+function pullSize(key) {
+  const i = inputs.get(key), was = i?.number.value;
+  if (!i || editing || drafts.size) return;
+  showSizeCode(key);
+  const to = value => { edited = true; i.number.value = i.slider.value = value; mark(); sketch(); };
+  holding = true;
+  return { from: Number(was), min: i.min, max: i.max, whole: i.whole, to, end(keep) {
+    holding = false;
+    if (!keep) i.number.value = i.slider.value = was;
+    if (keep ? i.number.value !== was : true) changed();
+  } };
+}
+
+// and a constant, as its number would be typed in the code
+function pullConstant(c) {
+  if (editing || drafts.size || !code.has(c.file)) return;
+  const lines = code.get(c.file).split('\n'), at = declaration(lines, c.line, c.field);
+  if (!at || !/^\d/.test(at.old ?? '')) return;
+  const place = { file: c.file, line: at.line, column: at.column, old: at.old }, line = lines[at.line];
+  toggleCode(true);
+  showCode(c.file, line.trim(), at.line);
+  editing = true;
+  notice = '';
+  let text = at.old;
+  const shownNumber = () => $('source').children[at.line]?.querySelector(`:is(var, b)[data-column="${at.column}"]`);
+  const file = () => {
+    lines[at.line] = line.slice(0, at.column) + text + line.slice(at.column + at.old.length);
+    return { file: c.file, text: lines.join('\n') };
+  };
+  return { from: Number(at.old), min: 0.01, max: Infinity, whole: false,
+    to(value) {
+      const typed = String(+value.toFixed(6));
+      text = Number(at.old) === value ? at.old : at.old.includes('.') && !typed.includes('.') ? `${typed}.0` : typed;
+      pulled = { key: c.key, value };
+      trying = () => text === at.old ? undefined : file();
+      const number = shownNumber();
+      if (number) number.textContent = text;
+      sizeNames.values();
+      sketch(true);
+    },
+    async end(keep) {
+      trying = undefined;
+      typedShown = false;
+      if (keep && text !== at.old) {
+        const edit = { ...place, new: text };
+        if (await saveNumbers([edit])) keepHistory([...history.undo, [edit]], []);
+        if (shownFile === c.file && line.trim() === shownLine) { shownLine = code.get(c.file).split('\n')[at.line].trim(); shownNear = [shownLine, at.line]; }
+      } else sketch(true);
+      editing = false;
+      pulled = undefined;
+      drawLater = false;
+      drawCode();
+      sizeNames.values();
+    } };
 }
 
 function hitAt(e) {
   const r = renderer.domElement.getBoundingClientRect();
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
-  const hits = ray.intersectObjects(pieces.filter(seen).map(p => p.solid), false)
+  const hits = ray.intersectObjects(pieces.filter(p => tester.shows(p.name) ?? seen(p)).map(p => p.solid), false)
     .filter(h => !$('axis').value || plane.distanceToPoint(h.point) >= 0)
     .map(hit => ({ hit, piece: pieces.find(p => p.solid === hit.object) }));
   return hits.find(h => h.piece.group.clear < 0.3) ?? hits[0]; // what shows through comes first
@@ -463,50 +601,194 @@ const picker = picking({
   text: file => drafts.get(file)?.text ?? code.get(file),
   saved: file => code.get(file),
 });
-addEventListener('keydown', e => { if (e.key === 'Escape') { picker.clear(); picker.say(''); } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { drawn.unpick(); picker.clear(); picker.say(''); maker.clear(); } });
 
-// without dragging, a click shows the code of that part and a right-click its menu
+// a click on a surface: the line that made it and the sizes that shape it (see made.js)
+const maker = madeBy({
+  main: document.querySelector('main'), redraw, post: (...a) => post(...a), sizes: () => current(), names: () => sizeNames,
+  line: (file, n) => drafts.has(file) ? undefined : code.get(file)?.split('\n')[n - 1],
+  look(file, n) { const text = code.get(file)?.split('\n')[n - 1]; if (text !== undefined) { toggleCode(true); showCode(file, text.trim(), n - 1); } },
+});
+
+// chamfers, roundings and hollows made by clicking the model: the call is written in the code of the part, one step of the undo history (see bevel.js)
+let shapeTools = ['chamfer', 'fillet', 'hollow'];  // those the running c2c can write
+const shaping = {
+  camera, renderer, redraw, post: (...a) => post(...a), sizes: () => current(), hit: e => hitAt(e),
+  pieces: () => pieces.filter(p => tester.shows(p.name) ?? seen(p)),
+  owner: name => [...(shown.report?.parts ?? []), ...(shown.report?.references ?? [])].find(p => p.name === name)?.owner,
+  twins: name => { const all = [...(shown.report?.parts ?? []), ...(shown.report?.references ?? [])], owner = all.find(p => p.name === name)?.owner; return all.filter(p => p.owner === owner).length; },
+};
+const bevel = beveling({
+  ...shaping, knows: tool => shapeTools.includes(tool),
+  entered: () => { hole.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  apply: asked => writeShape('/bevel', asked),
+});
+
+// holes and cutouts placed on a surface, written the same way (see hole.js)
+const hole = holing({
+  ...shaping, knows: () => shapeTools.includes('hole'), side: bevel.side, face: bevel.face, ask: bevel.ask,
+  entered: () => { bevel.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  async look(owner) {
+    const reply = await post('/hole', { owner }).catch(() => undefined);
+    return !reply ? "The builder isn't running" : reply.ok ? reply.json() : reply.status === 409 ? reply.text() : 'Restart the viewer to cut holes';
+  },
+  apply: (owner, asked) => writeShape('/hole', { owner, hole: asked }),
+});
+
+// parts moved by dragging them: the numbers of their `.offset` in the assembly follow (see move.js)
+const mover = moving({
+  ...shaping, controls, scene, knows: () => shapeTools.includes('move'),
+  entered() {
+    bevel.stop(); hole.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select();
+    if (isolated) isolate();
+    if (Number($('explode').value)) { $('explode').value = 0; arrange(); }  // they are moved where they are put together
+  },
+  async look(part) {
+    if (shown.report?.focus) return 'Wait until the other parts are built, then try again';
+    const reply = await post('/move', { part }).catch(() => undefined);
+    return !reply ? "The builder isn't running" : reply.ok ? (await reply.json()).look : reply.status === 409 ? reply.text() : 'Restart the viewer to move parts';
+  },
+  shift(parts, by) {
+    for (const p of pieces) if (parts.includes(p.name)) p.moved.fromArray(by).add(p.written);
+    arrange();
+  },
+  apply: movePart,
+});
+
+// a pattern of a part, from its menu (see copy.js)
+const repeat = repeating({
+  redraw, pieces: () => pieces, look: part => askToCopy(part, { look: {} }), copy: (part, way) => copyPart(part, way),
+  entered: () => { bevel.stop(); hole.stop(); mover.stop(); tester.cancel(); picker.clear(); picker.say(''); },
+});
+
+// tests of the parts: what holds one, what presses on it, and how far it bends (see test.js)
+const tester = testing({
+  renderer, scene, plane, redraw, post: (...a) => post(...a), pieces: () => pieces, bounds: () => bounds,
+  arrange: () => arrange(), deselect: () => select(),
+  // a material written in the code: one step of the undo history, and its line in the code
+  wrote: edit => keepHistory([...history.undo, edit], []), look: edit => showCode(edit.file, edit.insert.at(-1)),
+  found: () => offer('tests'), show: () => showSide('tests'),
+});
+
+// a part or a change described in words, whose code a language model writes (see ask.js)
+const asker = askPanel({
+  post: (...a) => post(...a), found: () => offer('ask'),
+  // what is typed or slid is in the files first, so that it is sent, and nothing of it is lost
+  ready: () => { let problem; steps = steps.then(async () => { problem = await saveAll(); }).catch(() => { problem = "The builder isn't running"; }); return steps.then(() => problem); },
+  show: file => { toggleCode(true); showProposed(file); }, hide: () => showProposed(),
+  use: (id, edits, file) => useAnswer(id, edits, file), taken: id => history.undo.some(step => step.asked === id),
+});
+
+// ---- the left panel: one thing at a time, chosen by its icon
+
+const sideButton = name => document.querySelector(`#sides [data-side=${name}]`);
+function showSide(name) {
+  if (!$(`side-${name}`).hidden) return;
+  for (const b of document.querySelectorAll('#sides button')) {
+    b.setAttribute('aria-pressed', b.dataset.side === name);
+    $(`side-${b.dataset.side}`).hidden = b.dataset.side !== name;
+  }
+  tester.turned();
+}
+// files and tests are there once the server has answered; the one used last is shown again then
+function offer(name) {
+  if (!sideButton(name).hidden) return;
+  sideButton(name).hidden = false;
+  if (localStorage.getItem('code2cad.side') === name) showSide(name);
+}
+for (const b of document.querySelectorAll('#sides button')) {
+  b.setAttribute('aria-pressed', b.dataset.side === 'sizes');
+  b.onclick = () => { localStorage.setItem('code2cad.side', b.dataset.side); showSide(b.dataset.side); };
+}
+if (localStorage.getItem('code2cad.side') === 'checks') showSide('checks');
+
+// a dot on an icon while something behind it fails, as it may not be the one shown
+function markChecks() {
+  const kinds = fit && fitList ? fitList.items.filter(i => fit.fits[i.index]).map(i => i.kind) : [];
+  const bad = kinds.includes('overlap'), close = kinds.includes('close'), failed = needs.filter(r => r.status === 'failed').length;
+  const button = sideButton('checks');
+  button.dataset.mark = bad ? 'bad' : close ? 'close' : '';
+  button.setAttribute('aria-label', bad ? 'Fit, parts overlap' : close ? 'Fit, parts are too close' : 'Fit');
+  $('no-checks').hidden = !$('fit').hidden;
+  sideButton('sizes').dataset.mark = failed ? 'bad' : '';
+  sideButton('sizes').setAttribute('aria-label', failed ? 'Sizes, a requirement is not met' : 'Sizes');
+  $('constants').querySelector('em').textContent = failed ? `${failed} not met` : '';
+}
+
+// without dragging, a click shows the code of that part and a right-click its menu, or the one to add a part where there is none
 let pressed;
 renderer.domElement.addEventListener('pointerdown', e => { pressed = [e.clientX, e.clientY]; });
 renderer.domElement.addEventListener('pointerup', e => {
   if (!pressed || Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) > 4) return;
+  if (bevel.on()) return e.button === 0 && !e.ctrlKey ? bevel.click(hitAt(e), e.shiftKey) : undefined;
+  if (hole.on()) return e.button === 0 && !e.ctrlKey ? hole.click(hitAt(e)) : undefined;
+  if (mover.on()) return e.button === 0 && !e.ctrlKey ? mover.click(hitAt(e)) : undefined;
   if (e.button === 0 && e.altKey) {
     const found = hitAt(e);
     if (found) picker.click(found.piece, found.hit, e.shiftKey);
     return;
   }
+  if (tester.picking()) return e.button === 0 ? tester.click(hitAt(e)) : undefined;
   const piece = pieceAt(e);
+  maker.clear();
   select(piece?.name);
-  if (!piece) return;
-  if (e.button === 2 || (e.button === 0 && e.ctrlKey)) openMenu(piece.name, e);
-  else if (e.button === 0 && piece.group.file) showCode(piece.group.file, piece.group.find);
+  const menu = e.button === 2 || (e.button === 0 && e.ctrlKey);
+  if (!piece) return menu ? openAddMenu(e.clientX, e.clientY) : undefined;
+  if (menu) return openMenu(piece.name, e);
+  if (e.button !== 0) return;
+  // the line that made the surface, or the part where that can't be told
+  maker.click(piece, hitAt(e).hit).then(found => { if (!found && selected === piece.name && piece.group.file) showCode(piece.group.file, piece.group.find); });
 });
 
 // ---- export
 
 let exportName; // part the menu is open for
 let shown = {}; // state of the model on screen
+let nameProblem = ''; // why the part the menu is open for can't be renamed
 
 function openMenu(name, e) {
   exportName = name;
   const menu = $('menu');
   menu.firstChild.textContent = name.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
+  nameProblem = '';
   drawMenu();
-  $('isolate').textContent = isolated?.part === name ? 'Show all' : 'Isolate';
+  checkName();
+  $('isolate').lastChild.textContent = isolated?.part === name ? 'Show all' : 'Isolate';
+  const isReference = !!shown.report?.references.some(p => p.name === name);
+  $('reference').lastChild.textContent = isReference ? 'Make this part' : 'Use as reference only';
+  $('reference').title = isReference ? 'A part you make: exported, checked and tested' : 'Only shown, not made: the other parts are still checked against it';
+  $('reference').classList.toggle('dashed', !isReference);
+  const piece = pieces.find(p => p.name === name);
+  for (const b of menu.querySelectorAll('[data-mirror]')) {
+    const { mirror: axis, title } = b.dataset;
+    b.disabled = !piece || crosses(piece, axis);
+    b.title = b.disabled ? "It's in the middle, so the mirrored one would be in it" : title;
+  }
   menu.hidden = false;
   menu.style.left = `${Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)}px`;
   menu.style.top = `${Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)}px`;
-  $($('export-3mf').hidden ? 'export-stl' : 'export-3mf').focus();
+  $('isolate').focus();
+}
+
+// asked again when the state changes while the menu is open: a part can be renamed as soon as the model is built
+function checkName() {
+  const name = exportName;
+  renamer.check(name).then(({ problem }) => {
+    if (exportName !== name || (problem ?? '') === nameProblem) return;
+    nameProblem = problem ?? '';
+    drawMenu();
+  });
 }
 
 // a draft has no threads, so only the exact model can be exported
 function drawMenu() {
+  $('rename').disabled = !!nameProblem;
   const { report, building } = shown;
   const ready = report && !report.draft && building !== 'code' && building !== 'draft';
   $('export-3mf').disabled = $('export-stl').disabled = $('export-step').disabled = !ready;
   $('export-3mf').hidden = !report?.parts.some(p => p.name === exportName);  // for slicers, so only what is printed
   $('menu').lastChild.textContent = !ready ? (building ? 'Ready when the exact model is built' : 'Press Rebuild first, this is only a draft')
-    : report.problems.length ? 'Some checks failed, see the list on the left' : '';
+    : nameProblem || (report.problems.length ? 'Some checks failed, see the list on the left' : '');
 }
 
 // a part's file in a URL: its name can have a space, # or %
@@ -520,16 +802,36 @@ function download(kind) {
   $('menu').hidden = true;
 }
 $('isolate').onclick = () => { $('menu').hidden = true; isolate({ part: exportName }); };
+$('rename').onclick = () => {
+  const at = $('menu').getBoundingClientRect();
+  $('menu').hidden = true;
+  renamer.open(exportName, { left: at.left + 15, top: at.top + 13 });
+};
+$('reference').onclick = () => { $('menu').hidden = true; referPart(exportName); };
+$('duplicate').onclick = () => {
+  $('menu').hidden = true;
+  const piece = pieces.find(p => p.name === exportName);
+  if (piece) sayCopied(exportName, { duplicate: { by: besides(piece, pieces) } });
+};
+for (const b of $('menu').querySelectorAll('[data-mirror]')) b.onclick = () => { $('menu').hidden = true; sayCopied(exportName, { mirror: { axis: b.dataset.mirror } }); };
+$('repeat-part').onclick = async () => {
+  $('menu').hidden = true;
+  const part = exportName, problem = shown.report?.focus ? 'Show all parts first' : await repeat.open(part);
+  if (problem) picker.say(`${spoken(part)} can't be repeated. ${problem}`);
+};
+$('delete-part').onclick = () => { $('menu').hidden = true; deletePart(exportName); };
+$('test-part').onclick = () => { $('menu').hidden = true; tester.add(exportName); };
 $('export-3mf').onclick = () => download('3mf');
 $('export-stl').onclick = () => download('stl');
 $('export-step').onclick = () => download('step');
 addEventListener('pointerdown', e => {
-  for (const id of ['menu', 'file-menu']) if (!$(id).contains(e.target)) $(id).hidden = true;
+  for (const id of ['menu', 'file-menu', 'add-menu']) if (!$(id).contains(e.target)) $(id).hidden = true;
+  if (!$('open-menu').contains(e.target) && !$('open').contains(e.target)) showOpenMenu(false);
 }, true);
 
 // right-click a file or folder in the tree
 let menuPath;
-$('folders').addEventListener('contextmenu', e => {
+$('side-files').addEventListener('contextmenu', e => {
   const item = e.target.closest('[data-path]');
   if (!item) return;
   e.preventDefault();
@@ -554,7 +856,9 @@ $('copy-path').onclick = () => {
 };
 addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (!$('menu').hidden || !$('file-menu').hidden) $('menu').hidden = $('file-menu').hidden = true;
+  if (tester.cancel()) return;
+  if (!$('open-menu').hidden) { showOpenMenu(false); $('open').focus(); }
+  else if (!$('menu').hidden || !$('file-menu').hidden || !$('add-menu').hidden) $('menu').hidden = $('file-menu').hidden = $('add-menu').hidden = true;
   else if (e.target.matches('#source input, #code-slider input, #source textarea')) return;
   else if (selected) select();
   else if (isolated) isolate();
@@ -584,22 +888,356 @@ async function show(state) {
   }
   if (shownId !== report.id) return [...loaded, ...overlapShapes].forEach(g => g.dispose());
   const first = pieces.length === 0;
+  if (state.current !== false) followNames();
   makeLayers(report);
+  bevel.model();
+  hole.model();
+  repeat.model();
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], lines[i], i + 1));
+  moves = moves.filter(m => m.since === report.id);  // the others are in this model
+  placeMoved();
   if (sketchView.tree && !typedShown && builtAsShown(report)) hideSketch();  // the model for these sizes is here
   fitShapes.forEach(g => g.dispose());
   fitShapes = new Map(overlaps.map((f, i) => [f, overlapShapes[i]]));
   fit = report.clearance && { ...report.clearance, title: report.title };
   needs = report.requirements ?? [];
-  arrange();
+  drawConstants(report.constants ?? []);
+  if (added && pieces.some(p => p.name === added.part)) {
+    selected = added.part;
+    [shownFile, shownLine] = [added.file, undefined];
+    drawCode();
+    arrange();
+    look(camera.position.clone().sub(controls.target));  // it's beside what was in view
+    added = undefined;
+  } else arrange();
+  mover.model();
+  compared.built(report, pieces, builtAsShown(report));
   drawFit();
   loadFits();
   loadView();
   drawRequirements();
   paintColors();
   drawMarks();
+  tester.model(report);
+  if (!report.draft && !report.focus) redrawThumbnail(modelFolder);
   if (first) look(new THREE.Vector3(...(report.views[0]?.direction ?? [1, -1.3, 0.8])));
+}
+
+// ---- a part's name, changed in the code by the server: one step of the undo history, whatever number of files it is in
+
+const renamer = renaming({ post: (...a) => post(...a), rename: renamePart });
+let newNames = [];  // { parts, labels } of renames the model on screen was built before
+const newFiles = new Map();  // the model's files with another name, until the code is read again
+
+// what is typed or tried here goes into the files first, so that nothing is lost; gives what is wrong, or nothing
+async function saveAll() {
+  notice = '';
+  for (const name of [...drafts.keys()]) if (!(await saveDraft(name))) return notice;
+  clearTimeout(writeTimer);
+  const edits = unsaved();
+  if (edits.length) {
+    if (!(await saveNumbers(edits))) return notice;
+    keepHistory([...history.undo, edits], []);
+  }
+  await tester.allSaved();
+}
+
+// gives what is wrong, or nothing
+async function renamePart(part, to) {
+  let problem;
+  steps = steps.then(async () => {
+    if ((problem = await saveAll())) return;
+    const reply = await post('/rename', { part, to });
+    if (!reply.ok) { problem = reply.status === 409 ? await reply.text() : 'Restart the viewer to rename parts'; return; }
+    const { rename } = await reply.json();
+    if (!rename) return;  // the same name
+    keepHistory([...history.undo, { renamed: true, ...rename }], []);
+    notice = (rename.notes ?? []).join('. ');
+    renamed(rename);
+  }).catch(() => { problem = "The builder isn't running"; });
+  await steps;
+  return problem;
+}
+
+// The files have the new name now, the model when it's built. The page goes on with the same part, file and folds
+function renamed({ parts, labels, files, type }) {
+  newNames.push({ parts, labels });
+  for (const [old, name] of Object.entries(files ?? {})) {
+    newFiles.set(old, name);
+    if (drafts.has(old)) { drafts.set(name, drafts.get(old)); drafts.delete(old); }  // typed since: saving it says that the file changed
+  }
+  if (type) {
+    const [old, name] = type;
+    shownLine = shownLine?.replace(new RegExp(`(struct|extension) ${old}(?![\\p{L}\\p{N}_])`, 'u'), `$1 ${name}`);
+    for (const s of document.querySelectorAll('#sizes > details > summary')) if (s.textContent === old) s.textContent = name;
+    if (openAdvanced.delete(old)) openAdvanced.add(name);
+  }
+  for (const g of groups) {
+    const span = g.row?.querySelector('span');
+    if (span) span.textContent = labels[span.textContent] ?? span.textContent;
+  }
+  tester.renamed(parts);
+  drawFolders();
+}
+// ---- a new part beside the model: its shape, then its name, and the server writes its file and its line in the assembly
+
+let added;  // { part, file } of one the model is being built with, to select when it's there
+const addButton = Object.assign(document.createElement('button'), { id: 'add-part', textContent: '+', title: 'Add a part', ariaLabel: 'Add a part', ariaHasPopup: 'menu' });
+addButton.onclick = () => {
+  const at = addButton.getBoundingClientRect();
+  openAddMenu(at.left, at.bottom + 4);
+};
+// also by a right-click where there is no part, on the model's background and in the list
+$('layers').addEventListener('contextmenu', e => {
+  if (e.defaultPrevented || e.target.closest('.layer, label, button')) return;
+  e.preventDefault();
+  openAddMenu(e.clientX, e.clientY);
+});
+async function openAddMenu(left, top) {
+  if (!shown.report) return;
+  const menu = $('add-menu'), choices = [...menu.querySelectorAll('button')];
+  menu.hidden = false;
+  menu.style.left = `${left = Math.min(left, innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${top = Math.min(top, innerHeight - menu.offsetHeight - 8)}px`;
+  menu.lastChild.textContent = '';
+  for (const b of choices) b.disabled = true;
+  const { names, problem } = isolated || shown.report?.focus ? { problem: 'Show all parts first' } : await askToAdd({});
+  menu.lastChild.textContent = problem ?? '';
+  for (const b of choices) {
+    b.disabled = !!problem;
+    b.onclick = () => {
+      menu.hidden = true;
+      renamer.type(names[b.dataset.shape], { left: left + 15, top: top + 13 }, name => addPart(b.dataset.shape, name), 'Adding…');
+    };
+  }
+  if (!problem && !menu.hidden) choices[0].focus();
+}
+async function askToAdd(what) {
+  const reply = await post('/add', what).catch(() => undefined);
+  if (reply?.ok) return reply.json();
+  return { problem: !reply ? "The builder isn't running" : reply.status === 409 ? await reply.text() : 'Restart the viewer to add parts' };
+}
+
+// gives what is wrong, or nothing
+async function addPart(shape, name) {
+  let problem;
+  steps = steps.then(async () => {
+    if ((problem = await saveAll())) return;
+    const answer = await askToAdd({ shape, name, right: Math.max(...pieces.map(p => p.box.max.x)) });
+    if ((problem = answer.problem)) return;
+    const { edits, part, file } = answer.added;
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, added: { part, file } }], []);
+    added = { part, file };
+  }).catch(() => { problem = "The builder isn't running"; });
+  await steps;
+  return problem;
+}
+// ---- a part taken out with its file, by the menu or the Delete key. The files' text is in the history, so ⌘Z writes them back
+
+function deletePart(part) {
+  if (shown.report?.focus) return picker.say('Show all parts first, then delete it');
+  const label = part.replaceAll(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase());
+  const alone = isolated;
+  steps = steps.then(async () => {
+    const problem = await saveAll();
+    if (problem) return picker.say(`${label} isn't deleted: ${problem}`);
+    if (alone) isolate();  // else only the part that is gone would be built
+    const reply = await post('/delete', { part });
+    const answer = reply.ok ? await reply.json() : { problem: reply.status === 409 ? await reply.text() : 'Restart letcad, then reload: the one running is older than this page' };
+    if (!answer.deleted) {
+      if (alone) isolate(alone);
+      picker.say(`${label} isn't deleted. ${answer.problem}`);
+      const line = answer.place && code.get(answer.place.file)?.split('\n')[answer.place.line - 1];
+      if (line) showCode(answer.place.file, line);
+      return;
+    }
+    const { edits, files, type, shows } = answer.deleted;
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, deleted: { part, label, file: files[0] ?? shows, shows, type } }], []);
+    await deleted(shows, `Deleted ${label}. ${keys('⌘Z')} brings it back`);
+  }).catch(() => picker.say(`${label} isn't deleted, the builder isn't running`));
+}
+// a part that is made becomes one that is only shown, or the other way round
+function referPart(part) {
+  if (shown.report?.focus) return picker.say('Show all parts first, then change it');
+  const label = part.replaceAll(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase());
+  steps = steps.then(async () => {
+    const problem = await saveAll();
+    if (problem) return picker.say(`${label} isn't changed: ${problem}`);
+    const reply = await post('/reference', { part });
+    if (!reply.ok) return picker.say(`${label} isn't changed. ${reply.status === 409 ? await reply.text() : 'Restart letcad, then reload: the one running is older than this page'}`);
+    const { edits, isReference, place, notes } = (await reply.json()).changed;
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, refers: true }], []);
+    await loadCode(codeVersion);
+    const line = code.get(place.file)?.split('\n')[place.line - 1];
+    if (line) showCode(place.file, line);
+    const text = `${label} is now ${isReference ? 'only for reference' : 'a part you make'}. ${keys('⌘Z')} undoes it`;
+    if (notes.length) picker.say([text, ...notes].join('. ')); else sayShortly(text);
+  }).catch(() => picker.say(`${label} isn't changed, the builder isn't running`));
+}
+// ---- another one of a part, or a pattern of it
+const spoken = part => part.replaceAll(/[-_]/g, ' ').replace(/^./, c => c.toUpperCase());
+async function askToCopy(part, way) {
+  const reply = await post('/copy', { part, way }).catch(() => undefined);
+  if (reply?.ok) return reply.json();
+  return { problem: !reply ? "The builder isn't running" : reply.status === 409 ? await reply.text() : 'Restart letcad, then reload: the one running is older than this page' };
+}
+// gives what is wrong, or nothing
+async function copyPart(part, way) {
+  let problem;
+  steps = steps.then(async () => {
+    if ((problem = shown.report?.focus ? 'Show all parts first' : await saveAll())) return;
+    const answer = await askToCopy(part, way);
+    if ((problem = answer.problem)) return;
+    const { edits, part: copy, place } = answer.made;
+    const one = copy === part ? undefined : { part: copy, file: place.file };  // of a pattern none is selected, to see them all
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, added: one, refers: true }], []);
+    await loadCode(codeVersion);
+    const line = code.get(place.file)?.split('\n')[place.line - 1];
+    if (line) showCode(place.file, line);
+    added = one;
+  }).catch(() => { problem = "The builder isn't running"; });
+  await steps;
+  return problem;
+}
+async function sayCopied(part, way) {
+  const problem = await copyPart(part, way);
+  if (problem) picker.say(`${spoken(part)} isn't copied. ${problem}`);
+}
+async function deleted(shows, text) {
+  added = undefined;
+  select();
+  await loadCode(codeVersion);
+  showCode(shows, `Assembly {`);
+  sayShortly(text);
+}
+function sayShortly(text) {
+  picker.say(text);
+  setTimeout(() => { if (picker.said() === text) picker.say(''); }, 6000);
+}
+const inField = e => e.target.closest('#code, textarea, select, [contenteditable], dialog, .menu, input:not([type=range], [type=checkbox])');
+// the same as a click on their buttons
+const shapeKeys = { c: 'chamfer', f: 'fillet', h: 'hollow' };
+addEventListener('keydown', e => {
+  const tool = shapeKeys[e.key.toLowerCase()];
+  if (!tool || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || editing || inField(e)) return;
+  if (!pieces.length || document.querySelector('dialog[open], .menu:not([hidden])')) return;
+  e.preventDefault();
+  document.querySelector(`[data-bevel=${tool}]`).click();
+});
+addEventListener('keydown', e => {
+  if (!['Delete', 'Backspace'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || !selected || editing) return;
+  if (inField(e) || bevel.on() || hole.on() || mover.on() || tester.picking()) return;
+  e.preventDefault();
+  deletePart(selected);
+});
+
+// gives what is wrong, or nothing
+async function writeShape(path, asked) {
+  let problem;
+  steps = steps.then(async () => {
+    if ((problem = await saveAll())) return;
+    const reply = await post(path, asked);
+    if (!reply.ok) { problem = reply.status === 409 ? await reply.text() : 'Restart the viewer to change shapes'; return; }
+    const { edits, file, find } = await reply.json();
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, bevel: true }], []);
+    await loadCode(codeVersion);
+    showCode(file, find);
+  }).catch(() => { problem = "The builder isn't running"; });
+  await steps;
+  return problem;
+}
+// ---- a part moved in the code: shown there at once, by the model from before it, until the one with it is built
+
+let moves = [];  // { parts, by, since: the report shown when it was written }
+function placeMoved() {
+  for (const p of pieces) {
+    p.written.set(0, 0, 0);
+    for (const m of moves) if (m.parts.includes(p.name)) p.written.add(new THREE.Vector3(...m.by));
+    p.moved.copy(p.written);
+  }
+}
+async function keepMove(parts, by) {
+  // the one that is on its way to the page has the moves before this
+  const now = await fetch('/state').then(r => r.json()).catch(() => undefined);
+  if (now?.report && now.current !== false) return;  // built already
+  moves.push({ parts, by, since: now?.report?.id ?? shownId });
+  placeMoved();
+  arrange();
+}
+// gives what is wrong, or nothing
+async function movePart(part, parts, by) {
+  let problem;
+  steps = steps.then(async () => {
+    if ((problem = await saveAll())) return;
+    const reply = await post('/move', { part, by });
+    if (!reply.ok) { problem = reply.status === 409 ? await reply.text() : 'Restart the viewer to move parts'; return; }
+    const { edits, place } = (await reply.json()).moved;
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, moved: { parts, by } }], []);
+    await keepMove(parts, by);
+    await loadCode(codeVersion);
+    const line = code.get(place.file)?.split('\n')[place.line - 1];
+    if (line) showCode(place.file, line.trim(), place.line - 1);
+  }).catch(() => { problem = "The builder isn't running"; });
+  await steps;
+  return problem;
+}
+// ---- code a language model wrote: shown read-only beside the model's own, and one step of the undo history once it's taken
+
+function showProposed(file) {
+  for (const key of [...others.keys()]) if (others.get(key).proposed) others.delete(key);
+  if (file) {
+    others.clear();
+    others.set('ask:' + file.name, { text: file.text, label: file.name.replace('.swift', ''), note: file.kind === 'deleted' ? 'to delete' : 'suggested', proposed: true, git: { added: file.added, changed: [], deleted: [] } });
+    [shownFile, shownLine] = ['ask:' + file.name, undefined];
+  } else if (!shownFile?.startsWith('ask:')) return;
+  drawCode();
+}
+// gives what is wrong, or nothing
+async function useAnswer(id, edits, file) {
+  let problem;
+  steps = steps.then(async () => {
+    if ((problem = await saveAll())) return;
+    if (isolated) isolate();  // else only that part would be built
+    const reply = await post('/edits', { edits, parts: {}, back: false });
+    if (!reply.ok) { problem = await reply.text(); return; }
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, asked: id }], []);
+    showProposed();
+    await loadCode(codeVersion);
+    if (code.has(file)) showCode(file);
+  }).catch(() => { problem = "The builder isn't running"; });
+  await steps;
+  return problem;
+}
+async function stepRename(step, back) {
+  const not = !step.asked && !step.added && !step.bevel && !step.deleted && !step.refers && !step.moved ? 'Not renamed' : back ? 'Not undone' : 'Not redone';
+  const typed = step.edits.map(e => (back ? e.to ?? e.file : e.file).split('/').pop()).find(f => drafts.has(f));
+  if (typed) { notice = `Save or discard what you typed in ${typed} first`; return false; }
+  await tester.allSaved();
+  const turned = o => back ? Object.fromEntries(Object.entries(o ?? {}).map(([a, b]) => [b, a])) : o;
+  const reply = await post('/edits', { edits: step.edits, parts: turned(step.parts), back }).catch(() => undefined);
+  if (!reply?.ok) {
+    notice = !reply ? `${not}, the builder isn't running` : reply.status === 409 ? `${not}: ${await reply.text()}` : `${not}, restart the viewer first`;
+    return false;
+  }
+  added = back ? step.deleted : step.added;
+  renamed({ parts: turned(step.parts), labels: turned(step.labels), files: turned(step.files), type: step.type && (back ? [...step.type].reverse() : step.type) });
+  if (step.asked) asker.moved(step.asked, !back);
+  if (step.moved) await keepMove(step.moved.parts, step.moved.by.map(d => back ? -d : d));
+  if (step.deleted && back) sayShortly(`${step.deleted.label} is back`);
+  else if (step.deleted) { if (isolated) isolate(); await deleted(step.deleted.shows, `Deleted ${step.deleted.label}. ${keys('⌘Z')} brings it back`); }
+  return true;
+}
+// the model with the new names is about to be shown: what is hidden, alone, see-through or selected stays so
+function followNames() {
+  for (const { parts, labels } of newNames) {
+    for (const g of groups) g.label = labels[g.label] ?? g.label;
+    if (isolated) isolated = isolated.part ? { part: parts[isolated.part] ?? isolated.part } : { layer: labels[isolated.layer] ?? isolated.layer };
+    selected = parts[selected] ?? selected;
+    exportName = parts[exportName] ?? exportName;
+    picked = picked?.split(' / ').map(n => parts[n] ?? n).join(' / ');
+  }
+  newNames = [];
 }
 
 // ---- fit between parts: overlaps in red, parts nearer than the gap asked for in orange, both listed in the panel
@@ -631,11 +1269,13 @@ function drawFit() {
     o.material?.dispose();
   }
   $('fit').hidden = !fit;
+  markChecks();
   if (!fit || !fitList) return redraw();
   if (document.activeElement !== $('gap')) $('gap').value = +fitList.gap.toFixed(3);
   $('gap').max = fit.reach;
   const list = fitList.items.filter(i => fit.fits[i.index]).map(i => ({ ...i, f: fit.fits[i.index] }));
   $('fit').querySelector('span').textContent = fitList.text;
+  drawCheck();
   const r = Math.max(bounds.getSize(new THREE.Vector3()).length() * 0.004, 0.12);
   const axis = $('axis').value;
   const add = o => { if (o.material) o.material.clippingPlanes = axis ? [plane] : null; o.renderOrder = 102; fitRoot.add(o); };
@@ -657,7 +1297,7 @@ function drawFit() {
     }
     if (f.distance > 0) add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p, q]), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true })));
   }
-  fitRoot.visible = Number($('explode').value) === 0;
+  fitRoot.visible = Number($('explode').value) === 0 && !tester.showing() && !pieces.some(p => p.moved.lengthSq());
   $('fit').querySelector('ul').replaceChildren(...list.map(({ f, kind, key, amount, title }) => {
     const li = document.createElement('li');
     li.className = kind + (key === picked ? ' picked' : '');
@@ -675,6 +1315,21 @@ function drawFit() {
   }));
   redraw();
 }
+// builds look for clashes on the meshes, in a moment; Check measures the exact shapes, which can take minutes
+function drawCheck() {
+  const checking = shown.building === 'check';
+  $('check').hidden = !fit?.quick && !checking;
+  $('check').disabled = checking;
+  $('check').textContent = checking ? 'Checking…' : 'Check';
+  $('check').title = 'The list is from a quick check, right to a few hundredths of a mm. Check measures the exact shapes and the requirements, and draws where parts overlap, which can take minutes. Exporting everything and letcad build always do';
+}
+$('check').onclick = async () => {
+  $('check').disabled = true;
+  const reply = await post('/check', {}).catch(() => undefined);
+  if (reply?.ok) return;
+  notice = reply ? "Couldn't check, restart the viewer first" : "Couldn't check, the builder isn't running";
+  drawCheck();
+};
 $('gap').oninput = () => {
   const value = Number($('gap').value);
   if ($('gap').value === '' || !(value >= 0)) return;
@@ -683,7 +1338,7 @@ $('gap').oninput = () => {
 };
 
 // ---- requirements: what the design must meet, from `code2cad: requirement` in the code. Walls and gaps are checked
-// in exact builds; where one fails is drawn on the model, larger for the one clicked. Changing one is done in the code
+// in exact builds, on the meshes until Check; where one fails is drawn on the model, larger for the one clicked. Changing one is done in the code
 
 let needs = [];  // the shown report's requirements
 let pickedNeed;  // the key of the one clicked
@@ -694,9 +1349,7 @@ const needDetail = r => view.requirements.details[r.key];
 
 function drawRequirements() {
   for (const o of [...needRoot.children]) { needRoot.remove(o); o.geometry?.dispose(); o.material?.dispose(); }
-  $('requirements').hidden = !needs.length;
-  if (!needs.length) return redraw();
-  $('requirements').querySelector('span').textContent = view.requirements.summary;
+  markChecks();
   const r0 = Math.max(bounds.getSize(new THREE.Vector3()).length() * 0.004, 0.12);
   const axis = $('axis').value;
   const add = o => { o.material.clippingPlanes = axis ? [plane] : null; o.renderOrder = 103; needRoot.add(o); };
@@ -713,8 +1366,14 @@ function drawRequirements() {
       add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p, q]), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true })));
     }
   }
-  needRoot.visible = Number($('explode').value) === 0;
-  $('requirements').querySelector('ul').replaceChildren(...needs.map(r => {
+  needRoot.visible = Number($('explode').value) === 0 && !tester.showing();
+  const only = pieces.find(p => p.name === selected && seen(p))?.name, ofSelected = s => !only || s.part === only || s.other === only;
+  // named on the model where they were measured: the failing ones always, the others with the constants, of the selected part if there is one
+  sizeNames.needs(needs.filter(r => r.check && (r.status === 'failed' ? r.spots?.length : r.status === 'met' && r.place && sizeNames.constants() && ofSelected(r.place))).map(r => ({
+    key: r.key, name: r.label, text: `${mmText((r.spots?.[0] ?? r.place).value)}, needs ${mmText(r.value)}`, failed: r.status === 'failed', picked: r.key === pickedNeed,
+    points: (r.spots?.[0] ?? r.place).points, look: () => lookAtNeed(r),
+  })));
+  $('requirements').replaceChildren(...needs.map(r => {
     const li = Object.assign(document.createElement('li'), { className: r.status + (r.key === pickedNeed ? ' picked' : '') });
     li.title = r.status === 'failed' && r.spots?.length ? 'Click to look at where it fails and to see its code' : 'Click to see it in the code, where it is changed';
     const name = r.group && r.group !== 'Requirements' ? `${r.group}: ${r.label}` : r.label;
@@ -723,24 +1382,47 @@ function drawRequirements() {
     const detail = needDetail(r);
     if (detail) li.append(Object.assign(document.createElement('small'), { textContent: detail }));
     li.onclick = () => {
-      pickedNeed = pickedNeed === r.key ? undefined : r.key;
       const s = r.spots?.[0];
-      if (pickedNeed && s) {
+      if (pickedNeed !== r.key && s) {
         controls.target.copy(new THREE.Vector3(...s.points[0]).add(new THREE.Vector3(...s.points[1])).multiplyScalar(0.5));
         controls.update();
       }
-      const line = code.get(r.file)?.split('\n')[r.line]?.trim();
-      if (line) showCode(r.file, line);
-      drawRequirements();
+      lookAtNeed(r);
     };
     return li;
   }));
   redraw();
 }
 
+function lookAtNeed(r) {
+  pickedNeed = pickedNeed === r.key ? undefined : r.key;
+  const line = code.get(r.file)?.split('\n')[r.line]?.trim();
+  if (line) { toggleCode(true); showCode(r.file, line); }
+  drawRequirements();
+}
+
+// ---- constants: the numbers the code keeps in a `let`, under the requirements, shown and changed in the code
+
+function drawConstants(constants) {
+  const count = needs.length + constants.length;
+  $('constants').hidden = !count;
+  $('constants').querySelector('small').textContent = count;
+  $('lets').replaceChildren(...constants.map(c => {
+    const li = Object.assign(document.createElement('li'), { title: 'Click to see it in the code, where it is changed' });
+    li.append(Object.assign(document.createElement('b'), { textContent: c.group ? `${c.group}: ${c.label}` : c.label }),
+      Object.assign(document.createElement('span'), { textContent: String(+c.value.toFixed(6)) }));
+    li.onclick = () => {
+      const line = code.get(c.file)?.split('\n')[c.line]?.trim();
+      if (line) showCode(c.file, line);
+    };
+    return li;
+  }));
+}
+
 // ---- sizes
 
 const inputs = new Map();
+const sizeID = v => `size:${v.key}`;  // not its bare name: a size called axis or fit would be taken for the page's own #axis or #fit
 let edited = false; // changed here, and not built yet
 
 let definitions; // everything about the sizes except their values
@@ -762,16 +1444,16 @@ function makeSizes(values) {
       $('sizes').append(section);
     }
     const row = Object.assign(document.createElement('div'), { className: 'size' });
-    const label = Object.assign(document.createElement('label'), { textContent: v.label, htmlFor: v.key });
+    const label = Object.assign(document.createElement('label'), { textContent: v.label, htmlFor: sizeID(v) });
     const limits = { min: v.min, max: v.max, value: v.value };
-    const number = Object.assign(document.createElement('input'), { type: 'number', id: v.key, step: 'any', ...limits });
-    const slider = Object.assign(document.createElement('input'), { type: 'range', step: v.max - v.min > 20 ? 0.1 : 0.05, ...limits });
+    const number = Object.assign(document.createElement('input'), { type: 'number', id: sizeID(v), step: v.whole ? 1 : 'any', ...limits });
+    const slider = Object.assign(document.createElement('input'), { type: 'range', step: v.whole ? 1 : v.max - v.min > 20 ? 0.1 : 0.05, ...limits });  // an Int moves in whole steps
     slider.setAttribute('aria-label', v.label);
     slider.value = v.value;
     slider.addEventListener('input', () => { edited = true; number.value = slider.value; mark(); sketch(); });
     slider.addEventListener('change', changed);
     number.addEventListener('change', () => {
-      const n = Number.parseFloat(number.value);
+      const typed = Number.parseFloat(number.value), n = v.whole ? Math.round(typed) : typed;
       number.value = Number.isFinite(n) ? Math.min(v.max, Math.max(v.min, n)) : v.standard;
       slider.value = number.value;
       changed();
@@ -796,7 +1478,7 @@ function makeSizes(values) {
     row.append(name, restore, number, slider, tick);
     let box, pick;
     if (v.toggle) {
-      box = Object.assign(document.createElement('input'), { type: 'checkbox', id: v.key });
+      box = Object.assign(document.createElement('input'), { type: 'checkbox', id: sizeID(v) });
       box.onchange = () => { number.value = slider.value = Number(box.checked); changed(); };
       row.classList.add('switch');
       row.replaceChildren(box, label, restore);  // a switch has no eye: on or off isn't a size to nudge
@@ -804,7 +1486,7 @@ function makeSizes(values) {
       pick = choicePicker(v, value => { edited = true; number.value = slider.value = value; mark(); changed(); });
       row.classList.add('choices');
       row.replaceChildren(name, restore, pick.element);
-      label.htmlFor = pick.element.tagName === 'SELECT' ? v.key : '';
+      label.htmlFor = pick.element.tagName === 'SELECT' ? sizeID(v) : '';
       restore.onclick = () => { number.value = slider.value = committed(v.key); pick.element.focus(); changed(); };
     }
     for (const event of ['focusin', 'pointerdown']) row.addEventListener(event, e => { if (!e.target.closest('.eye')) showSizeCode(v.key); });
@@ -815,7 +1497,7 @@ function makeSizes(values) {
       advanced.set(v.group, fold);
     }
     (v.advanced ? advanced.get(v.group) : sections.get(v.group)).append(row);
-    inputs.set(v.key, { row, number, slider, box, pick, restore, tick, label: v.label, min: v.min, max: v.max, choices: v.choices, standard: v.standard });
+    inputs.set(v.key, { row, number, slider, box, pick, restore, tick, label: v.label, min: v.min, max: v.max, choices: v.choices, whole: v.whole, standard: v.standard });
   }
   for (const [group, fold] of advanced) sections.get(group).append(fold);  // after the group's other sizes
   mark();
@@ -829,7 +1511,7 @@ function choicePicker(v, choose) {
   let shown = []; // the values on offer: the choices, and the current value when the code has another one
   let element;
   if (many) {
-    element = Object.assign(document.createElement('select'), { id: v.key });
+    element = Object.assign(document.createElement('select'), { id: sizeID(v) });
     element.onchange = () => choose(Number(element.value));
   } else {
     element = Object.assign(document.createElement('div'), { className: 'segments', role: 'radiogroup' });
@@ -891,13 +1573,15 @@ $('size-filter').lastChild.onclick = () => { allSizes = !allSizes; filterSizes()
 
 // a slider takes the colour of the layer whose struct declares its size, changed or not: `var diameter` in `struct Battery`
 // is the Battery layer's. Sizes of a struct that is no layer's, like the model or what parts share, keep the usual one
+const layerOf = key => groups.find(g => g.shown && g.label === view.colors.sizes[key]);
 function tintSizes() {
   for (const [key, i] of inputs) {
-    const layer = groups.find(g => g.shown && g.label === view.colors.sizes[key]);
+    const layer = layerOf(key);
     if (layer) i.slider.style.setProperty('--fill', layer.shown);  // on the slider itself, so its copy in the code has it too
     else i.slider.style.removeProperty('--fill');
     i.slider.title = layer ? `A size of ${layer.label}` : '';
   }
+  sizeNames?.values();  // their names on the model too
 }
 
 // only the sizes that differ from the Swift defaults
@@ -915,11 +1599,13 @@ function committedSizes() {
 
 function mark() {
   const now = current();
+  sizeNames.values();
   for (const [key, i] of inputs) {
     const base = committed(key);
     i.row.classList.toggle('changed', Number(i.number.value) !== base);
-    i.restore.title = `Back to ${base}, as in the last commit`;
-    i.restore.ariaLabel = `${i.label}, back to ${base}`;
+    const was = i.box ? (base ? 'on' : 'off') : base;
+    i.restore.title = `Back to ${was}, as in the last commit`;
+    i.restore.ariaLabel = `${i.label}, back to ${was}`;
     i.tick.style.setProperty('--at', Math.min(1, Math.max(0, (base - i.min) / (i.max - i.min))));
     if (i.box) i.box.checked = Number(i.number.value) > 0.5;
     i.pick?.draw(Number(i.number.value));
@@ -979,7 +1665,7 @@ function drawTiming() {
     const begin = report.started * 1000;
     if (begin - at > 50) add(phase === 'draft' && cycle.compiled ? 'compile' : 'other', phase === 'draft' && cycle.compiled ? 'Compiling Swift' : 'waiting for the builder', begin - at, phase);
     let sum = 0;
-    for (const [key, label] of [['shapes', 'shapes'], ['mesh', 'meshing'], ['references', 'bought parts'], ['checks', 'clash checks']]) {
+    for (const [key, label] of [['shapes', 'shapes'], ['mesh', 'meshing'], ['references', 'reference parts'], ['checks', 'clash checks']]) {
       const t = report.steps?.[key];
       if (t == null || t < 0.005) continue;
       segments.push({ key, label, ms: t * 1000, phase });
@@ -1128,24 +1814,131 @@ for (const end of ['pointerup', 'pointercancel']) addEventListener(end, () => { 
 
 const builtAsShown = report => codeBuilt && report.values.every(v => Number(inputs.get(v.key)?.number.value) === v.value);
 
+// the 2D sketches come with the preview, and are asked for alone when nothing in 3D needs drawing: after a build or a compile
+const drawn = drawnSketches({
+  ask: () => askDrawn(),
+  text: (file, line) => code.get(file)?.split('\n')[line - 1],
+  lines: file => code.get(file)?.split('\n'),
+  look: (file, line) => drawnLook(file, line),
+  edit: size => editDrawn(size),
+  add: (rule, sides) => addRule(rule, sides),
+});
+// a rule for the sides picked on the sketch, written at the end of its rules; says what went wrong, if anything
+async function addRule(rule, sides) {
+  if (drafts.size || editing) return 'Save the code you are typing first';
+  const { file } = sides[0], lines = code.get(file)?.split('\n');
+  const { shown: at, ...place } = lines && ruled(sides, lines, rule) || {};
+  if (at === undefined) return 'No place found for it in the code';
+  const edit = { lines: true, file, ...place };
+  if (!await saveLines(edit, 'added')) return notice;
+  keepHistory([...history.undo, edit], []);
+  lines.splice(edit.at, edit.remove.length, ...edit.insert);
+  code.set(file, lines.join('\n'));
+  toggleCode(true);
+  showCode(file, lines[at].trim(), at);
+  drawn.late('Compiling your code…');
+}
+function drawnLook(file, line) {
+  const text = code.get(file)?.split('\n')[line - 1]?.trim();  // as it was compiled; found again in what is typed since
+  if (text) { toggleCode(true); showCode(file, text, line - 1); }
+}
+
+// a size clicked on the sketch: the line that sets it is shown in the code, and its number is typed on the sketch
+function editDrawn({ name, number, file, line, column, value, over, anchor, hold }) {
+  let at = name ? undefined : { file, line: line - 1, column, old: number };
+  if (name && code.has(file)) {
+    const here = declaration(code.get(file).split('\n'), line - 1, name);
+    if (here) at = { file, ...here };
+    else {  // in another file: its type's other half, or outside any type. Only when no two have it
+      const others = [...code].flatMap(([other, text]) => text.split('\n').flatMap((l, n) => {
+        const found = new RegExp(`\\b(let|var)\\s[^/]*(?<![\\p{L}\\p{N}_.])${name}\\s*[:=]`, 'u').test(l) && declaration(l.split('\n'), 0, name);
+        return found ? [{ ...found, file: other, line: n }] : [];
+      }));
+      if (others.length === 1) at = others[0];
+    }
+  }
+  if (!at || !code.has(at.file)) return drawnLook(file, line);
+  editPlace({ at, name, value, over, anchor, hold, within: $('drawn') });
+}
+
+// shows a line of the code and opens a field for its number, at = { file, line, column, old } from 0, `old` when it is one, over the
+// box that `anchor` gives or under it
+function editPlace({ at, name, value, over, anchor, hold, within }) {
+  const text = code.get(at.file).split('\n')[at.line];
+  toggleCode(true);
+  showCode(at.file, text.trim(), at.line);
+  if (!at.old || !/^\d/.test(at.old) || editing || drafts.size) return;  // worked out from others, or there is typed code to save first
+  const key = [...inputs.keys()].find(k => { const p = placeOf(k); return p?.file === at.file && p.line === at.line; });
+  const size = key && inputs.get(key), now = size && Number(size.number.value) !== Number(at.old) ? size.number.value : at.old;
+  // the model was given another value than the one written there: changing it would do nothing
+  if (value !== undefined && Math.abs(Number(now) - value) > 2e-3) return;
+  // two frames: the drawing takes its new width when the code comes in beside it
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const box = anchor(), panel = within.getBoundingClientRect();
+    if (!box || editing) return;
+    const field = Object.assign(document.createElement('label'), { className: 'drawn-edit' });
+    if (name) field.append(Object.assign(document.createElement('span'), { textContent: `${name} =` }));
+    const row = $('source').children[at.line], shown = row?.querySelector(`:is(var, b)[data-column="${at.column}"]`);
+    openNumber({
+      place: { file: at.file, line: at.line, column: at.column, old: at.old }, shown: now, typed: text.includes(': Double = '),
+      put(input) {
+        field.append(input);
+        within.append(field);
+        input.style.width = `${input.value.length + 2}ch`;
+        const { width, height } = field.getBoundingClientRect();
+        const left = box.left + (box.width - width) / 2 - panel.left, top = (over ? box.top + (box.height - height) / 2 : box.bottom + 4) - panel.top;
+        field.style.left = `${Math.max(6, Math.min(left, panel.width - width - 6))}px`;
+        field.style.top = `${Math.max(6, Math.min(top, panel.height - height - 6))}px`;
+        hold(true);
+      },
+      follow(text) { if (shown) shown.textContent = text; },  // the code says what is typed too
+      back(input, text) { if (shown) shown.textContent = text; field.remove(); hold(false); },
+    });
+  }));
+}
+let asksDrawn = 0, drawnTurn = 0, drawnShown = 0;
+
+async function askSketch() {
+  const turn = ++drawnTurn;
+  const texts = Object.fromEntries([...drafts].map(([file, d]) => [file, d.text]));
+  const number = trying?.();
+  if (number) texts[number.file] = number.text;
+  const response = await post('/sketch', { values: current(), drafts: texts });
+  const tree = response.ok ? await response.json() : null;
+  if (tree && !tree.none && !tree.error && turn > drawnShown) {
+    drawnShown = turn;
+    drawn.show(tree.sketches);
+    if (tree.code === 'older') drawn.late(drafts.size ? 'Save the code to see its new rules' : 'Compiling your code…');
+  }
+  return tree;
+}
+
+async function askDrawn() {
+  if (!sketchable || ++asksDrawn > 1) return;  // one at a time, the latest sizes next
+  do {
+    asksDrawn = 1;
+    await askSketch().catch(() => { /* the builder is away, the poll says so */ });
+  } while (asksDrawn > 1);
+  asksDrawn = 0;
+}
+
 // typed: asked for by a change in the code, so an answer without it isn't shown: the change needs a compile, or isn't finished
 async function sketch(typed = false) {
-  if (!sketchable || !$('instant').checked) return;
+  if (!sketchable) return;
+  if (!$('instant').checked) return drawn.open ? askDrawn() : undefined;
   if (sketching) { sketchAgain = true; sketchAgainTyped &&= typed; return; }  // one at a time, the latest sizes next
   sketching = true;
+  const answer = askSketch();
+  if (!sketchView.tree && (!typed || trying?.())) compare();
   try {
-    const texts = Object.fromEntries([...drafts].map(([file, d]) => [file, d.text]));
-    const number = trying?.();
-    if (number) texts[number.file] = number.text;
-    const response = await post('/sketch', { values: current(), drafts: texts });
-    const tree = response.ok ? await response.json() : null;
+    const tree = await answer;
     if (tree?.none) sketchable = false;
     // shown even when the slider has moved on meanwhile, as it always has during a drag: it is newer than what is
     // on screen, and the next answer, for the latest sizes, follows straight after
     else if (tree && !tree.error && !(typed && tree.code === 'older')) {
       typedShown = tree.code === 'typed' && (drafts.size > 0 || !!trying?.());
       if (typedShown || tree.code === 'saved' || !(shown.report && builtAsShown(shown.report))) showSketch(tree);
-      else if (sketchView.tree) { hideSketch(); arrange(); }
+      else if (sketchView.tree) { compared.clear(); hideSketch(); arrange(); }  // back to how it was
     }
   } catch { /* the builder is away, the poll says so */ }
   sketching = false;
@@ -1156,8 +1949,22 @@ async function sketch(typed = false) {
   }
 }
 
+// the model on screen as it was before the change that begins now, see before.js
+const compared = comparing({
+  scene, renderer, redraw, box: $('before-after'),
+  seen(name) { const piece = pieces.find(p => p.name === name); return piece ? tester.shows(name) ?? seen(piece) : !isolated; },
+  at: name => pieces.find(p => p.name === name)?.root.position ?? new THREE.Vector3(),
+});
+function compare() {
+  const { report, building } = shown;
+  if (!report || !codeBuilt || building === 'code' || building === 'draft' || !pieces.length) return;
+  const values = Object.fromEntries(report.values.filter(v => v.value !== v.standard).map(v => [v.key, v.value]));
+  compared.start(report, pieces, async () => (await post('/sketch', { values, drafts: {} })).json());
+}
+
 function showSketch(tree) {
   sketchView.tree = tree;
+  if (tree) compared.preview(tree);
   arrange();
   if (!sketchView.tree) return;
   loading();  // the preview is what the loader was waiting to show
@@ -1175,12 +1982,13 @@ function showSketch(tree) {
 function placeSketch() {
   const names = sketchView.show(sketchView.tree, part => {
     const piece = pieces.find(p => p.name === part.name);
-    const group = piece?.group ?? groups.find(g => g.label === (part.ghost ? 'Not printed' : 'Parts'));
+    const group = piece?.group ?? groups.find(g => g.label === (part.ghost ? 'Reference' : 'Parts'));
     return {
       color: piece?.tint ?? part.color ?? group?.color ?? (part.ghost ? 0xd9c65a : 0x5b8ec4),
       clear: group?.clear ?? 0,
       visible: piece ? seen(piece) : !isolated,
-      offset: piece ? piece.root.position.toArray() : [0, 0, 0],
+      // drawn from the code, which has the moves written in it
+      offset: piece ? piece.root.position.clone().sub(piece.written).toArray() : [0, 0, 0],
     };
   }, $('axis').value ? plane : null);
   sketched = new Set(names);
@@ -1207,7 +2015,7 @@ function hideSketch() {
   $('instant-badge').hidden = true;
   redraw();
 }
-$('instant').onchange = () => { if ($('instant').checked) sketch(); else { hideSketch(); arrange(); } };
+$('instant').onchange = () => { if ($('instant').checked) sketch(); else { compared.clear(); hideSketch(); arrange(); } };
 
 $('build').onclick = rebuild;
 $('reset').onclick = () => { setSizes(committedSizes()); changed(); };  // every size back to the last commit
@@ -1243,20 +2051,22 @@ async function poll() {
       setTimeout(rebuild);
     }
     codeBuilt = state.current !== false;
+    shapeTools = state.tools ?? [];  // one from before it said so writes the old names
     if (state.code !== codeVersion) {
       sketchable = true;
       await loadCode(state.code);
       if (shown.report) sketch(true);  // here or in another editor: when only numbers changed, shown while the code compiles
     }
-    if (sketchView.tree && !typedShown && error && !building) { hideSketch(); arrange(); }  // the build failed, the last good model is shown
+    if (sketchView.tree && !typedShown && error && !building) { compared.clear(); hideSketch(); arrange(); }  // the build failed, the last good model is shown
     setColors(state.colors ?? []);
     markError(error);
     if (report) {
-      const now = JSON.stringify(report.values.map(v => [v.key, v.group, v.label, v.min, v.max, v.standard, v.choices])); // the JSON order varies
+      const now = JSON.stringify(report.values.map(v => [v.key, v.group, v.label, v.min, v.max, v.standard, v.choices, v.whole])); // the JSON order varies
       if (now !== definitions && !holding) {
         const kept = edited && current();
         definitions = now;
-        makeSizes(report.values.map(v => ({ ...v, value: kept ? kept[v.key] ?? v.standard : v.value })));
+        // a size that became an Int may still be held at a number with decimals
+        makeSizes(report.values.map(v => ({ ...v, value: kept ? (v.whole ? Math.round(kept[v.key] ?? v.standard) : kept[v.key] ?? v.standard) : v.value })));
       }
       const matches = report.values.every(v => Number(inputs.get(v.key).number.value) === v.value);
       if (matches) edited = false;
@@ -1270,25 +2080,42 @@ async function poll() {
       }
     }
     mark();
-    loading(building === 'code' && !sketchView.tree ? 'Compiling your code…' : building === 'draft' && !sketchView.tree ? 'Building draft…' : !report && building ? 'Loading model…' : '');
+    const waits = !sketchView.tree && !moves.length;  // a part that was moved is there already
+    // the model from the last time the project was open stays as clear as it was
+    const reopened = report && state.base === '/preview/last/';
+    loading(reopened ? '' : building === 'code' && waits ? 'Compiling your code…' : building === 'draft' && waits ? 'Building draft…' : !report && building ? 'Loading model…' : '');
     if (state.steps) buildSteps = state.steps;
-    drawSteps(building && (building !== 'exact' || !report) ? state.steps : null);
+    drawSteps(building && !reopened && ((building !== 'exact' && building !== 'check') || !report) ? state.steps : null);
     const step = state.steps?.find(s => s.state === 'active');
+    const moved = shown.building !== building || shown.report?.id !== report?.id;
+    // another shape: the surface that was clicked may be elsewhere
+    if (maker.shown() && JSON.stringify([shown.code, shown.report?.values.map(v => v.value)]) !== JSON.stringify([state.code, report?.values.map(v => v.value)])) maker.clear();
     shown = state;
+    if (moved) drawCheck();
+    if (moved && building !== 'code') askDrawn();
     drawMenu();
+    if (moved && !$('menu').hidden) checkName();
+    tester.state(state);
+    asker.state(state);
     findChanges();
+    sizeNames.update();
     const stale = report && report.values.some(v => Number(inputs.get(v.key).number.value) !== v.value);
     const status = $('status');
-    status.className = building ? 'busy' : error ? 'bad' : '';
-    status.textContent = building === 'code' ? (sketchView.tree ? 'Instant preview shown, compiling your code…' : 'Compiling your code…')
-      : building === 'draft' ? (sketchView.tree ? 'Instant preview shown, building draft…' : 'Building draft…')
-      : building ? `${sketchView.tree ? 'Instant preview' : 'Draft'} shown, exact model: ${step ? step.label.replace(/^./, c => c.toLowerCase()) + (step.total > 1 ? ` ${Math.min(step.done + 1, step.total)}/${step.total}` : '') : 'building'}…`
+    status.className = building ? 'busy' : error || report?.problems.length ? 'bad' : '';
+    const now = step ? step.label.replace(/^./, c => c.toLowerCase()) + (step.total > 1 ? ` ${Math.min(step.done + 1, step.total)}/${step.total}` : '') : 'building';
+    const before = sketchView.tree ? 'Instant preview shown' : reopened ? 'Last model shown' : '';
+    status.textContent = building === 'code' ? (before ? `${before}, compiling your code…` : 'Compiling your code…')
+      : building === 'draft' ? (before ? `${before}, building draft…` : 'Building draft…')
+      : building === 'check' ? `Exact check: ${now}…`
+      : building ? `${before || 'Draft shown'}, exact model: ${now}…`
       : error ? 'Build failed, showing the last good model'
       : !report ? 'No model yet'
       : stale ? 'These sizes are not built yet, press Rebuild'
       : report.focus ? `Built only ${report.focus.length === 1 ? report.focus[0].replaceAll('_', ' ') : `${report.focus.length} parts`}, no checks (${report.seconds.toFixed(1)} s)`
       : report.draft ? 'Draft, not checked'
-      : report.problems.length ? 'Built, but checks failed' : `All checks passed (${report.seconds.toFixed(0)} s)`;
+      : report.problems.length ? 'Built, but checks failed'
+      : report.requirements?.some(r => r.status === 'unsure') ? 'Quick checks done, a requirement is too close to tell'
+      : report.clearance?.quick ? `Quick checks passed (${report.seconds.toFixed(0)} s)` : `All checks passed (${report.seconds.toFixed(0)} s)`;
     message([...(notice ? [['bad', notice]] : []), ...(error ? [['bad', error]] : []), ...(report?.problems ?? []).filter(p => !/^requirement /.test(p) && (!report.clearance || !/^(overlap|gap) .*: |touch, keep /.test(p))).map(p => ['bad', p]), ...(report?.notes ?? []).map(n => ['note', n])]);
   } catch {
     offline(true);
@@ -1303,6 +2130,7 @@ let gitLines = new Map(); // file name: lines added, changed and deleted since t
 let code = new Map();
 let shownFile;
 let shownLine; // text to look for, so it survives edits above it
+let shownNear; // [that text, the line it was on], when several lines have it
 let wrong; // [file, line number] of a compile error
 
 // a commit doesn't change the files, so look again when coming back to the page
@@ -1313,6 +2141,12 @@ async function loadCode(version) {
   codeVersion = version;
   code = new Map(files.filter(f => f.name !== 'main.swift').map(f => [f.name, f.text]));
   gitLines = new Map(files.map(f => [f.name, f.git]));
+  while (!code.has(shownFile) && newFiles.has(shownFile)) {  // renamed, maybe twice
+    const old = shownFile;
+    shownFile = newFiles.get(old);
+    newFiles.delete(old);
+  }
+  newFiles.clear();
   refreshGit();
   await loadView();
   drawCode();
@@ -1330,18 +2164,77 @@ async function loadView() {
 }
 
 const escape = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-const token = /(\/\/.*$)|("(?:\\.|[^"\\])*")|\b(import|struct|class|enum|extension|protocol|func|init|let|var|return|if|else|guard|for|in|where|while|switch|case|default|try|throw|throws|do|catch|self|Self|nil|true|false|private|static|typealias|inout|continue|break|some|any)\b|(?<![$.\w])(\d+(?:\.\d+)?)(?![\w]|\.\d)|((?<=\b(?:struct|class|enum|extension|protocol|typealias)\s+)[A-Za-z_]\w*)|((?<=\b(?:var|let|func|case)\s+)[A-Za-z_]\w*)|((?<!\bimport\s+)\b[A-Z]\w*)/g; // not $0.1 or pair.0; then declared types, declared names, type names
-function paint(line) {
-  let html = '', at = 0;
-  for (const m of line.matchAll(token)) {
-    const tag = m[1] ? 'i' : m[2] ? 'q' : m[3] ? 'b' : m[4] ? 'var' : m[5] ? 'em' : m[6] ? 's' : 'u';
-    if (m[2] && /^"#[0-9A-Fa-f]{6}"$/.test(m[2])) {  // a colour: its opening quote is drawn as a swatch, same width, click to pick
-      html += `${escape(line.slice(at, m.index))}<q class="color" data-column="${m.index + 1}" data-value="${m[2].slice(1, -1)}"><b style="background:${m[2].slice(1, -1)}">"</b>${m[2].slice(1)}</q>`;
-      at = m.index + m[0].length;
-      continue;
+// Xcode's colours: what each name is comes from the server (Code2CADCore's SwiftColors), as the Mac app works it out.
+// It answers in a few ms; until then the lines that didn't change keep their spans, and a changed one is read here,
+// with the kinds its words had
+let colored = { file: undefined, text: undefined, rows: [], lines: new Map(), words: new Map() };
+let coloring = false;
+const rough = /(\/\/.*$)|("(?:\\.|[^"\\])*"?)|(?<![$.\w])(\d+(?:\.\d+)?)(?![\w]|\.\d)|([A-Za-z_]\w*)/g;  // not $0.1 or pair.0
+function roughSpans(line) {
+  return [...line.matchAll(rough)].flatMap(m => {
+    const kind = m[1] ? 'comment' : m[2] ? 'string' : m[3] ? 'number' : colored.words.get(m[4]);
+    return kind ? [{ at: m.index, length: m[0].length, kind }] : [];
+  });
+}
+
+// [line, its spans from its start] of each line; a comment or a string over several lines is one in each
+function byLine(text, spans) {
+  const rows = [];
+  let start = 0, next = 0;
+  for (const line of text.split('\n')) {
+    const end = start + line.length, mine = [];
+    while (next < spans.length && spans[next].at < end) {
+      const { at, length, kind } = spans[next];
+      const from = Math.max(at, start), to = Math.min(at + length, end);
+      if (to > from) mine.push({ at: from - start, length: to - from, kind });
+      if (at + length > end) break;  // goes on in the next line
+      next++;
     }
-    html += `${escape(line.slice(at, m.index))}<${tag}${m[4] ? ` data-column="${m.index}"` : ''}>${escape(m[0])}</${tag}>`;
-    at = m.index + m[0].length;
+    rows.push([line, mine]);
+    start = end + 1;
+  }
+  return rows;
+}
+
+// asks for the shown code's colours when they aren't known yet, one question at a time, and paints it again with them
+async function colorCode() {
+  const now = () => [shownFile, drafts.get(shownFile)?.text ?? code.get(shownFile) ?? others.get(shownFile)?.text];
+  const known = ([file, text]) => text === undefined || (colored.file === file && colored.text === text);
+  if (coloring) return;
+  coloring = true;
+  try {
+    for (let asked = now(); !known(asked); asked = now()) {
+      const [file, text] = asked;
+      const reply = await post('/colors', { file, text });
+      if (!reply.ok) break;
+      const spans = await reply.json();
+      const words = new Map(spans.filter(s => !['string', 'comment', 'number'].includes(s.kind)).map(s => [text.slice(s.at, s.at + s.length), s.kind]));
+      const rows = byLine(text, spans);
+      colored = { file, text, rows, lines: new Map(rows), words };
+      if (!known(now())) continue;
+      if (drafts.has(file)) repaint(); else drawCode();
+    }
+  } catch {}  // the builder isn't running, the page says so
+  coloring = false;
+}
+
+// row: its place in the file; a line that moved is found by its text
+function paint(line, row) {
+  let html = '', at = 0;
+  const [known, spans] = colored.rows[row] ?? [];
+  for (const span of known === line ? spans : colored.lines.get(line) ?? roughSpans(line)) {
+    const text = line.slice(span.at, span.at + span.length);
+    html += escape(line.slice(at, span.at));
+    at = span.at + span.length;
+    if (span.kind === 'string' && /^"#[0-9A-Fa-f]{6}"$/.test(text)) {  // a colour: its opening quote is drawn as a swatch, same width, click to pick
+      html += `<q class="color" data-column="${span.at + 1}" data-value="${text.slice(1, -1)}"><b style="background:${text.slice(1, -1)}">"</b>${text.slice(1)}</q>`;
+    } else if (span.kind === 'number' && /^\d+(\.\d+)?$/.test(text)) {  // click to change it
+      html += `<var data-column="${span.at}">${text}</var>`;
+    } else {
+      const tag = { comment: 'i', string: 'q', keyword: 'b' }[span.kind];
+      // a switch that isn't written into the file yet is shown in its place, see showTrials
+      html += text === 'true' || text === 'false' ? `<b data-column="${span.at}">${text}</b>` : tag ? `<${tag}>${escape(text)}</${tag}>` : `<span class="${span.kind}">${escape(text)}</span>`;
+    }
   }
   return html + escape(line.slice(at)) || ' ';
 }
@@ -1354,7 +2247,7 @@ function drawCode(scroll) {
   if (editing) { drawLater = true; return; }
   if (!code.has(shownFile) && !others.has(shownFile)) shownFile = [...code.keys()][0];
   const tabs = [...code.keys()].map(name => [name, name.replace('.swift', '')]);
-  if (others.has(shownFile)) tabs.push([shownFile, `${others.get(shownFile).label} (read-only)`]);
+  if (others.has(shownFile)) tabs.push([shownFile, `${others.get(shownFile).label} (${others.get(shownFile).note ?? 'read-only'})`]);
   // the same buttons stay while the files do, so a click isn't lost to a redraw between press and release
   if ([...$('files').children].map(b => b.dataset.file).join('\n') !== tabs.map(t => t[0]).join('\n')) {
     $('files').replaceChildren(...tabs.map(([name, label]) => {
@@ -1377,11 +2270,15 @@ function drawCode(scroll) {
   const draft = drafts.get(shownFile);
   typingAt = document.activeElement === editor ? [editor.selectionStart, editor.selectionEnd] : null;  // kept if the text is set again
   const lines = (draft?.text ?? code.get(shownFile) ?? others.get(shownFile)?.text ?? '').trimEnd().split('\n');
-  const on = shownLine ? lines.findIndex(l => l.includes(shownLine)) : -1;
-  const git = draft ? null : gitLines.get(shownFile);  // its lines are the saved file's
+  let on = shownLine ? lines.findIndex(l => l.includes(shownLine)) : -1;
+  if (on >= 0 && shownNear?.[0] === shownLine) {
+    const off = i => Math.abs(i - shownNear[1]);
+    lines.forEach((l, i) => { if (l.trim() === shownLine && (lines[on].trim() !== shownLine || off(i) < off(on))) on = i; });
+  }
+  const git = draft ? null : gitLines.get(shownFile) ?? others.get(shownFile)?.git;  // its lines are the saved file's
   const rows = lines.map((text, i) => {
     const row = document.createElement('div');
-    row.innerHTML = paint(text);
+    row.innerHTML = paint(text, i);
     row.classList.toggle('on', i === on);
     if (i === on) row.querySelectorAll('var').forEach(v => { v.tabIndex = 0; });
     row.classList.toggle('wrong', wrong?.[0] === shownFile && wrong[1] === i + 1);
@@ -1389,9 +2286,9 @@ function drawCode(scroll) {
     if (hunk && code.has(shownFile)) {
       const lost = hunk.old.length, now = hunk.count;
       const undo = Object.assign(document.createElement('button'), { className: 'revert', onclick: () => revert(shownFile, hunk) });
-      undo.title = undo.ariaLabel = !lost ? `Remove ${now === 1 ? 'this added line' : `these ${now} added lines`} (⌘Z brings ${now === 1 ? 'it' : 'them'} back)`
+      undo.title = undo.ariaLabel = !lost ? `Remove ${now === 1 ? 'this added line' : `these ${now} added lines`} (${keys('⌘Z')} brings ${now === 1 ? 'it' : 'them'} back)`
         : !now ? `Bring back ${lost === 1 ? 'the deleted line' : `${lost} deleted lines`}`
-        : `Revert ${now === 1 ? 'this line' : `these ${now} lines`} to the last commit (⌘Z undoes)`;
+        : `Revert ${now === 1 ? 'this line' : `these ${now} lines`} to the last commit (${keys('⌘Z')} undoes)`;
       row.prepend(undo);
     }
     if (git) {
@@ -1407,13 +2304,16 @@ function drawCode(scroll) {
   placeEditor();
   if (!draft) showTrials();
   else drawnTrials = JSON.stringify(current());  // the slider values aren't painted over typed text
+  colorCode();
   if (!scroll) return;
   const target = $('source').querySelector(scroll);
   $('source').scrollTo({ left: 0, top: target ? target.offsetTop - $('source').offsetTop - $('source').clientHeight / 3 : 0 });
 }
 
-function showCode(file, line) {
-  if (file === shownFile && line === shownLine) return;
+// near: the number of the line, from 0, when it is known; then it is scrolled to again too
+function showCode(file, line, near) {
+  if (file === shownFile && line === shownLine && near === undefined) return;
+  shownNear = near === undefined ? undefined : [line, near];
   [shownFile, shownLine] = [file, line];
   drawCode('.on');
 }
@@ -1424,11 +2324,15 @@ function placeOf(key) {
   return place && { file: place.file, line: place.line, column: place.column, text: place.text, old: place.old, committed: place.committed };
 }
 
+// a value in the code as a number, true is 1; and a number as the code has it, true or false where one of those was
+const sizeNumber = text => ({ true: 1, false: 0 })[text] ?? Number(text);
+const sizeText = (value, old) => old === 'true' || old === 'false' ? String(value !== 0) : String(Number(value.toFixed(6)));
+
 // slider values that the Swift files don't have yet
 function unsaved() {
   return Object.entries(current()).flatMap(([key, value]) => {
     const place = placeOf(key);
-    return place && Number(place.old) !== value ? [{ ...place, new: String(Number(value.toFixed(6))) }] : [];
+    return place && sizeNumber(place.old) !== value ? [{ ...place, new: sizeText(value, place.old) }] : [];
   });
 }
 
@@ -1458,7 +2362,7 @@ function showBar() {
   const draft = code.has(shownFile) && drafts.has(shownFile);
   $('code-bar').hidden = !draft;
   if (!draft) saveFailed = false;
-  $('code-bar').querySelector('span').textContent = saveFailed ? 'Not saved, see the message above' : 'Not saved, ⌘S or click away to save';
+  $('code-bar').querySelector('span').textContent = saveFailed ? 'Not saved, see the message above' : keys('Not saved, ⌘S or click away to save');
 }
 function placeEditor() {
   showBar();
@@ -1483,9 +2387,9 @@ function sizeEditor() {
 }
 // only the lines are painted again, so the textarea keeps its caret
 function repaint() {
-  const rows = editor.value.trimEnd().split('\n').map(text => {
+  const rows = editor.value.trimEnd().split('\n').map((text, i) => {
     const row = document.createElement('div');
-    row.innerHTML = paint(text);
+    row.innerHTML = paint(text, i);
     return row;
   });
   for (const old of $('source').querySelectorAll(':scope > div')) old.remove();
@@ -1497,6 +2401,7 @@ editor.addEventListener('input', () => {
   const file = editor.dataset.file, base = drafts.get(file)?.base ?? code.get(file);
   if (editor.value === base) drafts.delete(file); else drafts.set(file, { base, text: editor.value });
   repaint();
+  colorCode();
   const tab = [...$('files').children].find(b => b.dataset.file === file);
   tab?.classList.toggle('unsaved', drafts.has(file));
   showBar();
@@ -1603,7 +2508,7 @@ function showTrials() {
   for (const place of unsaved()) {
     if (place.file !== shownFile) continue;
     const row = $('source').children[place.line];
-    const number = row.querySelector(`var[data-column="${place.column}"]`);
+    const number = row.querySelector(`:is(var, b)[data-column="${place.column}"]`);
     if (!number) continue;
     row.classList.add('trial');
     row.dataset.file = number.dataset.file = number.textContent;
@@ -1627,9 +2532,10 @@ async function saveNumbers(edits) {
     code.set(edit.file, lines.join('\n'));
     for (const [key, i] of inputs) {
       const place = placeOf(key);
-      if (place?.file === edit.file && place.line === edit.line) i.number.value = i.slider.value = edit.new;
+      if (place?.file === edit.file && place.line === edit.line) i.number.value = i.slider.value = sizeNumber(edit.new);
     }
   }
+  sizeNames.values();
   return true;
 }
 
@@ -1645,23 +2551,25 @@ async function stepHistory(back) {
   const edits = (back ? undo : redo).at(-1); // what was saved in one go
   if (!edits) return;
   notice = '';
-  const saved = edits.lines
+  const saved = edits.renamed ? await stepRename(edits, back) : edits.lines
     ? await saveLines(back ? { ...edits, remove: edits.insert, insert: edits.remove } : edits)
     : await saveNumbers(back ? edits.map(e => ({ ...e, old: e.new, new: e.old })) : edits);
   if (!saved && !notice.includes('changed')) return; // can be tried again
   if (!saved) return back ? keepHistory(undo.slice(0, -1), redo) : keepHistory(undo, redo.slice(0, -1));
   if (back) keepHistory(undo.slice(0, -1), [...redo, edits]);
   else keepHistory([...undo, edits], redo.slice(0, -1));
-  if (edits.lines) { [shownFile, shownLine] = [edits.file, undefined]; return; }  // the code comes back changed
+  if (edits.renamed) return;
+  if (edits.lines) { tester.undone(); [shownFile, shownLine] = [edits.file, undefined]; return; }  // the code comes back changed
   const at = edits.find(e => e.file === shownFile) ?? edits[0];
   [shownFile, shownLine] = [at.file, code.get(at.file).split('\n')[at.line]];
   drawCode('.on');
 }
 
 // lines put back as the last commit had them; one step of the history, like a saved number
-async function saveLines(edit) {
+async function saveLines(edit, done = 'reverted') {
+  notice = '';
   const reply = await post('/lines', edit).catch(() => undefined);
-  if (!reply?.ok) notice = !reply ? "Not reverted, the builder isn't running" : reply.status === 409 ? 'Not reverted, the code changed in the meantime' : 'Not reverted, restart the viewer first';
+  if (!reply?.ok) notice = `Not ${done}, ${!reply ? "the builder isn't running" : reply.status === 409 ? 'the code changed in the meantime' : 'restart the viewer first'}`;
   return !!reply?.ok;
 }
 async function revert(file, hunk) {
@@ -1682,12 +2590,80 @@ function editNumber(number) {
   const shown = number.textContent;
   const old = number.dataset.file ?? shown; // in the file
   const place = { file: shownFile, line: [...$('source').children].indexOf(number.closest('div')), column: Number(number.dataset.column), old };
-  const typed = number.closest('div').textContent.includes(': Double = ');
+  openNumber({
+    place, shown, typed: number.closest('div').textContent.includes(': Double = '),
+    put: input => number.replaceWith(input),
+    back: (input, text) => { number.textContent = text; input.replaceWith(number); },
+    naming: true,
+  });
+}
+
+// a number of the code that isn't a size yet: a button under it to give it a name, there once the server says that it can have one
+function codeName(place, input, done) {
+  const pop = Object.assign(document.createElement('div'), { id: 'code-slider', hidden: true });
+  const button = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Name it…', title: 'Gives this number a name, such as let rounding = 3' });
+  pop.append(button);
+  post('/name', place).then(async reply => { if (reply.ok && pop.isConnected) { pop.look = await reply.json(); pop.hidden = false; put(); } }).catch(() => {});
+  pop.addEventListener('pointerdown', () => { pop.held = true; }, true);
+  button.onclick = async () => { const at = input.getBoundingClientRect(); await done(); nameNumber(place, pop.look, at); };
+  pop.follow = () => {};
+  const put = () => {
+    const at = input.getBoundingClientRect();
+    Object.assign(pop.style, { left: `${Math.max(8, Math.min(at.left - 8, innerWidth - pop.offsetWidth - 8))}px`, top: `${at.bottom + 6}px` });
+  };
+  const release = e => { if (!pop.contains(e.target)) pop.held = false; };
+  addEventListener('pointerup', release, true);
+  $('source').addEventListener('scroll', put);
+  pop.close = () => { pop.remove(); removeEventListener('pointerup', release, true); $('source').removeEventListener('scroll', put); };
+  document.body.append(pop);
+  return pop;
+}
+
+// asks for the name, and whether the same number elsewhere in the struct is the same size
+async function nameNumber(place, look, at) {
+  const element = (tag, props, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
+  const reply = await post('/name', place).catch(() => undefined);  // as it is now, if another number was typed first
+  if (reply?.ok) look = await reply.json();
+  const input = element('input', { value: look.name, ariaLabel: 'Name', spellcheck: false, autocapitalize: 'off' });
+  const slider = element('input', { type: 'checkbox' }), problem = element('p', { className: 'bad', role: 'status', hidden: true });
+  const others = look.others.map(o => ({ place: o.place, box: element('input', { type: 'checkbox' }), text: o.text }));
+  const form = element('form', { id: 'name-it', ariaLabel: 'Name this number' },
+    element('div', {}, input, element('label', { title: 'Writes a var with a range instead of a let' }, slider, ' Slider'), element('button', { type: 'submit', textContent: 'Name it' })),
+    ...(look.known.length ? [element('div', {}, element('span', { textContent: `Or is it ${look.owner}’s` }), ...look.known.map(name => element('button', { type: 'button', textContent: name, onclick() { input.value = name; known(); input.focus(); } })))] : []),
+    ...(others.length ? [element('fieldset', {}, element('legend', { textContent: 'Is it the same size here?' }),
+      ...others.map(o => element('label', {}, o.box, element('small', { textContent: o.place.line + 1 }), element('code', { textContent: o.text, title: o.text }))))] : []), problem);
+  const known = () => { slider.closest('label').hidden = look.known.includes(input.value.trim()); };
+  const close = () => { form.remove(); removeEventListener('pointerdown', outside, true); };
+  const outside = e => { if (!form.contains(e.target)) close(); };
+  form.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  input.oninput = known;
+  let busy = false;
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (busy) return;
+    busy = true;
+    const wrong = await writeShape('/name', { ...place, name: input.value.trim(), slider: slider.checked && !look.known.includes(input.value.trim()), also: others.filter(o => o.box.checked).map(o => o.place) });
+    busy = false;
+    if (!wrong) return close();
+    [problem.textContent, problem.hidden] = [wrong, false];
+  };
+  known();
+  document.querySelector('#name-it')?.remove();
+  document.body.append(form);
+  Object.assign(form.style, { left: `${Math.max(8, Math.min(at.left - 8, innerWidth - form.offsetWidth - 8))}px`, top: `${Math.max(8, Math.min(at.bottom + 6, innerHeight - form.offsetHeight - 8))}px` });
+  addEventListener('pointerdown', outside, true);
+  input.select();
+}
+
+// a number of the code, typed in a field that `put` places and `back` takes away, with the text to show in its place.
+// place: { file, line, column, old }, old as the file has it; typed: it says it is a Double; follow is told what is typed
+function openNumber({ place, shown, typed, put, back, follow, naming }) {
+  const { old } = place;
   const input = Object.assign(document.createElement('input'), { value: shown, inputMode: 'decimal', ariaLabel: `New value for ${shown}` });
-  const fit = () => { input.style.width = `${input.value.length + 2}ch`; if (trying) sketch(true); };
+  const fit = () => { input.style.width = `${input.value.length + 2}ch`; follow?.(input.value); if (trying) sketch(true); };
   const key = [...inputs.keys()].find(k => { const p = placeOf(k); return p?.file === place.file && p.line === place.line; });
   const size = key && inputs.get(key);
-  const pop = !size || size.box ? null : size.choices ? codeChoices(size, input, () => fit()) : codeSlider(size, input, () => fit());
+  const pop = !size && naming ? codeName({ file: place.file, line: place.line, column: place.column }, input, () => close(input.value !== shown)) : !size || size.box ? null : size.choices ? codeChoices(size, input, () => fit()) : codeSlider(size, input, () => fit());
   let open = true;
   editing = true;
   notice = '';
@@ -1695,7 +2671,7 @@ function editNumber(number) {
     const text = input.value.trim().replace(',', '.');
     return old.includes('.') && /^\d+$/.test(text) && !typed ? text + '.0' : text; // else Swift may divide whole numbers
   };
-  const isNumber = text => /^\d{1,6}(\.\d{1,6})?$/.test(text);
+  const isNumber = text => (size?.whole ? /^\d{1,6}$/ : /^\d{1,6}(\.\d{1,6})?$/).test(text);
   // the file with the number as it is now, for the preview; a size's slider that has it already shows it itself
   const attempt = () => {
     const text = written(), lines = code.get(place.file)?.split('\n');
@@ -1715,14 +2691,15 @@ function editNumber(number) {
     const change = keep && text !== old;
     const valid = isNumber(text);
     if (!change || !valid) sketch(true);  // back to the code as it is
-    number.textContent = change && valid ? text : shown;
-    input.replaceWith(number);
+    back(input, change && valid ? text : shown);
     editing = false;
-    if (change && !valid) notice = `"${input.value}" is not a positive number, the code still says ${old}`;
+    if (change && !valid) notice = `"${input.value}" is not a positive ${size?.whole ? 'whole ' : ''}number, the code still says ${old}`;
     if (change && valid) {
       const edit = { ...place, new: text };
+      const line = () => code.get(place.file).split('\n')[place.line], before = line();
+      const highlit = shownFile === place.file && before.trim() === shownLine;
       if (await saveNumbers([edit])) keepHistory([...history.undo, [edit]], []);
-      else number.textContent = shown;
+      if (highlit) { shownLine = line().trim(); shownNear = [shownLine, place.line]; }  // the same line, as it is now
       drawLater = true;
     }
     if (drawLater || !editor.isConnected) { drawLater = false; drawCode(); }
@@ -1745,7 +2722,7 @@ function editNumber(number) {
     fit();
     pop?.follow();
   };
-  number.replaceWith(input);
+  put(input);
   fit();
   trying = attempt;
   input.select();
@@ -1842,8 +2819,12 @@ function markError(error) {
 
 function toggleCode(on) {
   document.body.classList.toggle('no-code', !on);
-  $('toggle-code').textContent = on ? 'Hide code' : 'Show code';
-  $('toggle-code').setAttribute('aria-expanded', on);
+  const button = $('toggle-code'), focused = document.activeElement === button;
+  (on ? $('code') : document.querySelector('main')).prepend(button);  // in the corner of the code, or of the view once the code is hidden
+  if (focused) button.focus();  // moving it drops the focus
+  button.title = on ? 'Hide code' : 'Show code';
+  button.setAttribute('aria-label', button.title);
+  button.setAttribute('aria-expanded', on);
   localStorage.setItem('code', on ? 'on' : 'off');
 }
 $('toggle-code').onclick = () => toggleCode(document.body.classList.contains('no-code'));
@@ -1877,7 +2858,7 @@ grip.ondblclick = () => {
 
 const eye = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20 20 4"/></svg>';
 const fadeRow = $('see-through'); // kept at the foot of the layer card, which is redrawn
-const target = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>';
+const target = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle class="dot" cx="12" cy="12" r="1.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>';
 let drawnLayers;
 // the layer list, title and camera buttons, kept when only sizes change
 function makeLayers(report) {
@@ -1891,7 +2872,7 @@ function makeLayers(report) {
   $('layers').replaceChildren();
   for (const printed of [true, false]) {
     const list = groups.filter(g => g.printed === printed);
-    if (list.length) $('layers').append(Object.assign(document.createElement('h2'), { textContent: printed ? 'Printed' : 'Not printed' }));
+    if (list.length) $('layers').append(Object.assign(document.createElement('h2'), { textContent: printed ? 'Parts' : 'Reference', title: printed ? '' : 'Only shown, not made: bought or existing parts, .ghost() in the code' }));
     for (const g of list) {
       const row = Object.assign(document.createElement('div'), { className: 'layer' });
       const show = Object.assign(document.createElement('button'), { className: 'eye', innerHTML: eye });
@@ -1910,16 +2891,36 @@ function makeLayers(report) {
       g.picker.onchange = g.picker.onblur = () => { if (choosing) pickColor(g, g.picker.value, true); };
       swatch.append(g.picker);
       g.swatch = swatch;
-      g.slider = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 1, step: 0.01, value: g.clear, title: 'Transparency', ariaLabel: `${g.label}, transparency` });
-      g.slider.oninput = () => { g.clear = Number(g.slider.value); drawSelection(); };
-      g.alone = Object.assign(document.createElement('button'), { className: 'alone', innerHTML: target, title: `Only ${g.label}`, ariaLabel: `Show only ${g.label}` });
+      g.slider = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 1, step: 0.01, value: 1 - g.clear, title: 'Opacity', ariaLabel: `${g.label}, opacity` });
+      g.slider.oninput = () => { g.clear = 1 - Number(g.slider.value); drawSelection(); };
+      g.alone = Object.assign(document.createElement('button'), { className: 'alone', innerHTML: target, ariaLabel: `Isolate ${g.label}` });
       g.alone.onclick = () => isolate({ layer: g.label });
-      row.append(show, swatch, Object.assign(document.createElement('span'), { textContent: g.label }), g.alone, g.slider);
+      const name = Object.assign(document.createElement('span'), { textContent: g.label });
+      name.ondblclick = () => {
+        const mine = pieces.filter(p => p.group === g), at = name.getBoundingClientRect();
+        if (mine.length === 1) renamer.open(mine[0].name, at);
+        else renamer.tell('Several parts are in this row. To rename one, right-click it on the model', at);
+      };
+      // selected as on the model, for its code or the Delete key
+      name.onclick = () => {
+        const mine = pieces.filter(p => p.group === g);
+        if (mine.length !== 1) return;
+        select(mine[0].name);
+        if (g.file) showCode(g.file, g.find);
+      };
+      row.oncontextmenu = e => {
+        const mine = pieces.filter(p => p.group === g);
+        if (mine.length !== 1) return;
+        e.preventDefault();
+        openMenu(mine[0].name, e);
+      };
+      row.append(g.alone, swatch, name, show, g.slider);
       g.row = row;
+      row.dataset.label = g.label;
       $('layers').append(row);
     }
   }
-  $('layers').append(fadeRow);
+  $('layers').append(fadeRow, addButton);
   drawIsolation();
   // views along an axis name a cube face, the first is the home button, the rest stay buttons
   cubeLabels = ['Right', 'Left', 'Top', 'Bottom', 'Front', 'Back'];
@@ -1937,8 +2938,11 @@ function makeLayers(report) {
   })));
 }
 
-$('clear').oninput = () => {
-  for (const g of groups.filter(g => g.printed)) g.clear = g.slider.value = Number($('clear').value);
+$('opacity').oninput = () => {
+  for (const g of groups.filter(g => g.printed)) {
+    g.slider.value = $('opacity').value;
+    g.clear = 1 - Number(g.slider.value);
+  }
   drawSelection();
 };
 $('explode').oninput = $('cut').oninput = $('axis').onchange = arrange;
@@ -1956,26 +2960,23 @@ for (const button of $('axis').querySelectorAll('button')) button.onclick = () =
 // the folders of the package, to switch model: the start page takes the port, compiles the other one and becomes its viewer,
 // while this page stays and then shows the new model
 let switching = false;
-let modelFolder = '';
+let modelFolder = '', topFolder = '', topPath = '';
 const others = new Map(); // files outside the model, by path: read-only
 async function drawFolders() {
   const { current, top, changes } = await (await fetch('/folders')).json();
   if (!top) return;
   modelFolder = current;
-  const here = current === top.path ? [] : current.slice(top.path.length + 1).split('/');
-  $('folders').querySelector('summary').textContent = [top.name, ...here].join(' / ');
-  $('folders').querySelector('.tree')?.remove();
-  $('folders').append(folderTree({ ...top, children: [top] , files: [] }, { current, folder: switchTo, file: openFile }));
+  topFolder = top.name;
+  topPath = top.path;
+  $('side-files').replaceChildren(folderTree({ ...top, children: [top] , files: [] }, { current, folder: switchTo, file: openFile }));
   markGit(changes);
-  $('folders').hidden = false;
-  $('folders').open = localStorage.getItem('code2cad.folders') !== 'closed';
-  $('folders').ontoggle = () => localStorage.setItem('code2cad.folders', $('folders').open ? 'open' : 'closed');
+  offer('files');
 }
 // uncommitted files, and the folders they're in, marked in the tree
 const gitNames = { M: 'Changed', A: 'Added', U: 'Not in git yet', D: 'Deleted' };
 function markGit(changes) {
   const paths = Object.keys(changes ?? {});
-  for (const node of $('folders').querySelectorAll('[data-path]')) {
+  for (const node of $('side-files').querySelectorAll('[data-path]')) {
     const path = node.dataset.path;
     const letter = changes?.[path] ?? (paths.some(p => p.startsWith(path + '/')) ? '•' : null);
     if (letter) node.dataset.git = letter; else delete node.dataset.git;
@@ -1983,7 +2984,7 @@ function markGit(changes) {
   }
 }
 async function refreshGit() {
-  if ($('folders').hidden || switching) return;
+  if (sideButton('files').hidden || switching) return;
   const reply = await fetch('/folders').catch(() => undefined);
   if (reply?.ok) markGit((await reply.json()).changes);
 }
@@ -1998,13 +2999,13 @@ async function openFile(path, folder) {
   if (folder?.model && folder.path !== modelFolder) return switchTo(folder, path);
   const reply = await fetch('/file?path=' + encodeURIComponent(path));
   if (!reply.ok) return;
-  const top = $('folders').querySelector('summary').textContent.split(' / ')[0];
+  const top = topFolder;
   others.clear();
   others.set(path, { text: await reply.text(), label: path.includes(`/${top}/`) ? path.slice(path.indexOf(`/${top}/`) + top.length + 2) : name });
   showCode(path);
 }
 function markTreeFile() {
-  for (const b of $('folders').querySelectorAll('.file')) {
+  for (const b of $('side-files').querySelectorAll('.file')) {
     const on = b.dataset.path === shownFile || b.dataset.path === `${modelFolder}/${shownFile}`;
     on ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current');
   }
@@ -2013,6 +3014,7 @@ async function switchTo(folder, file) {
   if (switching || folder.path === modelFolder) return;
   if (unsaved().length && !confirm('Sizes not saved to code will be lost. Open another model?')) return;
   switching = true;
+  notice = '';
   clearTimeout(writeTimer);
   freeze(true);
   loading(`Opening ${folder.name}…`);
@@ -2023,26 +3025,80 @@ async function switchTo(folder, file) {
   for (const name of [...drafts.keys()]) if (!(await saveDraft(name))) return stay();  // its message says why
   while (busy) await new Promise(r => setTimeout(r, 50));  // a poll under way would draw the old model again
   loading(`Opening ${folder.name}…`);
-  if (!(await post('/open', { path: folder.path }).catch(() => undefined))?.ok) {
-    notice = `Can't open ${folder.name}`;
+  const reply = await post('/open', { path: folder.path }).catch(() => undefined);
+  if (!reply?.ok) {
+    notice = `Can't open ${folder.name}${!reply ? ", the builder isn't running" : reply.status === 400 ? '' : `: ${await reply.text()}`}`;
     return stay();
   }
+  const { name = folder.name, same } = await reply.json();  // a folder above models opens one of them
+  if (same) { stay(); return drawFolders(); }  // the model shown, in a tree that starts at the folder
   message([['note', 'The first time a project is opened takes a minute or two.']]);
   const error = await opened(modelFolder);
   if (error) {  // it doesn't compile: the start page has the port, so it is asked for the model that was open
     notice = `Can't open ${folder.name}: ${error}`;
     message([['bad', notice]]);
     loading('Going back to the open model…');
-    if (!(await post('/launch/open', { path: modelFolder }).catch(() => undefined))?.ok || await opened()) return location.reload();
+    if (!(await post('/launch/open', { path: modelFolder, top: topPath }).catch(() => undefined))?.ok || await opened()) return location.reload();
     if (isolated) post('/focus', { parts: pieces.filter(seen).map(p => p.name) });
     return stay();
   }
   forget();
-  $('title').textContent = folder.name;
+  $('title').textContent = name;
   stay();
   await drawFolders();
   if (file) openFile(file);
 }
+// the Open menu: the Mac's folder picker, asked by the server, and the projects opened before
+function showOpenMenu(on) {
+  $('open-menu').hidden = !on;
+  $('open').setAttribute('aria-expanded', on);
+}
+$('open').onclick = async () => {
+  if (!$('open-menu').hidden) return showOpenMenu(false);
+  const at = $('open').getBoundingClientRect(), menu = $('open-menu');
+  $('open-recent').replaceChildren();
+  showOpenMenu(true);
+  menu.style.left = `${Math.max(8, Math.min(at.left, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${at.bottom + 4}px`;
+  $('open-folder').focus();
+  const reply = await fetch('/recent').catch(() => undefined);
+  const recent = reply?.ok ? await reply.json() : [];
+  if (!recent.length) return;
+  $('open-recent').replaceChildren(Object.assign(document.createElement('strong'), { textContent: 'Recent' }), ...recent.map(p => {
+    const button = Object.assign(document.createElement('button'), { title: p.path, onclick: () => { showOpenMenu(false); switchTo(p); } });
+    button.setAttribute('role', 'menuitem');
+    // the path is cut at its start when it's long, its end tells projects apart; the marks keep its slashes in place
+    button.append(thumbnail(p.path), Object.assign(document.createElement('span'), { textContent: p.name }),
+      Object.assign(document.createElement('span'), { textContent: `\u200e${p.path.slice(0, p.path.lastIndexOf('/')) || '/'}\u200e`, className: 'where' }));
+    return button;
+  }));
+};
+for (const key of document.querySelectorAll('kbd')) key.textContent = keys(key.textContent);
+if (!isMac) {
+  $('reveal').querySelector('span').textContent = 'Show in the file manager';
+  $('open-folder').setAttribute('aria-keyshortcuts', 'Control+O');
+}
+let askingFolder = false;
+async function chooseFolder() {
+  showOpenMenu(false);
+  if (switching || askingFolder) return;
+  askingFolder = true;
+  const reply = await post('/open/choose', {}).catch(() => undefined);
+  askingFolder = false;
+  if (!reply?.ok) {
+    notice = !reply ? "Can't open a folder, the builder isn't running" : 'Restart the viewer to open a folder';
+    return poll();
+  }
+  const { path, problem } = await reply.json();
+  if (problem) { notice = problem; return poll(); }
+  if (path) switchTo({ path: path.replace(/(.)\/$/, '$1'), name: path.split('/').filter(Boolean).pop() ?? '/' });
+}
+$('open-folder').onclick = chooseFolder;
+addEventListener('keydown', e => {
+  if (!(isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'o') return;
+  e.preventDefault();
+  if (!e.repeat) chooseFolder();
+});
 // the page follows the viewer on its port again, showing the same model or a new one
 function stay() {
   switching = false;
@@ -2050,7 +3106,7 @@ function stay() {
   poll();
 }
 function freeze(on) {
-  for (const part of [$('sizes'), document.querySelector('aside footer'), $('code')]) part.inert = on;
+  for (const part of [$('side-sizes'), $('side-checks'), $('side-tests'), document.querySelector('aside footer'), $('code')]) part.inert = on;
 }
 // waits for the start page to become a viewer, of another model than `from`; gives the error if the model doesn't compile
 async function opened(from) {
@@ -2070,11 +3126,22 @@ async function opened(from) {
 }
 // everything about the model that was open, as on a fresh page; the layout, the tree and the page's own settings stay
 function forget() {
-  $('menu').hidden = $('file-menu').hidden = true;
+  $('menu').hidden = $('file-menu').hidden = $('add-menu').hidden = true;
+  renamer.close();
+  newNames = [];
+  added = undefined;
+  bevel.stop();
+  hole.stop();
+  mover.stop();
+  moves = [];
+  newFiles.clear();
   picker.clear();
   picker.say('');
+  compared.clear();
   hideSketch();
   [sketchable, sketchAgain] = [true, false];
+  drawn.clear();
+  drawnShown = drawnTurn;  // an answer on its way is the old model's
   pieces.forEach(removePiece);
   pieces = [];
   fitShapes.forEach(g => g.dispose());
@@ -2083,13 +3150,15 @@ function forget() {
   needs = [];
   view = { reads: {}, colors: { parts: {}, layers: {}, sizes: {} }, places: {}, requirements: { summary: '', details: {} } };
   codeColors = [];
+  tester.reset();
   choosing = isolated = selected = size = asked = asking = undefined;
   found.clear();
   pointing = allSizes = false;
   groups = [];
   drawnLayers = undefined;
   $('layers').replaceChildren(fadeRow);
-  $('clear').value = $('explode').value = 0;
+  $('opacity').value = 1;
+  $('explode').value = 0;
   $('cut').value = 0.5;
   $('axis').querySelector('[data-axis=""]').click();
   flipped = false;
@@ -2097,6 +3166,9 @@ function forget() {
   inputs.clear();
   openAdvanced.clear();
   $('sizes').replaceChildren();
+  drawConstants([]);
+  maker.clear();
+  sizeNames.clear();
   definitions = lastSeen = shownId = undefined;
   edited = waiting = holding = false;
   shown = {};
@@ -2104,6 +3176,7 @@ function forget() {
   gitLines = new Map();
   drafts.clear();
   others.clear();
+  asker.reset();
   codeVersion = shownFile = shownLine = wrong = typingAt = undefined;
   editing = drawLater = typed = saveFailed = false;
   delete editor.dataset.file;

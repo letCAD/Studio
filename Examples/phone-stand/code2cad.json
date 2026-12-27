@@ -1,6 +1,0 @@
-{
-  "title": "Phone stand",
-  "layers": [
-    { "label": "Stand", "color": "#4f9d84", "code": ["PhoneStand.swift", "struct PhoneStand"], "parts": ["stand"] }
-  ]
-}

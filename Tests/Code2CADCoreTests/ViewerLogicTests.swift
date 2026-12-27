@@ -22,7 +22,7 @@ private let model = """
         var color = "#e8994a"
 
         var body: some Solid {
-            Cylinder(d: diameter, h: height).rounded(0.4, edges: .top)
+            Cylinder(d: diameter, h: height).fillet(0.4, edges: .top)
         }
     }
 
@@ -75,6 +75,14 @@ private let model = """
         #expect(places["body.length"]?.old == "40")
     }
 
+    @Test func aSizeWithoutATypeIsWrittenToo() throws {
+        let hunk = GitHunk(at: 1, count: 1, old: ["    var side: Double = 30"])
+        let places = SizePlaces.find(texts: ["Cube.swift": "struct Cube {\n    var side = 34\n}"], sizes: [(key: "side", owner: "Cube", field: "side")], hunks: ["Cube.swift": [hunk]])
+        #expect(places["side"]?.committed == 30 && places["side"]?.text == "var side =")
+        let edits = SizePlaces.unsaved(values: ["side": 34.5], standard: ["side": 34], places: places)
+        #expect(edits == [NumberEdit(file: "Cube.swift", line: 1, column: 15, old: "34", new: "34.5")])
+    }
+
     @Test func theLastCommitsValueComesFromGit() {
         let hunk = GitHunk(at: 9, count: 1, old: ["    var height: Double = 3"])
         let places = SizePlaces.find(texts: ["Model.swift": model], sizes: sizes, hunks: ["Model.swift": [hunk]])
@@ -88,6 +96,26 @@ private let model = """
         #expect(edits == [NumberEdit(file: "Model.swift", line: 9, column: 25, old: "2.5", new: "3.123457")])
         #expect(numberText(12) == "12")
         #expect(numberText(2.1) == "2.1")
+    }
+
+    @Test func anIntIsOnlyWrittenWhole() {
+        let sizes = [(key: "rows", owner: "Bin", field: "rows")]
+        let hunk = GitHunk(at: 1, count: 1, old: ["    var rows = 3.35  // 1...5"])  // the last commit had it as a Double
+        let places = SizePlaces.find(texts: ["Bin.swift": "struct Bin {\n    var rows: Int = 2  // 1...5\n}"], sizes: sizes, hunks: ["Bin.swift": [hunk]])
+        #expect(places["rows"]?.old == "2" && places["rows"]?.committed == 3)
+        #expect(SizePlaces.unsaved(values: ["rows": 3.6], standard: ["rows": 2], places: places).map(\.new) == ["4"])
+        #expect(SizePlaces.unsaved(values: ["rows": 2.2], standard: ["rows": 2], places: places).isEmpty)
+    }
+
+    @Test func aSwitchIsWrittenAsTrueOrFalse() {
+        let sizes = [(key: "round", owner: "Cube", field: "round"), (key: "open", owner: "Cube", field: "open")]
+        let code = "struct Cube {\n    var round = true  // toggle\n    var open: Bool = false\n}"
+        let hunk = GitHunk(at: 1, count: 1, old: ["    var round = 0  // toggle"])  // the last commit had it as a number
+        let places = SizePlaces.find(texts: ["Cube.swift": code], sizes: sizes, hunks: ["Cube.swift": [hunk]])
+        #expect(places["round"]?.old == "true" && places["round"]?.committed == 0 && places["open"]?.committed == 0)
+        #expect(SizePlaces.unsaved(values: ["round": 1, "open": 0], standard: ["round": 0, "open": 1], places: places).isEmpty)
+        let edits = SizePlaces.unsaved(values: ["round": 0, "open": 1], standard: ["round": 1, "open": 0], places: places)
+        #expect(edits == [NumberEdit(file: "Cube.swift", line: 2, column: 21, old: "false", new: "true"), NumberEdit(file: "Cube.swift", line: 1, column: 16, old: "true", new: "false")])
     }
 
     @Test func negativeSizesAreReadWithTheirSign() throws {
@@ -105,6 +133,14 @@ private let model = """
         let places = SizePlaces.find(texts: ["Recess.swift": code], sizes: sizes)
         let edits = SizePlaces.unsaved(values: ["recess.across": -15], standard: ["recess.across": -20], places: places)
         #expect(edits == [NumberEdit(file: "Recess.swift", line: 1, column: "    var across: Double = ".utf16.count, old: "-20", new: "-15")])
+        #expect(edits.map(\.swapsValues) == [true])
+    }
+
+    @Test func onlyNumbersAreSwappedForNumbers() {
+        func swaps(_ old: String, _ new: String) -> Bool { NumberEdit(file: "A.swift", line: 0, column: 0, old: old, new: new).swapsValues }
+        #expect(swaps("15", "-20") && swaps("-20", "15") && swaps("-0.5", "-1.25") && swaps("2", "3.5"))
+        #expect(!swaps("15", "--20") && !swaps("15", "-") && !swaps("15", "- 20") && !swaps("side", "3") && !swaps("3", "f()") && !swaps("3", "1234567"))
+        #expect(swaps("true", "false") && swaps("false", "true") && !swaps("true", "0") && !swaps("1", "true") && !swaps("true", "f()"))
     }
 }
 
@@ -220,23 +256,35 @@ private let model = """
         #expect(FitList.summary(fits, gap: 0.05, buildGap: 0.2, reach: 1).text == "1 overlap")
         #expect(FitList.summary(fits, gap: 5, buildGap: 0.2, reach: 1).gap == 1)
     }
+
+    // the quick check knows how deep, not how much
+    @Test func overlapsOfTheQuickCheckSayHowDeep() {
+        let fits = [
+            FitList.Fit(a: "cap", b: "body", kind: "overlap", distance: 0, volume: 0, depth: 0.5),
+            FitList.Fit(a: "lid", b: "body", kind: "touch", distance: 0, volume: 0, depth: 0.1),
+        ]
+        let summary = FitList.summary(fits, gap: nil, buildGap: 0.2, reach: 1)
+        #expect(summary.items.map(\.amount) == ["0.50 mm deep", "touching"])
+        #expect(summary.items.map(\.kind) == ["overlap", "close"])
+        #expect(summary.items[1].title.hasPrefix("Touching, or in each other by 0.10 mm"))
+    }
 }
 
 @Suite struct EdgeRuleTests {
     @Test func theRuleGoesIntoTheCallsEdges() throws {
-        let caret = model.utf16Offset(of: model.range(of: "rounded(0.4")!.upperBound)
+        let caret = model.utf16Offset(of: model.range(of: "fillet(0.4")!.upperBound)
         let call = try #require(EdgeRules.call(in: model, at: caret))
         #expect(call.line == 17)
         let edit = EdgeRules.edit(model, rule: ".top.and(.circles)", call: call.start, selection: [caret, caret])
-        #expect(apply(edit, model).contains(".rounded(0.4, edges: .top.and(.circles))"))
+        #expect(apply(edit, model).contains(".fillet(0.4, edges: .top.and(.circles))"))
     }
 
     @Test func aCallWithoutEdgesGetsThemLast() throws {
-        let text = "Box(10)\n    .rounded(2)  // \"é\" (\n"
+        let text = "Box(10)\n    .fillet(2)  // \"é\" (\n"
         #expect(EdgeRules.call(in: text, at: 1) == nil)  // on another line
         #expect(EdgeRules.call(in: text, at: 20)?.start == 12)
         let edit = EdgeRules.edit(text, rule: ".vertical", call: 12, selection: [0, 0])
-        #expect(apply(edit, text) == "Box(10)\n    .rounded(2, edges: .vertical)  // \"é\" (\n")
+        #expect(apply(edit, text) == "Box(10)\n    .fillet(2, edges: .vertical)  // \"é\" (\n")
     }
 
     @Test func withoutACallItGoesAtTheCaret() {
@@ -261,7 +309,7 @@ private let model = """
             case top, bottom, vertical
         }
         extension Solid {
-            public func rounded(_ radius: Double, edges: Edges = .all) -> some Solid { self }
+            public func fillet(_ radius: Double, edges: Edges = .all) -> some Solid { self }
             public var volume: Double { 0 }
         }
         """
@@ -270,7 +318,7 @@ private let model = """
         let symbols = Completion.symbols([library])
         #expect(symbols.globals.map(\.shown) == ["Cylinder", "Cylinder(d: Double, h: Double, center: Bool)", "Cylinder(d: Double, h: Double)", "Edges"])
         #expect(symbols.globals[2].insert == "Cylinder(d: ${d}, h: ${h})")
-        #expect(symbols.members.map(\.name).sorted() == ["bottom", "rounded", "rounded", "top", "vertical", "volume"])
+        #expect(symbols.members.map(\.name).sorted() == ["bottom", "fillet", "fillet", "top", "vertical", "volume"])
     }
 
     @Test func whatFitsAtTheCaret() throws {
@@ -279,7 +327,7 @@ private let model = """
         let answer = try #require(Completion.suggest(text, caret: text.utf16.count, texts: [text], symbols: symbols))
         #expect(answer.from == 8)
         #expect(answer.entries.first?.name == "Cylinder")
-        let member = "x.rounded(1, edges: .t"
+        let member = "x.fillet(1, edges: .t"
         let types = try #require(Completion.suggest(member, caret: member.utf16.count, texts: [member], symbols: symbols))
         #expect(types.entries.first?.name == "top")
         #expect(Completion.suggest("// Cyl", caret: 6, texts: [], symbols: symbols) == nil)  // not in a comment
@@ -302,6 +350,8 @@ private let model = """
         #expect(found.map(\.name) == ["body"])
         #expect(found[0].moves == false)
         #expect(found[0].positions.count == 4824)  // as the page found it
+        #expect(found[0].travel.count == 4824 / 9 && found[0].travel.compactMap(\.self).allSatisfy { abs(abs($0) - 2) < 1e-6 })  // the end went 2 mm
+        #expect(found[0].travel.contains { $0 != nil })
     }
 
     @Test func aPartThatOnlyMovesIsShownMoving() {
@@ -322,6 +372,10 @@ private let model = """
 
     @Test func glslAsTheBrowserHadIt() throws {
         let compiled = SketchShader.compile(try JSONDecoder().decode(SketchNode.self, from: Data(tree.utf8)))
+        for empty in [#"{"op":"extrude","points":[],"h":5}"#, #"{"op":"revolve","points":[]}"#, #"{"op":"loft","z":[0,5],"sections":[[],[]]}"#] {
+            let nothing = SketchShader.compile(try JSONDecoder().decode(SketchNode.self, from: Data(empty.utf8)))
+            #expect(nothing.numbers.allSatisfy(\.isFinite) && nothing.source.contains("return 1e5;"))
+        }
         #expect(compiled.source == "float n1(vec3 p) {\n  return sdBox(xf(0, p), vec3(U[3].x, U[3].y, U[3].z), vec3(U[3].w, U[4].x, U[4].y));\n}\n"
             + "float n3(vec3 p) {\n  return sdCylinder(xf(5, p), U[8].x, U[8].y, U[8].z, U[8].w);\n}\n"
             + "float n0(vec3 p) {\n  float d = n1(p); return d > 0.5 ? d : max(d, -n3(p));\n}\nfloat shape(vec3 p) { return n0(p); }")
@@ -336,6 +390,15 @@ private let model = """
         #expect(metal.source.contains("sdBox(xf(U, 0, p), float3(U[3].x, U[3].y, U[3].z)"))
         #expect(metal.source.hasSuffix("float shape(float3 p, constant float4* U) { return n0(p, U); }"))
         #expect(!metal.source.contains("vec"))
+    }
+}
+
+@Suite struct RequirementTextTests {
+    @Test func aQuickCheckThatCantTellDoesNotPass() {
+        #expect(RequirementText.detail(status: "unsure", check: "gap", measured: 0.402, note: nil, spots: []) == "Nearest about 0.4 mm, too close to tell. Check measures it exactly")
+        #expect(RequirementText.summary([("met", "gap"), ("unsure", "gap"), ("drives", nil)]) == "1 too close to tell")
+        #expect(RequirementText.summary([("failed", "gap"), ("unsure", "gap")]) == "1 not met")
+        #expect(RequirementText.summary([("met", "gap"), ("met", "wall")]) == "all 2 met")
     }
 }
 

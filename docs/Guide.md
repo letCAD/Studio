@@ -5,16 +5,36 @@ Back to the [README](../README.md).
 ## What you get
 
 - A slider for every size you mark, a draft in a few seconds, then the exact model
-- Colours in the code too, `var color: Color = "#e8994a"`, changed with a colour picker without a rebuild
-- Click an edge or a face to get its rule: with the caret in a `.rounded` or `.chamfered`, ⌥-click the model and the call gets the shortest rule that takes those edges, such as `.of("hole").at(.top)`, written by what the edges are so it still takes them when the sizes change
+- Colours in the code too, `let color = "#e8994a"`, changed with a colour picker without a rebuild
+- Click an edge or a face to get its rule: with the caret in a `.fillet` or `.chamfer`, ⌥-click the model and the call gets the shortest rule that takes those edges, such as `.of("hole").at(.top)`, written by what the edges are so it still takes them when the sizes change
 - The code next to the model: click a part to see its code, click a number to change it. Moving a slider writes its value into your Swift file when you let go, so git shows the file as changed (⌘Z undoes)
-- Saving a Swift file rebuilds the model, with the first compile error shown on the page
+- Double-click a part's name in the list, or right-click it, to rename it: its struct, its file, `code2cad.json`, `simulation.json` and the `requirement` marks change with it (⌘Z undoes it all)
+- **+** in the list of parts, or a right-click beside the model, adds a cube or a cylinder beside the model: a Swift file with sliders for its sizes, and a line in the assembly, which is made if there is none (⌘Z takes it away again)
+- Right-click a part and choose Use as reference only: it's still shown and the others are checked against it, but it isn't something you make. Make this part turns it back. It writes or takes away `.ghost()` on its line in the assembly
+- Right-click a part and choose Duplicate or Mirror: a second line in the assembly, `Post().offset(x: 32)` or `Post().offset(x: 12).mirrored(.x)`, made by the same struct, so both change together. Repeat… draws the copies on the model before it writes them at the end of the part's line: four corners, `.at(Pattern.corners(width - 16, 44))`, a row, `.at(Pattern.row(3, spacing: 20))`, or around the middle, `.repeated(6)`. From a post in a corner, it works out the other three, also from formulas. The sizes can be numbers or formulas with the assembly's own. For the corners and rows it adds letCAD's Parts to `Package.swift` where the model doesn't use it yet, and a model of one solid gets an assembly (⌘Z undoes it all)
+- Right-click a part and choose Delete, or select it and press ⌫: its lines in the assembly, its struct with its file, and its name in `code2cad.json`, `simulation.json` and the requirements go in one step, and ⌘Z brings all of it back. Of several on lines of their own only that one goes. A part that other code still uses stays, and the viewer shows where that is
+- The chamfer and round icons under the list of parts, or the keys C and F (for fillet): click an edge or a face, ⇧-click for more, double-click for the whole part, then Enter. It writes `.chamfer(chamfer, edges: …)` in the part's code and gives it a slider, `var chamfer = 1`; rounding writes `.fillet(rounding, edges: …)`. Untick Variable for the number itself (⌘Z undoes)
+- The hollow icon beside them, or the key H: click the face to leave open, ⇧-click for more, and give the wall. It writes `.hollow(wall: wall, open: .top)`; `Closed inside` leaves none open. Rounded or chamfered edges can make it fail, so hollow first, then round
+- Click a number in the code and choose Name it: the 3 of `.fillet(3)` becomes `rounding`, with `let rounding = 3` beside the struct's other sizes, or a `var` with a slider. When the struct has the same number elsewhere, tick the places where it is the same size. When a size of it has that value already, choose that one (⌘Z undoes)
+- The hole icon beside them: click a surface, drag the hole into place, then Enter. It is a round hole, a screw's clearance hole, a USB-C opening, a slot or a rectangle, and it writes `.cut(on: .front, from: .bottom) { USBC.cutout().at(y: 6) }` in the part's code; the next one on that side goes in the same cut. It stops at the middle of the side and at every half millimetre, and x and y take any number. `from` says what they are measured from, so what stays when the part gets larger. Through this wall leaves the one behind it whole. A round hole gets a slider, `var hole = 5`, unless you untick Variable. For screws and USB-C it adds letCAD's Parts to `Package.swift` where the model doesn't use it yet (⌘Z undoes it all). On a round wall it goes straight in from the front, back, left or right; sloped faces are cut in the code
+- The move icon beside them: drag a part to slide it along the side you took it by, or click it and pull an arrow to move it one way. It stops where it touches another part, where it is in line or centred with one, and at round numbers in the code; hold ⌥ to move it freely. Letting go writes it in the assembly, `Lid().offset(z: 20)`. A size keeps its name, so `z: wall` becomes `z: wall + 5`, and what comes to 0 goes. What is in a container moves with it. A part placed by a loop, or in something that is turned, is moved in the code (⌘Z undoes)
+- The x and π icons under those name the sizes on the model: x each size with a slider beside the surfaces it changes, `radius = 20`, and π each `let`, with the requirements. Click a name to change its value, or pull its arrow. With a part selected, only what changes that part is named
+- Saving a Swift file rebuilds the model, with the first compile error shown on the page; when only numbers changed, it doesn't wait for the compile
 - Thin lines along the parts' edges over the shaded faces, as CAD apps draw them, fainter where a fillet runs into its face
-- Pink marks on what a size changes, layers with transparency, a section cut, an exploded view, STL export
-- Checks: each part is one valid, watertight solid, and the pairs you list don't overlap
-- Requirements written in the code, such as a thinnest wall or the room around a battery, listed above the sliders with ✓ or ✗ after each exact build, and ✗ fails `c2c build` and CI
+- While you drag a size, a faint outline of the old shape, and the overall size and volume before and after
+- Pink marks on what a size changes, layers with an opacity slider, a section cut, an exploded view, STL export
+- Checks: each part is one valid, watertight solid, and no two parts overlap
+- A part or a change described in words, written by the AI model you choose with your own key, see [Ask](#ask)
+- Tests of how far a part bends when it is pressed or pinched, set up by clicking the model, see [Tests](#tests)
+- Requirements written in the code, such as a thinnest wall or the room around a battery, listed with ✓ or ✗ after each exact build, first under Constants in the browser and above the sliders in the Mac app, and ✗ fails `letcad build` and CI
 
 ## Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/letCAD/Studio/main/install.sh | sh
+```
+
+[The script](../install.sh) downloads Studio to `~/letCAD-Studio`, or to `STUDIO_DIR` (`curl … | STUDIO_DIR=~/elsewhere sh`), runs `make install` and `make launcher` there, and adds `~/.local/bin` to your PATH if it isn't in it. On a Mac without Swift it opens Apple's installer for the command line tools and waits for it. On Linux it needs Swift 6.3 or later, which [swift.org](https://www.swift.org/install/linux/) has: Swift 6.2 makes programs there that crash on a part that holds others. Run it again to update.
 
 With Homebrew:
 
@@ -31,22 +51,28 @@ cd Studio
 make install
 ```
 
-`make install` links `c2c` into `~/.local/bin` (`make install PREFIX=/usr/local` for another place) and keeps using the clone, so `git pull` and `make install` again to update, and keep the folder where it is. `make uninstall` removes the link.
+`make install` links `letcad` into `~/.local/bin` (`make install PREFIX=/usr/local` for another place) and keeps using the clone, so `git pull` and `make install` again to update, and keep the folder where it is. `make uninstall` removes the link and the app below. `c2c`, the first name of the command, still works too.
 
-Either way you get the `c2c` command. It needs Swift 6.2 or later (Xcode 26 or its command line tools), because it compiles the project you open.
+`make launcher` puts letCAD Studio in `~/Applications`: an app that starts Studio without a terminal and opens the page to choose a model, with the examples, in your browser. Click its Dock icon to open the page again; quitting it stops Studio. On Linux it is among your desktop's applications and runs in a terminal window; closing that stops Studio.
+
+Either way you get the `letcad` command. It needs Swift 6.2 or later on a Mac (Xcode 26 or its command line tools) and 6.3 or later on Linux, because it compiles the project you open.
 
 ## Use
 
 ```bash
-c2c
+letcad
 ```
 
-opens your browser at http://localhost:8787. Inside a project it shows the project. Anywhere else it shows a page to choose one: a folder picker, your recent projects, or a path to paste. Any folder or file inside a project works. If another model is already shown on that port, it uses the next free one; the same model just opens again. The first time a project is opened takes a minute or two, to compile OpenCascade.
+opens your browser at http://localhost:8787. Inside a project it shows the project. Anywhere else it shows a page to choose one: a folder picker, your recent projects, or a path to paste. Any folder or file inside a project works. With a project open, **Open** at the top left does the same in the same tab: Open folder… (⌘O, or Ctrl+O on Linux) or a recent project. A folder that holds several models opens the one used last, and the files panel shows the others. Each model there, and each recent project, has a small picture of its last build beside its name, to tell them apart before opening one; a project that was never built has an icon. If another model is already shown on that port, it uses the next free one; the same model just opens again. The first time a project is opened takes a minute or two, to compile OpenCascade.
 
-- `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
-- `c2c build [project] [folder] [--params file] [--draft]`: writes the STL files to `project/out/stl`, the 3MF files to `project/out/3mf` and the STEP files to `project/out/step`, and runs the checks, without the viewer. Bought parts go in a `reference/` folder in `stl` and `step`, they have no 3MF since they aren't printed, and a draft writes no 3MF or STEP. `project/out/plate.3mf` has every printed part for a slicer: each an object with the part's name and colour, side by side and standing on the bed the way up it is modelled, so turn and arrange them in the slicer. The lines the viewers draw along the edges are in `project/out/edges`. It also writes `project/out/assembly.step`, the whole model for a CAD app: one assembly named after the model's `title`, every part an instance named after it and in the colour the viewer paints it (a colour in the code, then `code2cad.json`'s for the part, then its layer's), and the bought parts in a `reference` sub-assembly. It is in millimetres, as AP214 like the part STEPs, since OCCTSwift doesn't write AP242 yet. A focused build, of only some parts, writes none
+- `letcad [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
+- `letcad build [project] [folder] [--params file] [--draft]`: writes the STL files to `project/out/stl`, the 3MF files to `project/out/3mf` and the STEP files to `project/out/step`, and runs the checks, without the viewer. Reference parts, `.ghost()` in the code, go in a `reference/` folder in `stl` and `step`, they have no 3MF since they aren't printed, and a draft writes no 3MF or STEP. `project/out/plate.3mf` has every printed part for a slicer: each an object with the part's name and colour, side by side and standing on the bed the way up it is modelled, so turn and arrange them in the slicer. The lines the viewers draw along the edges are in `project/out/edges`. It also writes `project/out/assembly.step`, the whole model for a CAD app: one assembly named after the model's `title`, every part an instance named after it and in the colour the viewer paints it (a colour in the code, then `code2cad.json`'s for the part, then its layer's), and the bought parts in a `reference` sub-assembly. It is in millimetres, as AP214 like the part STEPs, since OCCTSwift doesn't write AP242 yet. A focused build, of only some parts, writes none
 
-Try it on the examples: `c2c Examples/box` (written with OCCTSwift directly), or `c2c Examples/cube`, `Examples/lsh20`, `Examples/plug`, `Examples/cam-cover`, `Examples/pen-cup`, `Examples/wrench`, `Examples/phone-stand` and `Examples/bottle` for ones written with letCAD, and `Examples/controller` for one built on LetCADParts (`plug` and `cam-cover` use its `Hole.drilled` for their panels). Without installing, run `swift run c2c Examples/box` in this folder.
+Try it on the examples: `letcad Examples/cube`, `Examples/cube-in-box`, `Examples/box`, `Examples/battery-case`, `Examples/plug`, `Examples/cam-cover`, `Examples/pen-cup`, `Examples/wrench`, `Examples/phone-stand`, `Examples/key-cover`, `Examples/screw-mount`, `Examples/toy-brick`, `Examples/gridfinity-bin`, `Examples/link-arm`, `Examples/pipe-clip`, `Examples/gusset`, `Examples/bearing-block`, `Examples/gear`, `Examples/surf-fin`, `Examples/air-duct-adapter`, `Examples/planetary-gearbox`, `Examples/robot-gripper` and `Examples/bottle` for ones written with letCAD, and `Examples/controller` for one built on Parts (`plug` and `cam-cover` use its `Hole.drilled` for their panels). Without installing, run `swift run c2c Examples/box` in this folder.
+
+### On Linux
+
+The browser viewer and `letcad build` do everything they do on a Mac. Where this guide says ⌘, press Ctrl, and Alt for ⌥. Choosing a folder in a window uses `zenity` or `kdialog`, one of which most desktops have. Engraved text uses the fonts you have installed: `fonts-liberation` has the one that stands in for Helvetica, whose letters have the same widths but a slightly different shape, so an engraved part isn't exactly the one a Mac makes.
 
 ### The Mac app
 
@@ -57,21 +83,52 @@ make app            # builds .build/code2CAD.app, open it or drag it to Applicat
 swift run code2CADApp   # or straight from this folder
 ```
 
-- Open a project with ⌘O, from Open Recent (shared with `c2c`'s start page), or by dropping its folder on a window. A folder that holds several models offers a list.
+- Open a project with ⌘O, from Open Recent (shared with `letcad`'s start page), or by dropping its folder on a window. A folder that holds several models offers a list.
 - File → New from Template (⌘N) copies one of the examples as a new project.
 - Sizes as sliders, menus and switches on the left, with a draft while you drag and the exact model after, the requirements above them with ✓ or ✗, and advanced sizes folded away. Parts with their colours, to hide, show alone, or export one as 3MF, STL or STEP.
-- The model's code on the right, with Swift colours, ⌘S to save and rebuild, ⌘/ to comment, ⌘[ ⌘] to indent, and completion with Esc or ⌃Space.
-- ⌘E exports every part as 3MF, STL and STEP, all the printed ones as `plate.3mf`, and the whole model as `assembly.step`, with the checks (`c2c build` with the sizes shown), ⌘R rebuilds, ⌘0 fits the model, ⇧⌘B opens the same model in the browser, ⇧⌘X in Xcode.
+- The model's code on the right, with Xcode's colours for Swift, ⌘S to save and rebuild, ⌘/ to comment, ⌘[ ⌘] to indent, and completion with Esc or ⌃Space.
+- ⌘E exports every part as 3MF, STL and STEP, all the printed ones as `plate.3mf`, and the whole model as `assembly.step`, with the checks (`letcad build` with the sizes shown), ⌘R rebuilds, ⌘0 fits the model, ⇧⌘B opens the same model in the browser, ⇧⌘X in Xcode.
 
-Like `make install`, the app keeps using this folder: it runs this folder's `c2c` for each window, which compiles the model and builds it, and reads the same JSON as the browser page. It has what the browser page has beside the model: slider values written back into the code, the instant preview while a slider moves or you type a number in the code (raymarched in Metal), ⌥-click edge rules, a section cut, the Fit list with its clashes drawn on the model, and hovering a size's eye to see in pink what it changes, explode, isolating a layer or a part (changes then build only it), the layers with their eye, colour picker and opacity, the named views, the package's file tree, and clicking a part, a size or a requirement to see its code.
+Like `make install`, the app keeps using this folder: it runs this folder's `letcad` for each window, which compiles the model and builds it, and reads the same JSON as the browser page. It has what the browser page has beside the model: slider values written back into the code, the instant preview while a slider moves or you type a number in the code (raymarched in Metal), ⌥-click edge rules, a section cut, the Fit list with its clashes drawn on the model, and hovering a size's eye to see in pink what it changes, explode, isolating a layer or a part (changes then build only it), the layers with their eye, colour picker and opacity, the named views, the package's file tree, and clicking a part, a size or a requirement to see its code.
 
 Its code editor completes as Xcode does, with SourceKit-LSP, the language server that comes with Xcode and its command line tools (`xcrun sourcekit-lsp`): the list opens as you type and after a dot, with what the model's package, letCAD and Swift offer at the caret; Return or Tab takes an entry, its arguments become `<#placeholders#>` that Tab goes through, and Esc or ⌃Space asks. The first answers wait for SourceKit-LSP to read the package; until then, or without it, the browser's word list answers.
 
 ## What your project needs
 
-A Swift package that depends on OCCTSwift, with:
+**With letCAD, only the parts.** A Swift package with a library target that depends on LetCAD, and one struct in it:
 
-**A model type**, `Model` by default, holding every size, with a `build(draft:)` that returns the parts:
+```swift
+import LetCAD
+
+struct Cube: Solid {
+    var side = 60  // 10...80
+    var body: some Solid { Box(side) }
+}
+```
+
+There is no `Model`, no `main.swift`, and `code2cad.json` is optional. A model of several parts says how they go together in one more file, by habit `Assembly.swift`:
+
+```swift
+struct BatteryCase: Assembly {
+    let wall = 2
+    var clearance = 2.0  // 0...5
+    var battery = Battery()
+
+    var radius: Double { battery.radius + clearance }
+
+    var body: some Assembly {
+        battery.offset(z: wall).ghost()  // bought, only for reference
+        Cup(radius: radius, height: battery.height, wall: wall)
+        Cap(radius: radius, wall: wall).offset(z: wall + battery.height)
+    }
+}
+```
+
+A part describes only itself: it takes the sizes it needs, never another part. The assembly holds the sizes they share and puts them in place. A part around others takes them as content, `Container { Cube() }`: see `Examples/cube-in-box`.
+
+Each solid in the body is a part and a layer, named after its struct and in its colour. Sliders work wherever the struct is made, so a part made inside a `body` keeps its own. They set the number written in the code: a size passed in, `Cube(side: 30)`, stays what was passed. A draft leaves out threads, the slowest step, and **Build only this** builds only the parts shown. When a package has several assemblies, `"model": "BatteryCase"` in `code2cad.json` says which to show.
+
+**With OCCTSwift directly, or for a build of your own**, a Swift package that depends on OCCTSwift, with a model type, `Model` by default, holding every size, with a `build(draft:)` that returns the parts:
 
 ```swift
 struct Model {
@@ -107,35 +164,29 @@ func build(draft: Bool, only: Set<String>? = nil) throws -> Assembly {
 }
 ```
 
-**A comment above each size the viewer can change.** The struct must be reachable from the model through `var name = Type()`:
+**A comment on each size the viewer can change**, above it or at the end of its line. In a model with a `build(draft:)`, the struct must be reachable from it through `var name = Type()`:
 
 ```swift
 struct Body {
-    // size: 10...100 Width
-    var width: Double = 40
-    // toggle: Rounded corners
-    var rounded: Double = 1
-    // size: 3, 4, 5, 6, 8 Screw size
-    var screw: Double = 4
+    var width = 40   // 10...100
+    var rounded = true
+    var screw = 4    // 3, 4, 5, 6, 8 Screw size
 }
 ```
 
-That's `// size: <min>...<max> <Label>`, `// toggle: <Label>` for a 0 or 1 checkbox, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. The struct name is the group, unless you name another in front of the label: `// size: 3, 4, 5 Screw: Diameter`. Write `// advanced: 0...0.5 Slip fit` for a tuning size: it is folded away under **Advanced** at the end of its group until you open it. Only the properties marked like this become sliders.
+That's `// <min>...<max> <Label>`, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `letcad build --params` refuses a value that isn't in it. The struct name is the group, unless you name another in front of the label: `// 3, 4, 5 Screw: Diameter`. Write `// advanced: 0...0.5 Slip fit` for a tuning size: it is folded away under **Advanced** at the end of its group until you open it. Only the numbers marked like this become sliders.
 
-The label can be left out, and the name in the code is used: `// size: 10...100` above `var wallWidth` is called "Wall width", and so are `// toggle` and `// requirement` with nothing after them.
+A `var` that is `true` or `false` is a switch, without a comment, and your code can say `if rounded { … }`. Flipping it writes `true` or `false` into the code. Its name is the label; `// toggle: Rounded corners` gives it another, and `// advanced` folds it away. Make it a `let` or `private` to keep it out of the viewer. Older models with a number that is 0 or 1, `var rounded = 1  // toggle`, still get their switch.
 
-The comment must be on the line directly above its `var` or `let`, which holds a plain number (or a `"#rrggbb"` for a colour). When it isn't, or when the comment doesn't read like one of these, it is an ordinary comment and nothing is said about it. So if a slider or a requirement doesn't show up, check those two lines.
+**Counts are an `Int`.** `var rows: Int = 2  // 1...6` gets a slider that moves in whole steps and only writes whole numbers.
 
-The longer forms keep working, and do report what is wrong with them:
+`var width = 40` is a size, and stays one when a slider writes 40.5 into it; `var width: Double = 40` works as well. In a file that doesn't import LetCAD, write `40.0` or the type, because Swift makes a bare `40` an `Int` there.
 
-| Short | Long |
-| --- | --- |
-| `// size: 10...100 Width` | `// code2cad: 10...100 Body: Width` |
-| `// toggle: Rounded corners` | `// code2cad: toggle Body: Rounded corners` |
-| `// advanced: 0...0.5 Slip fit` | `// code2cad: advanced 0...0.5 Body: Slip fit` |
-| `// requirement: Side` | `// code2cad: requirement Cube: Side` |
-| `// requirement: wall(cup) Thinnest wall` | `// code2cad: requirement wall(cup) Cup: Thinnest wall` |
-| `// color: lid, lid_*` | `// code2cad: color lid, lid_*` |
+The label can be left out, and the name in the code is used: `var wallWidth = 2  // 1...10` is called "Wall width", and so are `// toggle` and `// requirement` with nothing after them.
+
+The comment goes on the line directly above its `var` or `let`, or at the end of that line, `var width = 40  // 10...100`. With one in both places, the one above counts. The `var` or `let` holds a plain number (or a `"#rrggbb"` for a colour). When it isn't, or when the comment doesn't read like one of these, it is an ordinary comment and nothing is said about it. So if a slider or a requirement doesn't show up, check those lines.
+
+Models written with the older `// code2cad: 10...100 Body: Width` comments keep working.
 
 **Optionally, requirements in the code**: what the design must meet rather than a size to try, such as a strap width, the thinnest wall you can print, or the room kept around a battery:
 
@@ -150,15 +201,19 @@ let thinnestWall = 1.0
 let batteryRoom = 0.4
 ```
 
-That's `// requirement: <Label>`, followed by a `let` or `var` with a number, not a formula, at the top level or in any type. Its group is the type it is in, `Strap` here, or the one written in front of the label, like `Print:`. A plain one drives the geometry, like the strap width your code reads, and is only shown. `wall(parts)` checks that the parts are nowhere thinner, `wall()` every printed part. `gap(a / b)` checks that the two are at least that far apart, a single name every pair it's in, several separated by commas, `*` matches anything. The viewer lists them in a **Requirements** panel above the sliders, read-only: changing one is done in the code, on purpose. After each exact build a checked one gets ✓ with the thinnest wall or the nearest gap found, or ✗ with where it fails, drawn on the model; click it to look there and to see its line in the code. A requirement not met is a problem, so `c2c build` exits with 1 and CI fails. Drafts and focused builds don't check them.
+That's `// requirement: <Label>`, followed by a `let` or `var` with a number, not a formula, at the top level or in any type. Its group is the type it is in, `Strap` here, or the one written in front of the label, like `Print:`. A plain one drives the geometry, like the strap width your code reads, and is only shown. `wall(parts)` checks that the parts are nowhere thinner, `wall()` every part you make. `gap(a / b)` checks that the two are at least that far apart, a single name every pair it's in, several separated by commas, `*` matches anything. The viewer lists them in a **Requirements** panel above the sliders, read-only: changing one is done in the code, on purpose. After each exact build a checked one gets ✓ with the thinnest wall or the nearest gap found, or ✗ with where it fails, drawn on the model; click it to look there and to see its line in the code. A requirement not met is a problem, so `letcad build` exits with 1 and CI fails. Drafts and focused builds don't check them.
+
+In the viewer they are measured on the meshes, in a moment, like the clashes. Where a gap is within a few hundredths of a millimetre of what you ask for, the exact surfaces there are measured too. If that would take more than two seconds it gets ? instead, too close to tell. **Check**, in the **Fit** list, measures the exact shapes, as `letcad build`, exporting everything and CI always do.
 
 The wall is measured with rays sent straight into each part from points all over its surface, about half the wall apart: how far each goes before it comes out on the other side. A place counts only when it is thin over a few mm², so the tip of a sharp corner, such as where two strokes of an engraved letter meet, is left out. Long sharp edges still count, such as a knife edge, a thread's crest or a narrow ridge between engraved letters, so list the parts to check rather than every one when a part has those. In a model's own tests, `built.walls(of: "cup", thinnerThan: 1.2)` from letCAD gives the same answer.
+
+**Constants need no comment.** A number your code keeps in a `let`, such as `let side = 34.0` or `let ribs = 6`, is listed under **Constants**, after the sliders and below the requirements, with the type it is in and a label made from its name. It is read-only: click it to see its line in the code. Those directly in a type or in the file count, `static` ones too, not those inside a `body` or a function. A `let` marked `// requirement` is listed as a requirement only, and formulas such as `let inside = 40.0 - 2 * 3` are left out.
 
 **Optionally, colours in the code.** A model written with letCAD gives a part's struct a `color`:
 
 ```swift
 struct Lid: Solid {
-    var color: Color = "#e8994a"
+    let color = "#e8994a"
     var body: some Solid { Box(60, 40, 3) }
 }
 ```
@@ -178,12 +233,11 @@ That's `// color: <parts>`, the names separated by commas, followed by a `var` o
 
 A part gets the colour of a `// color:` that names it first, then letCAD's, then its colour in `code2cad.json`, then its layer's in the code, then in `code2cad.json`.
 
-**Optionally a `code2cad.json`** next to `Package.swift`, for what isn't geometry:
+**Optionally a `code2cad.json`** next to `Package.swift`, for what isn't geometry. Every field can be left out:
 
 ```json
 {
   "title": "My thing",
-  "model": "Model",
   "groups": ["Body", "Lid"],
   "anchors": { "z": ["body.height"] },
   "views": [{ "label": "Front", "from": [0, -1, 0.001] }],
@@ -196,22 +250,26 @@ A part gets the colour of a `// color:` that names it first, then letCAD's, then
 }
 ```
 
-`clearance` sets how parts are checked against each other, see below. `groups` orders the sliders, `anchors` lists, per axis, model properties that are positions, so the pink marks can tell a part that only moved along with one from a part that changed shape, `parts` sets the exploded-view offset and colour of matching parts (`*` matches anything, the first match wins).
+`clearance` sets how parts are checked against each other, see below. `layers` are for a model with a `build(draft:)`, or to put several parts of an assembly in one: without them each part of an assembly has its own. `anchors` are for a model with a `build(draft:)` too. `groups` orders the sliders, `anchors` lists, per axis, model properties that are positions, so the pink marks can tell a part that only moved along with one from a part that changed shape, `parts` sets the exploded-view offset and colour of matching parts (`*` matches anything, the first match wins).
 
 ### Clearance and clashes
 
-Every exact build measures every pair of parts: each printed part against the others and against the bought ones. A pair that overlaps fails the build, `c2c build` exits with 1, so CI catches it. In the viewer the shared volume is drawn in red, through the parts in front, and parts nearer than the gap you keep (0.2 mm by default, set in the panel's **Fit** list) get orange dots on their nearest points, with a line between them. Click a line of the list to look at it. Drafts and focused builds aren't checked.
+`letcad build` measures every pair of parts: each part you make against the others and against the ones shown for reference. A pair that overlaps fails the build, `letcad build` exits with 1, so CI catches it.
+
+Measuring the exact shapes can take minutes when a model has threads or springs, so while you work in the viewer the same pairs are checked on the meshes instead, in a moment. That quick check is right to a few hundredths of a millimetre and says how deep two parts go into each other. Parts that go in by less than 0.15 mm are listed as touching, since a mesh can't tell those apart. **Check**, in the **Fit** list, measures the exact shapes of the model shown and its requirements, and exporting everything always does.
+
+In the viewer an overlap is marked in red where it's deepest, and after Check as the shared volume, through the parts in front. Parts nearer than the gap you keep (0.2 mm by default, set in the **Fit** list) get orange dots on their nearest points, with a line between them. Click a line of the list to look at it. Drafts and focused builds aren't checked.
 
 In `code2cad.json`, `clearance` takes:
 
 - `gap`: the gap in mm to keep, the default for the panel's setting. Pairs up to the larger of it and 1 mm are measured, so the panel can go that high without building again.
-- `strict`: `true` fails the build on a gap below `gap` too, or on parts that touch, not only on overlaps. Without it they are listed by `c2c build` as `close:` lines.
+- `strict`: `true` fails the build on a gap below `gap` too, or on parts that touch, not only on overlaps. Without it they are listed by `letcad build` as `close:` lines.
 - `touching`: pairs meant to touch or sit close, such as a lid on its box, shown in grey. `"lid / body"` is that pair either way round, a single name every pair it's in, `*` matches anything.
 - `pressed`: pairs meant to overlap a little, such as ribs that grip a hole or a barb that snaps under a rim. Their overlap is drawn and listed in grey, and doesn't fail the build.
 - `skip`: pairs or parts never measured, such as a thread that is meant to bite.
-- `references`: `true` also measures bought parts against each other.
+- `references`: `true` also measures reference parts against each other.
 
-The pairs in `Assembly.clashes` are still checked for overlap when they aren't already, such as two bought parts.
+The pairs in `Assembly.clashes` are still checked for overlap when they aren't already, such as two reference parts.
 
 In a model's own tests, `built.fits(within: 0.2)` from letCAD gives the same list: `#expect(built.fits(within: 0.2).filter { $0.kind == .overlap }.isEmpty)`.
 
@@ -227,13 +285,73 @@ targets: [
 ]
 ```
 
-`c2c` in `lid/` opens the lid, `c2c base` from the package opens the base. `c2c` in the package, or in any folder above it, opens the model used last there. The viewer's sidebar starts with a file tree of the package: a model's own file opens in the code pane, any other code file (a shared library, `Package.swift`) opens read-only, and a file or folder of another model switches to that model in the same tab. The folder with the `code2cad.json` is the model's: its `out/` and the paths its code reads are there. All the models compile in one generated package, so OpenCascade compiles once, and two can be open at once on different ports. What the library exports must be `public`. The viewer only watches the model's own folder, so after changing a library, save one of the model's files to recompile.
+`letcad` in `lid/` opens the lid, `letcad base` from the package opens the base. `letcad` in the package, or in any folder above it, opens the model used last there. The folder icon above the viewer's left panel shows a file tree of the package: a model's own file opens in the code pane, any other code file (a shared library, `Package.swift`) opens read-only, and a file or folder of another model switches to that model in the same tab. The arrow beside a folder folds or unfolds it, which the browser remembers; at first only the open model is unfolded. The folder with the `code2cad.json` is the model's: its `out/` and the paths its code reads are there. All the models compile in one generated package, so OpenCascade compiles once, and two can be open at once on different ports. What the library exports must be `public`. The viewer only watches the model's own folder, so after changing a library, save one of the model's files to recompile.
 
-`Examples/box/Sources/box/Geometry.swift` has helpers worth copying. OpenCascade can report success after a cut or join that did nothing, so its `cut` and `join` check the volume, `round` and `fillet` fall back to smaller radii, and `tube` sweeps a round wire along points.
+[`Geometry.swift`](Geometry.swift) has helpers worth copying when you write with OCCTSwift directly. OpenCascade can report success after a cut or join that did nothing, so its `cut` and `join` check the volume, `round` and `fillet` fall back to smaller radii, and `tube` sweeps a round wire along points.
+
+## Tests
+
+How far does a part give when something presses or pinches it, and does it reach what is inside? Right-click a part and choose "Test how far it bends", or open Tests with the flask above the left panel. This is in the browser viewer only, the Mac app doesn't have it yet.
+
+A new test asks for the part and what happens to it, then only for what that needs. Once it can run it is one line, such as "Cup, pinched at 100 N": click it to change it. What has a default is under **Options**, whose line says what you changed there.
+
+- **What happens to it:** "Pinch" takes one click and finds the other side by itself, "Push a spot" is one round spot, "Push a face" a whole face. Each has its force in newtons. Options can add more of them.
+- **Made of:** the part's material, see below. It is asked for only when the code doesn't say.
+- **Held still:** the face that can't move, asked for after a push. A pinch needs none, its two sides hold the part.
+- **Held up by**, in Options: the other parts it bends into. Studio finds them when the test runs, and asks what one is made of if that isn't said. Each is loose, so it only pushes back where they touch; "Glued" holds on to it, and "Left out" ignores it. "+ Glued part" adds one yourself.
+- **Passes when**, in Options: nothing moves further than you allow, or the part doesn't reach another one, such as one inside it.
+
+Run draws the part bent and coloured by how far it moves, or by its stress, with a white dot on the worst place. The slider goes from the part before the load to its full bend, with the real millimetres beside it. The bend is drawn at its real size; 2×, 4× and 8× enlarge it to show where the part gives.
+
+The first answer comes from a coarse mesh, in seconds. Studio then makes the mesh finer only where the stress changes sharply, and runs again until the answer hardly moves: "Settled within 3%". The result is updated on the way, and "Stop here" keeps the answer there is. After about three minutes, or when a closer answer needs more memory than the Mac has free, it stops by itself and says that it hasn't settled. In a sharp inside corner the stress never settles. The result says so: round that corner to see what the part really takes.
+
+After a size change the test is marked as old: run it again and the last figure is shown beside the new one.
+
+With parts that hold it up, the result gives for each the force it takes, how much it is squashed and its highest stress, and draws them bent too. These tests take longer, often a minute, as Studio has to find where the parts touch. A part with nothing behind it is only pushed away: it is left out, and the result says so.
+
+**What parts are made of** is in the code, beside the colour:
+
+```swift
+struct Lid: Solid {
+    let color = "#e8994a"
+    let material = Material.petg
+    var body: some Solid { Box(60, 40, 3) }
+}
+```
+
+Choose it under the part's name in the list of parts and Studio writes that line, or changes the one that is there (⌘Z undoes). "Other…" is for a stiffness of your own, `Material.custom(stiffness: 2000)`, in MPa. It is optional, and only tests use it. For a shape without a struct, or something bought, write `.material(.petg)` after it in the code; after that the list can change it. What is ready is in [letCAD's reference](https://github.com/letCAD/letCAD/blob/main/docs/Reference.md).
+
+The tests are kept in `simulation.json` next to `code2cad.json`, so they go into git. So is the material of a part whose code has no place for it, such as one from a model written without letCAD. A place is kept as where it is and which way it faces, because the faces' numbers change with the sizes. If it can't be found again, Studio asks you to click it again rather than guess.
+
+Each test takes parts as solid and even in all directions, with small bends, and as sliding past each other without friction unless they are glued: good for comparing sizes, rough for the force that breaks it. A printed part is weaker across its layers. Screws and sudden knocks aren't in it. Something made of several materials, such as a battery, is taken as one even block, so its stiffness is an estimate.
+
+A part with many small roundings can need more pieces than your computer has memory for. Studio then uses fewer along the roundings, and if that isn't enough, coarser ones everywhere, which the result says.
+
+Running one needs two free programs, [Gmsh](https://gmsh.info) for the mesh and [CalculiX](https://www.calculix.de) to solve it. Studio starts them and reads their files; it contains nothing of them, and everything else works without them. The first time you press Run without them, Studio asks to install them and then runs the test. To do it yourself:
+
+```bash
+make simulation-tools
+```
+
+Both go in `~/Library/Application Support/code2CAD/tools`, about 160 MB, or on Linux in `~/.local/share/code2CAD/tools`, about 400 MB, or in the folder `CODE2CAD_TOOLS` says; delete the folder to remove them. Gmsh is its makers' package on PyPI, CalculiX comes from conda-forge. Ones you already have are found on the `PATH`, in Homebrew's folder, or where `CODE2CAD_GMSH` and `CODE2CAD_CCX` say.
+
+## Ask
+
+The sparkle icon in the browser viewer takes a part or a change in your own words, such as "a key cover for a 26 mm key" or "make the walls thicker", and an AI model writes the letCAD code. The Mac app doesn't have it yet.
+
+Choose xAI, OpenAI, Anthropic, Google Gemini or OpenRouter and paste your own API key. "Another address" takes any service with OpenAI's chat completions, also one on your computer such as Ollama. The model's name can be changed, as providers replace them often.
+
+- **What is sent:** your words, the model's Swift files, letCAD's reference and a few examples go to that provider, which charges your key. Nothing is sent before you press Ask.
+- **Quick, Careful or Thorough** is how long the model thinks before it writes. Quick is enough for most parts. The others take longer and cost more, for shapes that are hard to work out. You see the answer as it is written, and Stop ends it. Studio stops one that takes over 3, 6 or 15 minutes.
+- **The key** is kept in the macOS Keychain, not in the project or the page. On Linux it is in a file only you can read, `~/.local/share/code2CAD/keys.json`. Other programs you run can get it too, so give it a spending limit.
+- **Before you see it as done**, Studio compiles the code without running it, and sends what is wrong back, up to 3 tries in all. After that it says what still fails, and the code can't be used.
+- **Nothing is written or run until you press Use this code.** The suggestion is shown next to your files first. ⌘Z takes it all out again.
+- **Read it first.** Code that reaches for files, the network or other programs is refused, but that is a filter and not a sandbox: a model is a Swift program that runs on your computer.
+- If the build then finds something, such as a rounding that doesn't fit, "Ask to fix it" sends that back.
 
 ## letCAD: the model written like SwiftUI
 
-[letCAD](https://github.com/letCAD/letCAD) is a small declarative layer over OCCTSwift, in its own repository, with everything it can do in its README. Solids are structs with a `body`, and they stack the way views do:
+[letCAD](https://github.com/letCAD/letCAD) is a small declarative layer over OCCTSwift, in its own repository, with everything it can do in its [reference](https://github.com/letCAD/letCAD/blob/main/docs/Reference.md). Solids are structs with a `body`, and they stack the way views do:
 
 ```swift
 import LetCAD
@@ -241,18 +359,18 @@ import LetCAD
 struct Battery: Solid {
     var body: some Solid {
         Stack(.up) {
-            Cylinder(d: 33.3, h: 59.4)
-            Cylinder(d: 8, h: 2.1)  // starts where the first one ends
+            Cylinder(d: 34, h: 59)
+            Cylinder(d: 8, h: 2)  // starts where the first one ends
         }
     }
 }
 ```
 
-`LetCADParts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `// size: 3, 4, 5 Size` over `var size: Double = 3`, then `Metric(size)`.
+`Parts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `var size = 3  // 3, 4, 5`, then `Metric(size)`.
 
-A project depends on it with `.package(url: "https://github.com/letCAD/letCAD.git", branch: "main")` and `.product(name: "LetCAD", package: "letCAD")`. `c2c` compiles the model with the letCAD commit in this repository's `Package.resolved`, whatever the project's own says; `swift package update letCAD` here takes the newest. To change letCAD and see it in the viewer, set `LETCAD_HOME` to your checkout of it, in a folder called `letCAD`, for both `swift build` and `c2c`.
+A project depends on it with `.package(url: "https://github.com/letCAD/letCAD.git", branch: "main")` and `.product(name: "LetCAD", package: "letCAD")`. `letcad` compiles the model with the letCAD commit in this repository's `Package.resolved`, whatever the project's own says; `swift package update letCAD` here takes the newest. To change letCAD and see it in the viewer, set `LETCAD_HOME` to your checkout of it, in a folder called `letCAD`, for both `swift build` and `letcad`.
 
-`build()` gives the parts by name, ready for the `Assembly`:
+In a model with a `build(draft:)` of its own, `build()` gives the parts by name, ready for its `Assembly`:
 
 ```swift
 let built = Group {
@@ -266,25 +384,41 @@ a.notes += built.issues
 
 ### Picking edges in the viewer
 
-Writing an edge rule by hand is fiddly, so let the viewer write it. Put the caret in a `.rounded(…)` or `.chamfered(…)` call, then ⌥-click (Option-click) the model: on an edge, that edge; inside a face, the edges round it. ⇧⌥-click adds more to the same rule. The call's `edges:` is replaced with the shortest rule that takes exactly those edges, and they're drawn in orange on the model; ⌘S saves it. With the caret anywhere else, the rule is written at the caret, from the part as it is made.
+Writing an edge rule by hand is fiddly, so let the viewer write it. Put the caret in a `.fillet(…)` or `.chamfer(…)` call, then ⌥-click (Option-click) the model: on an edge, that edge; inside a face, the edges round it. ⇧⌥-click adds more to the same rule. The call's `edges:` is replaced with the shortest rule that takes exactly those edges, and they're drawn in orange on the model; ⌘S saves it. With the caret anywhere else, the rule is written at the caret, from the part as it is made.
 
-The edges are found where the call is, before the steps after it, and the rule is made of words about what they are: the sides of the solid at that step (`.top`, `.front`…), `.vertical`, `.horizontal`, `.circles`, `.new`, the solids you tagged (`.of("hole")`), combined with `.and`, `.excluding` and `.at(side)`. So it keeps taking the same edges when a slider changes the sizes. Tag the tools you cut and add, like `Cylinder(d: 3, h: 20).tagged("screw")`, and picks round them come out as `.of("screw")`. When no rule fits, it falls back to `.within(x:y:z:)` around where the edges are now, and says so, since that won't follow the sizes. It needs a model whose `body` is written with letCAD, and builds the clicked part up to that call, so it takes a moment.
+The edges are found where the call is, before the steps after it, and the rule is made of words about what they are: the sides of the solid at that step (`.top`, `.front`…), `.vertical`, `.horizontal`, `.circles`, `.new`, the solids you tagged (`.of("hole")`), combined with `.and`, `.excluding` and `.at(side)`. So it keeps taking the same edges when a slider changes the sizes. Tag the tools you cut and add, like `Cylinder(d: 3, h: 20).tagged("screw")`, and picks round them come out as `.of("screw")`. When no rule fits, it falls back to `.within(x:y:z:)` around where the edges are now, and says so, since that won't follow the sizes. It needs a model written with letCAD, and builds the clicked part up to that call, so it takes a moment.
+
+### 2D sketches
+
+When a model uses an `Outline { … }` drawn by rules, a **Sketch** button appears above the view cube in the browser. It shows the sketch flat in place of the model, beside the code: every line and arc with its name and size, and the list of rules. It follows sliders and numbers in the code as you type; a new line or rule shows once you save and it has compiled.
+
+- **Blue** sides are fully decided. **Orange** ones are still free, and the list says what: a length, a radius, a direction.
+- A rule that can't hold with the others is **red**, with the sides it is about. The sketch is still drawn as far as the solver got, also when no model can be made from it.
+- The mirrored half of an `Outline(mirroredAcross:)` is dashed.
+
+Point at a side or a rule to find it in the drawing, and click a side to see where it is made in the code. A model with several sketches has a menu to choose one. It is the sketch as written, before a `fillet`, a cut or a move changes it. An outline drawn from point to point has no rules, so it isn't listed. The Mac app doesn't have this view yet.
 
 ### Instant preview
 
-When the model's `body` is written with letCAD (a `var body: some Solid`, or a `func body(...)` whose arguments all have defaults, in `Model`), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2 in the browser, Metal in the Mac app) until the draft's meshes arrive. Code2CADCore's `SketchShader` turns the tree into the shader's distance functions for both. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview of sizes and numbers*. When a part is isolated and the `body` takes `only:` (like `func body(only: Set<String>? = nil)`), the preview describes just the shown parts too, so a big model previews as fast as the part you're working on.
+When the model is written with letCAD (a `Solid` or an `Assembly`, or a `Model` with a `var body: some Solid` or a `func body(...)` whose arguments all have defaults), the viewer shows each slider position at once, before OpenCascade builds anything. The runner describes the tree as signed distance functions, which takes about a millisecond, and the viewer raymarches it on the GPU (WebGL2 in the browser, Metal in the Mac app) until the draft's meshes arrive. Code2CADCore's `SketchShader` turns the tree into the shader's distance functions for both. A dashed **Instant preview** badge says it's on screen; its tooltip lists what it shows differently. Turn it off with *Instant preview of sizes and numbers*. When a part is isolated and the `body` takes `only:` (like `func body(only: Set<String>? = nil)`), the preview describes just the shown parts too, so a big model previews as fast as the part you're working on.
 
-Numbers in the code get the same preview as sliders. Change `.rounded(3)` to `.rounded(4)` and the model follows as you type, before you save, and after a save from any editor while the code compiles. For this the viewer compiles a second copy of the model, after the first and in the background, where every number in the code is asked for by its place, so the running program can be told the new ones: a number is followed through formulas, loops and other parts. It works when only numbers changed since that copy was made. Anything else, such as another modifier or part, waits for the compile as before, and so do numbers the program makes only once (a `static let`, or a `let` outside a type), `case` patterns, a decimal typed where the code needs a whole number, and the package's other targets, which models share.
+In the browser, the parts that change keep a faint outline of how they were, and the overall size and the volume are shown before and after: of the parts you see, without the reference ones. The new volume has a ≈ until the model is built, then the measured one stays for a few seconds. The outline starts again with the next change.
 
-- **Exact**: the building blocks, `Extruded` with its twist and scale, `extrude(on:)`, `Revolved`, lettering, `Stack`, placing, mirroring, the booleans, `cut(on:)` profiles, and rounding `.all`, `.vertical`, `.top`, `.bottom` or `.horizontal` edges of a box or a cylinder.
-- **Close**: curves of an `Outline` are drawn as short lines, a `Loft` goes straight from outline to outline, without the ones and the points that change it less than 0.02 mm, a `Cable` has tight corners; `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.
-- **Not drawn**: threads; chamfers, drafts, other edge rules and several radii in one step show sharp or upright; what is cut into or raised from a face with `onFace:` is left out; `Swept`, `Imported`, a `Loft` through sketches and `extruded(upTo:)` keep their mesh from the last build; `.applying` steps are skipped, and a part containing a raw OCCTSwift `Shape` keeps its mesh from the last build. Edges are outlined where two faces meet at an angle, but not where a fillet starts. On a high-resolution screen the preview draws fewer pixels while it can't keep up.
+Numbers in the code get the same preview as sliders. Change `.fillet(3)` to `.fillet(4)` and the model follows as you type, before you save, and after a save from any editor while the code compiles. For this the viewer compiles a second copy of the model, after the first and in the background, where every number in the code is asked for by its place, so the running program can be told the new ones: a number is followed through formulas, loops and other parts. It works when only numbers changed since that copy was made. Anything else, such as another modifier or part, waits for the compile as before, and so do numbers the program makes only once (a `static let`, or a `let` outside a type), `case` patterns, a decimal typed where the code needs a whole number, and the package's other targets, which models share.
 
-`Examples/cube` is the smallest model, a cube with rounded edges: start there. `Examples/lsh20` is a round case for a D cell: each part is a `Solid` with its own sizes and a `var body`, the sizes the parts agree on are in one `Enclosure` struct, and the `Model` hands them out and puts the parts in place, so any part also builds on its own. Its `Requirements.swift` asks for a thinnest wall and room around the cell: drag *Lip wall* below 1 mm or above 1.4 mm to see one fail. `Examples/pen-cup` is a twisted cup made from one sketch. `Examples/wrench` is drawn flat first, by joining, rounding, growing and cutting sketches, then made thick both ways from the middle. `Examples/phone-stand` draws a shelf on a sloped face and ends its posts where they meet the back. `Examples/plug` and `Examples/cam-cover` are covers for flat-pack furniture, a push-in plug for a screw hole and a snap-in cover for a cam lock. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `c2c Examples/bottle`.
+That second copy builds the exact model too. When a save changes only numbers, a constant such as `let wall = 2` or a number inside a `body`, the draft starts at once, as for a slider, and the code compiles in the background to check it. A `static let` and a `let` outside a type work here too, though not in the instant preview. Until that compile is done, ⌥-clicking an edge asks you to wait. A model that isn't written with letCAD has no second copy, so its constants wait for the compile.
+
+- **Exact**: the building blocks, `Extruded` with its twist and scale, `extrude(on:)`, `Revolved`, lettering, `Stack`, placing, mirroring, the booleans, `cut(on:)` profiles, what is cut into or raised from a flat face with `onFace:` (sloped or not), `extruded(upTo:)` when it ends on one flat face above the whole sketch, and rounding `.all`, `.vertical`, `.top`, `.bottom` or `.horizontal` edges of a box or a cylinder.
+- **Close**: curves of an `Outline` or an `Arch` are drawn as short lines, a `Loft` goes straight from outline to outline, without the ones and the points that change it less than 0.02 mm, a `Cable` has tight corners; `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.
+- **Not drawn**: threads; drafts, several radii in one step, and roundings and chamfers of other edges than all, `.vertical`, `.top`, `.bottom` or `.horizontal` of a box or a cylinder, show sharp or upright; an `onFace:` step is left out, with a note, when the preview can't tell which face it is: after a step it doesn't show exactly (a chamfer, a draft, a thread…), on a `Cable`, a `Swept` or an `Imported` part, or when two faces are equally large; `Swept`, `Imported`, a `Loft` through sketches and an `extruded(upTo:)` that ends on a curved face or on several keep their mesh from the last build; `.applying` steps are skipped, and a part containing a raw OCCTSwift `Shape` keeps its mesh from the last build. Edges are outlined where two faces meet at an angle, but not where a fillet starts. On a high-resolution screen the preview draws fewer pixels while it can't keep up.
+
+`Examples/cube` is the smallest model, a cube with rounded edges: start there. `Examples/cube-in-box` puts one in a container that fits whatever is in it, `Container { Cube() }`. `Examples/battery-case` is a round case for a D cell: each part is a `Solid` with its own sizes and a `var body`, and `Assembly.swift` holds the sizes the parts agree on, hands them out and puts the parts in place, so any part also builds on its own. Its `Requirements.swift` asks for a thinnest wall and room around the cell: drag *Lip wall* below 1 mm or above 1.4 mm to see one fail. `Examples/pen-cup` is a twisted cup made from one sketch. `Examples/wrench` is drawn flat first, by joining, rounding, growing and cutting sketches, then made thick both ways from the middle. `Examples/phone-stand` draws a shelf on a sloped face and ends its posts where they meet the back. `Examples/plug` and `Examples/cam-cover` are covers for flat-pack furniture, a push-in plug for a screw hole and a snap-in cover for a cam lock. `Examples/key-cover` holds the head of a key under a lid: it rounds the disc before cutting the pocket and the slot, so their edges stay sharp. `Examples/screw-mount` holds a screw level above a surface: one end is a round `Arch`, and the pockets for the nut and the washer start below the surface. `Examples/toy-brick` clicks onto the common toy bricks, with as many studs as you slide to. `Examples/gridfinity-bin` stands on Gridfinity baseplates and stacks, with sliders for its cells and compartments. `Examples/bearing-block` holds a shaft in a bearing from Parts, and picks the bearing from the shaft's diameter. `Examples/gear` is a straight or helical gear with involute teeth: two with the same module and opposite helix angles run together. `Examples/surf-fin` lofts a blade through 14 foils, from a flat inside to the same curve on both sides, on a tab for Futures fin boxes, 17.7 mm deep for side fins or 12.7 mm for centre and rear quad ones; try a printed tab in your box first. `Examples/air-duct-adapter` joins a round duct to a rectangular opening, with a loft through nine outlines, from a rectangle with round corners to a circle, that runs into the round end without an edge. `Examples/planetary-gearbox` is a larger assembly: a sun gear, three planets on bearings, their carrier, and a case with a toothed ring, held by screws. The gears are always turned so their teeth mesh. Slide *Turn the input* to see them roll, with a flat cut through the middle, and *Explode* to take it apart. `Examples/robot-gripper` has the most parts: one MG90S servo closes two fingers through a pair of gears, and a second arm beside each keeps them parallel. Slide *Between the pads* to open and close it: the code works out the arms' angle, and the thickest bar that fits the grooves in the soft pads. It bolts to a robot arm with four M6 screws on a 50 mm circle. Servos differ, so measure yours and its horn, and change them in `Servo.swift`. Three are sketches drawn by rules, which a solver turns into points: `Examples/link-arm` is two round ends and the lines that touch both, `Examples/pipe-clip` draws half and mirrors it, with a bend placed by the sides it meets, and `Examples/gusset` has equations between its sides, and a height no rule gives. See them flat with the **Sketch** button, above the view cube. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `letcad Examples/bottle`.
+
+<img src="examples/gear.png" width="49%" alt="The gear example in the viewer, with sliders for its teeth, width, helix, bore and play"> <img src="examples/surf-fin.png" width="49%" alt="The surf fin example in the viewer, with sliders for its height, base, sweep, thickness and cant"> <img src="examples/air-duct-adapter.png" width="49%" alt="The air duct adapter example in the viewer, with sliders for its funnel, round end and wall"> <img src="examples/planetary-gearbox.png" width="49%" alt="The planetary gearbox example in the viewer, taken apart"> <img src="examples/robot-gripper.png" width="49%" alt="The robot gripper example in the viewer, holding a round bar">
 
 ## How it works
 
-`c2c` writes a small package in your project's `.build/code2cad-harness`. It compiles your files (except `main.swift`) together with a generated runner that reads the marked sizes, so your types don't need to be `public` and your package never imports code2CAD.
+`letcad` writes a small package in your project's `.build/code2cad-harness`. It compiles your files (except `main.swift`) together with a generated runner that reads the marked sizes, so your types don't need to be `public` and your package never imports code2CAD.
 
 The viewer's own logic, what the browser page and the Mac app show beside the model, is plain Swift in `Code2CADCore`'s `Viewer` folder, with tests: which sizes a layer's code reads, which colour mark paints each part, where each size's number is in the code and what the last commit had, the fit list, where an ⌥-clicked edge rule goes, completion, the wording of requirements, which surfaces a size changes, and the instant preview's distance functions (GLSL for the page, Metal for the app). The page asks the server for it (`/view`, `/fits`, `/complete`, `/rule/call`, `/rule/edit`, `/nudge`), and the Mac app calls it directly, so both are thin skins over the same engine.
 
@@ -292,8 +426,8 @@ The viewer's own logic, what the browser page and the Mac app show beside the mo
 
 **Made for working with AI.** A model is text, so an AI assistant can read it, change it, build it and run its tests, the same way it works on any other code. letCAD makes that work cheaper and more reliable:
 
-- **Fewer tokens.** The box with a lid from `Examples/box` takes 30 lines and about 1,440 characters written with OCCTSwift alone, and 23 lines and 700 characters in letCAD: half the size, and every line says what it means instead of spelling out corner coordinates. Shorter code is cheaper to read and edit, and more of a model fits in the assistant's context. [`SameBoxTests`](https://github.com/letCAD/letCAD/blob/main/Tests/LetCADTests/SameBoxTests.swift) builds both and checks they give the same solids.
+- **Fewer tokens.** A box with a lid takes 30 lines and about 1,440 characters written with OCCTSwift alone, and 23 lines and 700 characters in letCAD: half the size, and every line says what it means instead of spelling out corner coordinates. Shorter code is cheaper to read and edit, and more of a model fits in the assistant's context. [`SameBoxTests`](https://github.com/letCAD/letCAD/blob/main/Tests/LetCADTests/SameBoxTests.swift) builds both and checks they give the same solids.
 - **Intent you can read.** letCAD is declarative: the code says what the part is, a box with rounded vertical edges and a plug stacked under the lid. Plain OCCTSwift is imperative: make this box at these coordinates, filter edges by position, fillet them, cut. An assistant, or a reviewer, sees what a change means without replaying the steps.
-- **Less geometry in its head.** Assistants are weak at mental geometry: corner coordinates, tangent points, which edge is the top one. With letCAD the code states the intent, `Stack(.down)`, `.rounded(3, edges: .vertical)`, `.cut(on: .front)`, and the library works out where things are.
-- **It can check its own work.** Volume tests, `gap` and `clashes`, and the watertight-solid checks of `c2c build` let an assistant prove a change did what it meant, and CI catches it when it didn't.
+- **Less geometry in its head.** Assistants are weak at mental geometry: corner coordinates, tangent points, which edge is the top one. With letCAD the code states the intent, `Stack(.down)`, `.fillet(3, edges: .vertical)`, `.cut(on: .front)`, and the library works out where things are.
+- **It can check its own work.** Volume tests, `gap` and `clashes`, and the watertight-solid checks of `letcad build` let an assistant prove a change did what it meant, and CI catches it when it didn't.
 - **A language it knows.** Swift and SwiftUI-style builders are all over the code it learned from, so it writes them fluently.

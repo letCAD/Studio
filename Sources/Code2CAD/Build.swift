@@ -1,6 +1,7 @@
 import Foundation
 import OCCTSwift
 import Code2CADCore
+import Parallel
 
 // written last, so its presence means the folder is complete
 public struct Report: Codable {
@@ -11,12 +12,16 @@ public struct Report: Codable {
         public let explode: [Double]
         public var edges: String? = nil  // the file with the lines the viewers draw along its edges, see EdgeLines
         public var paint: PartPaint? = nil  // its colour in the letCAD code, and where
+        public var material: PartMaterial? = nil  // what the letCAD code says it's made of, and where
+        public var owner: String? = nil  // the struct that makes it
     }
     public struct Value: Codable {
         public let key, group, label, owner, field: String
-        public let min, max, value, standard: Double
+        public let min, max, value: Double
+        public var standard: Double  // the code's own
         public let toggle: Bool
         public var choices: [Double]? = nil  // the only values allowed
+        public var whole: Bool? = nil  // true for a count, an Int in the code
         public var advanced: Bool? = nil  // true for a tuning size, folded away in the viewer
     }
     // how near two parts come, for the viewer to colour and list
@@ -27,10 +32,12 @@ public struct Report: Codable {
         public let points: [[Double]]?  // the nearest point on each, or the middle of the overlap
         public let file: String?  // the overlap as STL
         public let expected: Bool  // meant to touch, or to overlap when pressed, in code2cad.json
+        public var depth: Double? = nil  // mm one goes into the other, from the quick check, which doesn't know the volume
     }
     public struct Clearance: Codable {
         public let gap, reach: Double  // mm: the gap asked for, and how far pairs were measured
         public let fits: [Fit]
+        public var quick: Bool? = nil  // true when measured on the meshes, see checkFitQuickly
     }
     public let id: String
     public let draft: Bool
@@ -50,6 +57,7 @@ public struct Report: Codable {
     public var anchors: [String: [Double]]?
     public var clearance: Clearance? = nil  // nil in drafts and focused builds, which aren't checked
     public var requirements: [Requirement]? = nil  // the code's `code2cad: requirement`s, checked in exact builds of everything
+    public var constants: [ConstantMark]? = nil  // the numbers the code keeps in a `let`, only shown
 
     func write(to folder: URL) throws {
         try JSONEncoder().encode(self).write(to: folder.appendingPathComponent("report.json"), options: .atomic)
@@ -80,24 +88,25 @@ func plateItem(_ part: Report.Part, in folder: URL, color: Int) throws -> ThreeM
 // a line the server reads from the log while building: the step, how much of it is done, and of how much
 func progress(_ step: String, _ done: Int, _ total: Int, since: Date) {
     print("PROGRESS\t\(step)\t\(done)\t\(total)\t\(since.timeIntervalSince1970)")
-    fflush(stdout)
+    fflush(nil)
 }
 
-public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], colors: [ColorMark] = [], into out: URL, draft: Bool, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
+// quick: for the viewers, clashes and requirements are checked on the meshes. The whole check is for `letcad build`, exports and the viewers' Check button
+public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], constants: [ConstantMark] = [], colors: [ColorMark] = [], structs: [String: String] = [:], into out: URL, draft: Bool, quick: Bool = false, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
+    useAllCores()
     let started = launched
     var steps: [String: Double] = [:]
     var stepStart = Date()
     func finish(_ step: String) { steps[step] = Date().timeIntervalSince(stepStart); stepStart = Date() }
     var report = Report(id: UUID().uuidString, draft: draft)
-    report.title = config.title ?? "code2CAD"
     report.views = config.views?.map { View(label: $0.label, direction: $0.from) }
         ?? [View(label: "Angle", direction: [1, -1.3, 0.8]), View(label: "Front", direction: [0, -1, 0.001]),
             View(label: "Side", direction: [1, 0, 0.001]), View(label: "Top", direction: [0, -0.001, 1])]
     report.values = D.parameters.map {
-        let place = D.place(of: $0.path)
+        let place = D.place(of: $0.written)
         return .init(key: $0.key, group: $0.group, label: $0.label, owner: place.owner, field: place.field, min: $0.range.lowerBound,
                      max: $0.range.upperBound, value: model[keyPath: $0.path], standard: standard[keyPath: $0.path], toggle: $0.toggle, choices: $0.choices,
-                     advanced: $0.isAdvanced ? true : nil)
+                     whole: $0.isWhole ? true : nil, advanced: $0.isAdvanced ? true : nil)
     }
 
     progress("shapes", 0, 1, since: stepStart)
@@ -108,8 +117,12 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         a.clashes = []
         report.focus = only.sorted()
     }
-    let paints = model.paints(only: only)
+    // the build goes on without a part whose sketch can't be made, so its checks alone would all pass
+    (report.problems, a.notes) = UnsolvedSketches(preview: model.preview(only: only)).sort(a.notes)
+    if only == nil, a.parts.isEmpty, a.references.isEmpty { report.problems.append("no part was made") }
+    let paints = model.paints(only: only), materials = model.materials(only: only)
     finish("shapes")
+    report.title = config.title ?? a.title ?? "code2CAD"
     report.anchors = a.anchors
     var layers = (config.layers ?? []).map {
         Layer(label: $0.label, color: color($0.color) ?? 0x999999, printed: $0.printed ?? true, visible: $0.visible ?? true, file: $0.code?.first, find: $0.code?.dropFirst().first)
@@ -117,7 +130,15 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     // parts that no layer in code2cad.json lists
     func layer(_ name: String, printed: Bool) -> String {
         if let rule = config.layers?.first(where: { $0.parts.contains { matches($0, name) } }) { return rule.label }
-        let label = printed ? "Parts" : "Not printed"
+        if let owner = a.owners?[name] {  // a layer for each part, whose code is its struct
+            let label = partLabel(name)
+            if !layers.contains(where: { $0.label == label }) {
+                layers.append(Layer(label: label, color: paints[name]?.rgb ?? (printed ? 0x5b8ec4 : 0xd9c65a), printed: printed, visible: true,
+                                    file: structs[owner], find: structs[owner].map { _ in "struct \(owner)" }))
+            }
+            return label
+        }
+        let label = printed ? "Parts" : "Reference"
         if !layers.contains(where: { $0.label == label }) {
             layers.append(Layer(label: label, color: printed ? 0x5b8ec4 : 0xd9c65a, printed: printed, visible: true, file: nil, find: nil))
         }
@@ -137,7 +158,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         let rules = (config.parts ?? []).filter { matches($0.match, name) }
         return .init(name: name, file: file, layer: layer(name, printed: printed), volume: volume ?? (shape.volume ?? 0) / 1000,
                      color: paints[name]?.rgb ?? rules.first(where: { $0.color != nil })?.color.flatMap(color),
-                     explode: rules.first(where: { $0.explode != nil })?.explode ?? [0, 0, 0], edges: edges, paint: paints[name])
+                     explode: rules.first(where: { $0.explode != nil })?.explode ?? [0, 0, 0], edges: edges, paint: paints[name], material: materials[name], owner: a.owners?[name])
     }
     for (n, (name, shape)) in a.parts.enumerated() {
         progress("mesh", n, a.parts.count, since: stepStart)
@@ -195,15 +216,25 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         }
         finish("assembly")
     }
+    var meshes: [BuiltMesh]?
     if !draft && only == nil {
-        let (clearance, problems) = try checkFit(a, config.clearance, into: out, since: stepStart)
+        if quick {
+            meshes = report.parts.map { BuiltMesh($0.name, out.appendingPathComponent($0.file), deflection: 0.02) }
+                + report.references.map { BuiltMesh($0.name, out.appendingPathComponent($0.file), deflection: 0.05) }
+        }
+        let (clearance, problems) = try meshes.map { checkFitQuickly(a, config.clearance, meshes: $0, since: stepStart) } ?? checkFit(a, config.clearance, into: out, since: stepStart)
         report.clearance = clearance
         report.problems += problems
+        finish("checks")
     }
-    if !draft && only == nil { finish("checks") }
+    if !constants.isEmpty { report.constants = constants }
+    report.layers = layers
+    report.notes = a.notes
+    report.info = a.info
+    report.started = started.timeIntervalSince1970
     if !requirements.isEmpty {
         if !draft && only == nil {
-            let (checked, problems) = checkRequirements(requirements, a, since: stepStart)
+            let (checked, problems) = checkRequirements(requirements, a, meshes: meshes, since: stepStart)
             report.requirements = checked
             report.problems += problems
             finish("requirements")
@@ -212,9 +243,6 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
         }
     }
     report.steps = steps
-    report.notes = a.notes
-    report.info = a.info
-    report.started = started.timeIntervalSince1970
     report.seconds = Date().timeIntervalSince(started)
     try report.write(to: out)
     return report

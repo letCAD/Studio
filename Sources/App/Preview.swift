@@ -168,6 +168,7 @@ final class Preview {
         static float sdSlot(float3 q, float len, float width, float h) {
           return extrude(length(float2(max(abs(q.x) - (len - width) * 0.5, 0.0), q.y)) - width * 0.5, q.z, h, 0.0, 0.0);
         }
+        // sdCone and sdOutline are after Inigo Quilez, MIT: see Sources/Code2CAD/viewer/vendor/LICENSE-distance-functions
         static float sdCone(float3 p, float r1, float r2, float h) {
           float hh = h * 0.5;
           float2 q = float2(length(p.xy), p.z - hh);

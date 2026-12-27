@@ -9,6 +9,7 @@ struct Editor: NSViewRepresentable {
     @Binding var text: String
     @Binding var caret: Int  // UTF-16, for ⌥-click on the model
     let complete: (String, Int) async -> [Suggestion]
+    var names = SwiftColors.Names()  // letCAD's and the other files', for the colours
     var editable = true
     var hunks: [GitHunk] = []  // the lines that differ from the last commit, marked in the margin as the browser's
     var reveal: (token: Int, line: Int?, find: String?)?  // a line or some text to scroll to and select
@@ -61,7 +62,10 @@ struct Editor: NSViewRepresentable {
         view.isEditable = editable
         if let ruler = scroll.verticalRulerView as? LineNumbers, ruler.hunks != hunks { ruler.hunks = hunks; ruler.needsDisplay = true }
         defer { context.coordinator.reveal(view, reveal) }
-        guard view.string != text else { return }
+        guard view.string != text else {
+            if context.coordinator.painted != names { context.coordinator.highlight(view) }  // letCAD's names have come, or another file changed
+            return
+        }
         // another file, or the file changed on disk: keep the caret where it was when it still fits
         let caret = view.selectedRange()
         view.string = text
@@ -81,6 +85,7 @@ struct Editor: NSViewRepresentable {
         static let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.Code.text, .paragraphStyle: paragraph]
         static let placeholder = nsColor(0x4a4f63)
         var parent: Editor
+        var painted: SwiftColors.Names?  // the names the colours were worked out with
         weak var view: NSTextView?
         let popup = CompletionPopup()
         private var asking: Task<Void, Never>?
@@ -251,27 +256,33 @@ struct Editor: NSViewRepresentable {
             return all.last { NSMaxRange($0) <= at } ?? all.last
         }
 
-        // Xcode's default colours, enough to read the code; the whole file each time, model files are short
+        private static func color(_ kind: SwiftColors.Kind) -> NSColor {
+            switch kind {
+            case .keyword: Theme.Code.key
+            case .number: Theme.Code.number
+            case .string: Theme.Code.string
+            case .comment: Theme.Code.comment
+            case .attribute: Theme.Code.attribute
+            case .directive: Theme.Code.directive
+            case .declaredType: Theme.Code.declaredType
+            case .declaredName: Theme.Code.declaredName
+            case .project: Theme.Code.project
+            case .system: Theme.Code.system
+            }
+        }
+
+        // Xcode's colours, worked out in Code2CADCore as the browser's; the whole file each time, model files are short
         func highlight(_ view: NSTextView) {
             guard let storage = view.textStorage else { return }
             let text = storage.string
-            let all = NSRange(location: 0, length: (text as NSString).length)
+            painted = parent.names
             storage.beginEditing()
-            storage.setAttributes(Self.plain, range: all)
-            func paint(_ pattern: Regex<Substring>, _ color: NSColor) {
-                for found in text.matches(of: pattern) { storage.addAttribute(.foregroundColor, value: color, range: NSRange(found.range, in: text)) }
+            storage.setAttributes(Self.plain, range: NSRange(location: 0, length: (text as NSString).length))
+            for span in SwiftColors.spans(text, names: parent.names) {
+                let range = NSRange(location: span.at, length: span.length)
+                storage.addAttribute(.foregroundColor, value: Self.color(span.kind), range: range)
+                if span.kind == .keyword { storage.addAttribute(.font, value: Self.bold, range: range) }
             }
-            func paintGroup(_ pattern: Regex<(Substring, Substring)>, _ color: NSColor) {
-                for found in text.matches(of: pattern) { storage.addAttribute(.foregroundColor, value: color, range: NSRange(found.1.startIndex..<found.1.endIndex, in: text)) }
-            }
-            paint(#/\b[A-Z]\w*/#, Theme.Code.typeName)
-            paintGroup(#/\b(struct|var|let|func|return|some|if|else|for|in|guard|switch|case|default|extension|enum|true|false|nil|self|static|import|private|throws|try|while|where|init)\b/#, Theme.Code.key)
-            for found in text.matches(of: #/\b(struct|var|let|func|return|some|if|else|for|in|guard|switch|case|default|extension|enum|true|false|nil|self|static|import|private|throws|try|while|where|init)\b/#) {
-                storage.addAttribute(.font, value: Self.bold, range: NSRange(found.1.startIndex..<found.1.endIndex, in: text))
-            }
-            paintGroup(#/\b(\d+(?:\.\d+)?)/#, Theme.Code.number)
-            paint(#/"(?:[^"\\\n]|\\.)*"/#, Theme.Code.string)
-            paint(#/\/\/[^\n]*/#, Theme.Code.comment)  // last, so a number or a string in a comment is a comment
             // placeholders as Xcode's tokens: the name on a rounded grey, the <# #> around it hidden
             for found in text.matches(of: Self.token) {
                 let all = NSRange(found.range, in: text)

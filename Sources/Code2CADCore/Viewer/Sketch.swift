@@ -10,7 +10,7 @@ import Foundation
 // a node of the tree, as LetCAD's `SketchNode.json` writes it
 public final class SketchNode: Decodable, @unchecked Sendable {
     public let op: String
-    public var size, round, z, m, box: [Double]?
+    public var size, round, chamfer, z, m, box: [Double]?  // chamfer: upright, top and bottom edges, then 1 for an end whose corners are triangles
     public var r, h, r1, r2, length, width, degrees, scale, wall: Double?
     public var points: [Double]?  // x, y pairs; x, y, z for a cable
     public var sections: [[Double]]?  // a loft's outlines, one per height, written as `points`
@@ -19,14 +19,14 @@ public final class SketchNode: Decodable, @unchecked Sendable {
     public var child, a, b: SketchNode?
     public var children: [SketchNode]?
 
-    enum Keys: String, CodingKey { case op, size, round, z, m, box, r, h, r1, r2, length, width, degrees, scale, wall, points, id, open, child, a, b, children }
+    enum Keys: String, CodingKey { case op, size, round, chamfer, z, m, box, r, h, r1, r2, length, width, degrees, scale, wall, points, id, open, child, a, b, children }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         op = try c.decode(String.self, forKey: .op)
         func numbers(_ key: Keys) -> [Double]? { try? c.decodeIfPresent([Double].self, forKey: key) }
         func number(_ key: Keys) -> Double? { try? c.decodeIfPresent(Double.self, forKey: key) }
-        (size, round, z, m, box) = (numbers(.size), numbers(.round), numbers(.z), numbers(.m), numbers(.box))
+        (size, round, chamfer, z, m, box) = (numbers(.size), numbers(.round), numbers(.chamfer), numbers(.z), numbers(.m), numbers(.box))
         (r, h, r1, r2) = (number(.r), number(.h), number(.r1), number(.r2))
         (length, width, degrees, scale, wall) = (number(.length), number(.width), number(.degrees), number(.scale), number(.wall))
         if op == "loft" { sections = try? c.decodeIfPresent([[Double]].self, forKey: .points) } else { points = numbers(.points) }
@@ -71,7 +71,7 @@ public enum SketchShader {
         let main = compiler.node(root, identity)
         while compiler.numbers.count % 4 != 0 || compiler.numbers.isEmpty { compiler.numbers.append(0) }
         let shape = compiler.metal ? "float shape(float3 p, constant float4* U) { return \(main)(p, U); }" : "float shape(vec3 p) { return \(main)(p); }"
-        return Compiled(source: compiler.functions.joined(separator: "\n") + "\n" + shape, numbers: compiler.numbers.map(Float.init))
+        return Compiled(source: compiler.functions.joined(separator: "\n") + "\n" + shape, numbers: compiler.numbers.map { Float($0).isFinite ? Float($0) : 0 })  // JSON has no infinity, and writing one stops the program
     }
 
     // MARK: - moves, as 3 rows of [rotation | translation]
@@ -161,23 +161,48 @@ public enum SketchShader {
                 + "  return extrude(\(reads("sdOutline", "drawn, \(outline), \(points.count / 2)")) * size, q.z, \(h), 0.0, 0.0) * \(shorter);"
         }
 
+        // A block with a slanted face taken off each chamfered edge, written out here so both viewers have it. `side` is how far
+        // the point is outside the block's sides, `corner` the same added up for the two sides at an upright edge
+        mutating func chamfered(_ block: String, _ h: String, _ sizes: [Double], corner: String = "") -> String {
+            guard sizes.count == 5 else { return "  return \(block);" }
+            var code = "  float d = \(block), square = side;\n"
+            if sizes[0] > 0 { code += "  side = max(side, (\(corner) + \(num(sizes[0]))) * 0.70710678);\n  d = max(d, side);\n" }
+            for (size, triangle, up) in [(sizes[1], sizes[3], "q.z - \(h)"), (sizes[2], sizes[4], "-q.z")] where size > 0 {
+                let back = num(size)
+                code += "  d = max(d, (\(triangle > 0 ? "square" : "side") + \(up) + \(back)) * 0.70710678);\n"
+                if triangle > 0 { code += "  d = max(d, (\(corner) + \(up) + 2.0 * \(back)) * 0.57735027);\n" }
+            }
+            return code + "  return d;"
+        }
+
         // every node is a function of the point in the world, returning the distance to it
         mutating func node(_ n: SketchNode, _ frame: [Double]) -> String {
             let name = "n\(count)"
             count += 1
             var body: String
             switch n.op {
+            // an outline that can't be made has no points: there is nothing there
+            case "extrude" where (n.points ?? []).count < 6, "revolve" where (n.points ?? []).count < 6, "loft" where n.sections?.contains { $0.count < 6 } ?? true:
+                body = "return 1e5;"
             case "box":
                 let s = n.size ?? [0, 0, 0], round = n.round ?? [0, 0, 0]
                 let at = move(inverse(frame))
                 let (w, d, h) = (num(s[0]), num(s[1]), num(s[2]))
                 let (rv, rt, rb) = (num(round[0]), num(round[1]), num(round[2]))
-                body = "return sdBox(\(at), \(vec3)(\(w), \(d), \(h)), \(vec3)(\(rv), \(rt), \(rb)));"
+                let block = "sdBox(\(n.chamfer == nil ? at : "q"), \(vec3)(\(w), \(d), \(h)), \(vec3)(\(rv), \(rt), \(rb)))"
+                body = "return \(block);"
+                if let chamfer = n.chamfer {
+                    body = "\(vec3) q = \(at);\n  \(vec2) e = abs(q.xy) - \(vec2)(\(w), \(d)) * 0.5, c = e + \(rv);\n"
+                        + "  float side = length(max(c, \(vec2)(0.0))) + min(max(c.x, c.y), 0.0) - \(rv);\n"
+                        + chamfered(block, h, chamfer, corner: "e.x + e.y")
+                }
             case "cylinder":
                 let round = n.round ?? [0, 0, 0]
                 let at = move(inverse(frame))
                 let (r, h, rt, rb) = (num(n.r ?? 0), num(n.h ?? 0), num(round[1]), num(round[2]))
-                body = "return sdCylinder(\(at), \(r), \(h), \(rt), \(rb));"
+                let block = "sdCylinder(\(n.chamfer == nil ? at : "q"), \(r), \(h), \(rt), \(rb))"
+                body = "return \(block);"
+                if let chamfer = n.chamfer { body = "\(vec3) q = \(at);\n  float side = length(q.xy) - \(r);\n" + chamfered(block, h, chamfer) }
             case "cone":
                 let at = move(inverse(frame))
                 let (r1, r2, h) = (num(n.r1 ?? 0), num(n.r2 ?? 0), num(n.h ?? 0))

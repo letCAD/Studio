@@ -13,6 +13,7 @@ public enum SurfaceChanges {
         public let name: String
         public let moves: Bool  // nothing changed shape, so these are the surfaces that moved
         public let positions: [Float]
+        public let travel: [Double?]  // mm each of its triangles goes outwards, nil where that can't be told
     }
 
     static let near = 0.07  // mm, above the meshing error of a draft
@@ -54,8 +55,15 @@ public enum SurfaceChanges {
         return results.compactMap { r in
             let use = useBest ? r.best : r.still
             guard use.size > 0.5 else { return nil }
-            let positions = refine(r.list, r.grid, use.shift).flatMap { t in [t.0, t.1, t.2].flatMap { [Float($0.x), Float($0.y), Float($0.z)] } }
-            return Change(name: r.name, moves: !useBest, positions: positions)
+            let changed = refine(r.list, r.grid, use.shift)
+            var positions: [Float] = []
+            positions.reserveCapacity(changed.count * 9)
+            for t in changed { for p in [t.0, t.1, t.2] { positions.append(Float(p.x)); positions.append(Float(p.y)); positions.append(Float(p.z)) } }
+            // enough of them to have some on every side, the many small ones along a border aren't needed
+            let large = changed.indices.filter { area(changed[$0]) > 0.3 }, some = large.isEmpty ? Array(changed.indices) : large
+            var measured = [Double?](repeating: nil, count: changed.count)
+            for i in stride(from: 0, to: some.count, by: max(1, some.count / 300)) { measured[some[i]] = travel(changed[some[i]], r.grid) }
+            return Change(name: r.name, moves: !useBest, positions: positions, travel: measured)
         }
     }
 
@@ -102,7 +110,7 @@ public enum SurfaceChanges {
     }
 
     // SIMD3 has no geometry outside Apple's simd module, and this builds on Linux too
-    static func dot(_ a: P, _ b: P) -> Double { (a * b).sum() }
+    static func dot(_ a: P, _ b: P) -> Double { a.x * b.x + a.y * b.y + a.z * b.z }  // not `(a * b).sum()`: the runner isn't optimised, and that is many times slower there
     static func length2(_ a: P) -> Double { dot(a, a) }
     static func length(_ a: P) -> Double { length2(a).squareRoot() }
     static func cross(_ a: P, _ b: P) -> P { P(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) }
@@ -115,6 +123,32 @@ public enum SurfaceChanges {
     static func away(_ point: P, _ grid: Grid, _ shift: P) -> Bool {
         let p = point + shift
         return !grid.around(p).contains { distance2(p, $0) < near * near }
+    }
+
+    // How far a surface went along its own normal: to the nearest surface of the other draft that faces the same way.
+    // Where the part really is in both, so a surface pulled by it stays under the pointer
+    static func travel(_ t: Triangle, _ grid: Grid, reach: Double = 9) -> Double? {
+        let normal = cross(t.1 - t.0, t.2 - t.0), size = length(normal), c = center(t)
+        guard size > 1e-9 else { return nil }
+        let n = normal / size
+        var best: Double?, seen: Set<Cell> = []
+        for step in 0...Int((reach / (cell / 2)).rounded(.up)) {
+            let at = Double(step) * cell / 2
+            if let best, abs(best) < at - cell { break }  // nothing nearer in the cells further on
+            for s in step == 0 ? [0] : [at, -at] {
+                let place = index(c + n * s)
+                guard seen.insert(place).inserted else { continue }
+                for other in grid.cells[place] ?? [] {
+                    let m = cross(other.1 - other.0, other.2 - other.0), long = length(m)
+                    guard long > 1e-9 else { continue }
+                    let facing = dot(n, m) / long
+                    guard facing > 0.8 else { continue }
+                    let d = dot(other.0 - c, m) / long / facing
+                    if abs(d) <= reach, abs(d) < abs(best ?? .infinity), distance2(c + n * d, other) < 1e-6 { best = d }
+                }
+            }
+        }
+        return best
     }
 
     // smaller triangles where the change begins, for a clean border

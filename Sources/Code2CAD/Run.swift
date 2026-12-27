@@ -1,8 +1,11 @@
 import Code2CADCore
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import OCCTSwift
 
-// The generated runner: `build <folder> [--params file] [--draft] [--defaults file]`, `view [port]` or `sketch`, in the project folder
+// The generated runner: `build <folder> [--params file] [--draft] [--quick] [--defaults file] [--numbers file]`, `view [port]` or `sketch`, in the project folder
 public func run<D: Design>(_ design: D.Type, project: String, folder: String, sources: String, module: String, code2cad: String, numbers: ToldNumbers? = nil) -> Never {
     let launched = Date()
     var arguments = Array(CommandLine.arguments.dropFirst())
@@ -18,26 +21,36 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
     }
 
     do {
-        let draft = take("--draft")
+        let draft = take("--draft"), quick = take("--quick")
         let file = value("--params")
         let defaults = value("--defaults")  // sizes in newer code than this program
         let only = try value("--only").map { Set(try JSONDecoder().decode([String].self, from: Data(contentsOf: $0))) }
+        // told to a program made of LiveCode: numbers in the code that are others
+        if let told = try value("--numbers").map({ try JSONDecoder().decode([String: String].self, from: Data(contentsOf: $0)) }) {
+            guard let numbers else { throw BuildError("this program can't be told numbers") }
+            numbers.tell(Dictionary(told.map { (Int($0.key) ?? -1, $0.value) }, uniquingKeysWith: { a, _ in a }))
+        }
         let open = !take("--no-open")
+        let keeps = take(keepPort)
         let root = URL(fileURLWithPath: project)
         let place = Project(root: root, folder: URL(fileURLWithPath: folder), sources: URL(fileURLWithPath: sources), module: module)
         switch arguments.first {
         case "view":
             let asked = arguments.dropFirst().first.flatMap(UInt16.init) ?? 8787
-            let port = viewerPort(for: place, from: asked)
+            let port = keeps ? asked : viewerPort(for: place, from: asked)
             if port != asked { print("Port \(asked) shows another model, this one is on \(port)") }
-            try Server<D>(project: place, code2cad: URL(fileURLWithPath: code2cad), open: open, port: port).run()
+            try Server<D>(project: place, code2cad: URL(fileURLWithPath: code2cad), open: open, port: port, keeps: keeps).run()
         case "build":
             Messenger.setDefaultTraceLevel(.warning)
             let out = URL(fileURLWithPath: arguments.dropFirst().first ?? "out")
             let standard = try defaults.map { try D(overrides: $0, checked: false) } ?? D()
             let model = try file.map { try D(overrides: $0, on: standard) } ?? standard
-            let scan = scanSizes(place.texts())
-            let report = try build(model, standard: standard, config: try Config.load(place.folder), requirements: scan.requirements, colors: scan.colors, into: out, draft: draft, only: only, launched: launched)
+            let texts = place.texts(), scan = scanSizes(texts)
+            let report = try build(model, standard: standard, config: try Config.load(place.folder), requirements: scan.requirements, constants: scan.constants, colors: scan.colors, structs: ModelRoot.files(of: texts), into: out, draft: draft, quick: quick, only: only, launched: launched)
+            if numbers?.missed() == true {
+                try? FileManager.default.removeItem(at: out.appendingPathComponent("report.json"))  // it says a build is done
+                throw BuildError(cantBeTold)
+            }
             for part in report.parts { print("\(part.name): \(mm(part.volume)) cm3") }
             for line in report.info { print(line) }
             for note in report.notes { print("note: \(note)") }
@@ -58,7 +71,7 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
         case "pick":
             pick(design)
         default:
-            print("usage: build <folder> [--params file] [--draft] | view [port] [--no-open] | sketch | pick")
+            print("usage: build <folder> [--params file] [--draft] [--quick] | view [port] [--no-open] | sketch | pick")
             exit(2)
         }
     } catch {
@@ -77,6 +90,9 @@ private struct SketchRequest: Decodable {
     let numbers: [String: String]?  // told to a program made of LiveCode: the numbers that are others in newer code, by their place
 }
 
+// a program made of LiveCode says so of a number that only a compile can change
+let cantBeTold = "a whole number in the code can't be tried as a decimal one"
+
 // how a program made of LiveCode is told the numbers in newer code
 public struct ToldNumbers {
     let tell: ([Int: String]) -> Void
@@ -89,7 +105,7 @@ private func sketch<D: Design>(_ design: D.Type, _ numbers: ToldNumbers?) -> Nev
     Messenger.setDefaultTraceLevel(.warning)
     func answer(_ json: String) {
         print("SKETCH\t" + json)
-        fflush(stdout)
+        fflush(nil)
     }
     while let line = readLine() {
         do {
@@ -99,7 +115,7 @@ private func sketch<D: Design>(_ design: D.Type, _ numbers: ToldNumbers?) -> Nev
             let standard = try D(values: request.defaults ?? [:], checked: false)
             let model = try D(values: request.values, on: standard)
             let preview = model.preview(only: request.only.map(Set.init)) ?? #"{"none":true}"#
-            if numbers?.missed() == true { throw BuildError("a whole number in the code can't be tried as a decimal one") }
+            if numbers?.missed() == true { throw BuildError(cantBeTold) }
             answer(preview)
         } catch {
             let text = String(decoding: (try? JSONEncoder().encode(["error": "\(error)"])) ?? Data(), as: UTF8.self)
@@ -116,7 +132,7 @@ private func pick<D: Design>(_ design: D.Type) -> Never {
     Messenger.setDefaultTraceLevel(.warning)
     func answer(_ json: String) {
         print("PICK\t" + json)
-        fflush(stdout)
+        fflush(nil)
         exit(0)
     }
     func fail(_ message: String) -> Never {

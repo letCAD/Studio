@@ -197,8 +197,8 @@ private struct LayersPanel: View {
                 VStack(alignment: .leading, spacing: 1) {
                     let printed = report.layers.filter { layer in report.parts.contains { $0.layer == layer.label } }
                     let bought = report.layers.filter { layer in !printed.contains(layer) && report.references.contains { $0.layer == layer.label } }
-                    section("Printed", printed, first: true)
-                    section("Not printed", bought, first: printed.isEmpty)
+                    section("Parts", printed, first: true)
+                    section("Reference", bought, first: printed.isEmpty)
                 }
             }
             .frame(maxHeight: 340)
@@ -497,6 +497,7 @@ private struct Sidebar: View {
     @ObservedObject var engine: Engine
     @State private var closed: Set<String> = []  // groups folded away
     @State private var advancedOpen: Set<String> = []
+    @State private var constantsOpen = true
 
     var body: some View {
         let report = engine.report
@@ -520,6 +521,7 @@ private struct Sidebar: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(groups((report?.values ?? []).filter { workspace.listed($0.key) }), id: \.name) { group($0) }
+                    if let constants = report?.constants, !constants.isEmpty { self.constants(constants) }
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 4)
@@ -570,6 +572,44 @@ private struct Sidebar: View {
                     .padding(.top, 12)
                     if shown { ForEach(advanced) { sizeRow($0) } }
                 }
+            }
+        }
+        .padding(.vertical, 12)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+
+    // the numbers the code keeps in a `let`, after the sliders so that many of them never push those down
+    private func constants(_ constants: [Report.Constant]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { constantsOpen.toggle() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.dim)
+                        .rotationEffect(.degrees(constantsOpen ? 90 : 0))
+                    Text("Constants").font(.system(size: 13, weight: .semibold))
+                    Text("\(constants.count)").font(Theme.small).foregroundStyle(Theme.dim)
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("The numbers your code keeps in a let")
+            if constantsOpen {
+                VStack(spacing: 4) {
+                    ForEach(constants) { constant in
+                        HStack {
+                            Text(constant.group.isEmpty ? constant.label : "\(constant.group): \(constant.label)").foregroundStyle(Theme.label).lineLimit(1)
+                            Spacer()
+                            Text(numberText(constant.value)).monospacedDigit()
+                        }
+                        .font(Theme.small)
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(Theme.muted, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                        .onTapGesture { workspace.revealCode(constant.file, line: constant.line) }
+                        .help("Show it in the code, where it is changed")
+                    }
+                }
+                .padding(.top, 8)
             }
         }
         .padding(.vertical, 12)
@@ -650,14 +690,16 @@ private struct Header: View {
         if workspace.exporting { return "Exporting 3MF, STL and STEP files…" }
         switch state?.building {
         case "code"?: return "Compiling your code…"
-        case "draft"?: return "Building draft…"
-        case .some: return "Draft shown, building the exact model…"
+        case "draft"?: return state?.base == "/preview/last/" ? "Last model shown, building draft…" : "Building draft…"
+        case "check"?: return "Checking the exact shapes…"
+        case .some: return engine.report?.draft == false && state?.current == true ? "Exact model shown, checking requirements…" : "Draft shown, building the exact model…"
         case nil: break
         }
         guard let report = engine.report else { return state?.error == nil ? "No model yet" : "Build failed" }
         if state?.error != nil { return "Build failed, showing the last good model" }
         if report.draft { return "Draft, not checked" }
-        return report.problems.isEmpty ? "All checks passed (\(Int(report.seconds.rounded())) s)" : "Built, but checks failed"
+        if report.problems.isEmpty, report.requirements?.contains(where: { $0.status == "unsure" }) == true { return "Quick checks done, a requirement is too close to tell" }
+        return report.problems.isEmpty ? "\(report.clearance?.quick == true ? "Quick" : "All") checks passed (\(Int(report.seconds.rounded())) s)" : "Built, but checks failed"
     }
 
     private func fit(_ summary: FitList.Summary) -> some View {
@@ -666,6 +708,12 @@ private struct Header: View {
                 Text("Fit").fontWeight(.semibold)
                 Text(summary.text).foregroundStyle(Theme.dim)
                 Spacer()
+                if engine.report?.clearance?.quick == true {
+                    Button(engine.state?.building == "check" ? "Checking…" : "Check") { engine.check() }
+                        .controlSize(.small)
+                        .disabled(engine.state?.building == "check")
+                        .help("The list is from a quick check, right to a few hundredths of a mm. Check measures the exact shapes and draws where they overlap, which can take minutes")
+                }
                 Text("Keep").foregroundStyle(Theme.dim)
                 TextField("", value: Binding(get: { workspace.gap ?? summary.gap }, set: { workspace.gap = max(0, $0) }),
                           format: .number.precision(.fractionLength(0...3)))
@@ -774,13 +822,14 @@ private struct RequirementRow: View {
         .font(Theme.small)
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(r.status == "failed" ? Theme.badSoft : Theme.muted, in: RoundedRectangle(cornerRadius: 6))
-        .help(r.status == "drives" ? "Drives the design: change it in the code" : "Checked in each exact build")
+        .help(r.status == "drives" ? "Drives the design: change it in the code" : "Checked in each exact build, on the meshes. Check, in the Fit list, measures the exact shapes")
     }
 
     private var mark: String {
         switch requirement.status {
         case "met": "✓"
         case "failed": "✗"
+        case "unsure": "?"
         case "unchecked": "–"
         default: "•"
         }
@@ -814,6 +863,11 @@ private struct SizeRow: View {
     let hover: (Bool) -> Void  // over the eye: what it changes is shown in pink
     var reveal: () -> Void = {}  // its line in the code
 
+    private var was: String { value.toggle ? (committed != 0 ? "on" : "off") : committed.formatted() }
+
+    // an Int only takes whole numbers
+    private func allowed(_ n: Double) -> Double { value.whole == true ? n.rounded() : n }
+
     var body: some View {
         let edited = current != committed
         VStack(alignment: .leading, spacing: 6) {
@@ -837,9 +891,9 @@ private struct SizeRow: View {
                     .buttonStyle(.plain)
                     .opacity(edited ? 1 : 0)
                     .disabled(!edited)
-                    .help("Back to \(committed.formatted()), as in the last commit")
+                    .help("Back to \(was), as in the last commit")
                 if !value.toggle {
-                    TextField("", value: Binding(get: { current }, set: { changed(min(max($0, value.min), value.max), true) }),
+                    TextField("", value: Binding(get: { current }, set: { changed(min(max(allowed($0), value.min), value.max), true) }),
                               format: .number.precision(.fractionLength(0...2)))
                         .textFieldStyle(.plain)
                         .font(Theme.small.monospacedDigit())
@@ -872,12 +926,12 @@ private struct SizeRow: View {
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.line))
             } else if !value.toggle {
                 // the last value is built when the slider is let go, see Workspace.slide
-                WebSlider(value: Binding(get: { current }, set: { changed($0, false) }), range: value.min...max(value.max, value.min + 0.001),
+                WebSlider(value: Binding(get: { current }, set: { changed(allowed($0), false) }), range: value.min...max(value.max, value.min + 0.001),
                           fill: edited ? Theme.warn : (tint ?? Theme.tint), tick: edited ? committed : nil, editing: sliding)
             }
         }
         .padding(.top, 12)
-        .help(edited ? "In the last commit: \(committed.formatted())" : "As in the last commit")
+        .help(edited ? "In the last commit: \(was)" : "As in the last commit")
     }
 }
 
@@ -928,18 +982,19 @@ private struct CodePane: View {
                 }
                 .font(.system(size: 12)).foregroundStyle(Color(nsColor: Theme.Code.dim))
                 .padding(.horizontal, 14).padding(.bottom, 6)
-                Editor(text: .constant(other.text), caret: .constant(0), complete: { _, _ in [] }, editable: false)
+                Editor(text: .constant(other.text), caret: .constant(0), complete: { _, _ in [] }, names: workspace.colorNames(besides: ""), editable: false)
                     .id(other.path)
             } else if let file = workspace.file {
                 Editor(text: Binding(get: { workspace.text(file) }, set: { workspace.edit(file, $0) }), caret: $workspace.caret,
                        complete: { text, caret in await workspace.suggestions(file, text, caret) },
+                       names: workspace.colorNames(besides: file),
                        hunks: engine.files.first { $0.name == file }?.git?.hunks ?? [],
                        reveal: workspace.reveal.flatMap { $0.file == file ? (token: $0.token, line: $0.line, find: $0.find) : nil })
                     .id(file)
             } else {
                 Text("No code yet").foregroundStyle(Color(nsColor: Theme.Code.dim)).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Text("Type in the code as in Xcode: completion with Esc, ⌘/ to comment, ⌘[ ⌘] to indent. With the caret in a .rounded or .chamfered, ⌥-click an edge or a face of the model to write the rule that takes it, ⇧⌥-click to add more. Hover the eye beside a size to see in pink what it changes.")
+            Text("Type in the code as in Xcode: completion with Esc, ⌘/ to comment, ⌘[ ⌘] to indent. With the caret in a .fillet or .chamfer, ⌥-click an edge or a face of the model to write the rule that takes it, ⇧⌥-click to add more. Hover the eye beside a size to see in pink what it changes.")
                 .font(.system(size: 12))
                 .foregroundStyle(Color(nsColor: Theme.Code.dim))
                 .padding(.horizontal, 14).padding(.vertical, 10)

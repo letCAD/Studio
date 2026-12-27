@@ -17,7 +17,7 @@ export const strengths = { sharp: 0.96, smooth: 0.5 };
 const vertexShader = /* glsl */ `
 attribute vec3 from, to;
 attribute float smoothEdge;
-uniform float uHeight, uSharpWidth, uSmoothWidth;  // in pixels
+uniform float uHeight, uSharpWidth, uSmoothWidth, uCap;  // in pixels, uCap 1 to go on for half the width at both ends
 uniform vec3 uSharp, uSmooth;
 varying vec3 vColor;
 #include <clipping_planes_pars_vertex>
@@ -32,6 +32,7 @@ void main() {
   float width = smoothEdge > 0.5 ? uSmoothWidth : uSharpWidth;
   float pixel = 2.0 / (projectionMatrix[1][1] * uHeight);  // at a distance of 1
   mvPosition.xy += vec2(-along.y, along.x) * position.x * width * pixel * -mvPosition.z;
+  mvPosition.xy += along * (position.y - 0.5) * uCap * width * pixel * -mvPosition.z;
   mvPosition.xyz *= 1.0 - 2.0 * width * pixel;  // a little nearer at the same place on screen, so its own faces don't cover it
   vColor = smoothEdge > 0.5 ? uSmooth : uSharp;
   #include <clipping_planes_vertex>
@@ -71,7 +72,7 @@ export function edgeLines(lines) {
     vertexShader, fragmentShader, clipping: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.common), clippingPlanes: { value: null },
-      uHeight: { value: 1 }, uSharpWidth: { value: 1 }, uSmoothWidth: { value: 1 }, uOpacity: { value: 1 },
+      uHeight: { value: 1 }, uSharpWidth: { value: 1 }, uSmoothWidth: { value: 1 }, uCap: { value: 0 }, uOpacity: { value: 1 },
       uSharp: { value: new THREE.Color() }, uSmooth: { value: new THREE.Color() },
     },
   });
@@ -88,6 +89,29 @@ export function edgeLines(lines) {
   };
   return mesh;
 }
+
+// Edges that are picked or pointed at: a wide line with a white border, so it stands out on a part of any colour, and faint where
+// the part hides it. lines: as `sharp` above; order: where it is drawn among the others; over: drawn whole over everything, for
+// lines that aren't those of the mesh, as their straight pieces can go under its round faces
+export function highlight(lines, { color, width }, order, over = false) {
+  const group = new THREE.Group();
+  const add = (color, width, step, { hidden = false, opacity = 1 } = {}) => {
+    const mesh = edgeLines({ sharp: lines }), u = mesh.material.uniforms;
+    u.uSharp.value.set(color);
+    u.uOpacity.value = opacity;
+    u.uCap.value = hidden ? 0 : 1;  // pieces that overlap would show on a line that is see-through
+    mesh.material.depthTest = !hidden && !over;
+    mesh.userData.bold = width / widths.sharp;
+    mesh.renderOrder = order + step;
+    group.add(mesh);
+  };
+  if (!over) add(color, width * 0.6, 0, { hidden: true, opacity: 0.5 });
+  add(0xffffff, width + 2.5, 0.1);
+  add(color, width, 0.2);
+  group.dispose = () => group.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); });
+  return group;
+}
+export const highlights = { selected: { color: 0xea580c, width: 4 }, hover: { color: 0xfb923c, width: 3 } };
 
 // for a build without its edges, from an older c2c: the creases of its triangles
 export function creases(geometry) {

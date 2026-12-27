@@ -41,6 +41,7 @@ final class Engine: ObservableObject {
     @Published private(set) var report: Report?
     @Published private(set) var meshes: [String: Mesh] = [:]  // by part name, for the report shown
     @Published private(set) var files: [SourceFile] = []
+    @Published private(set) var libraryNames = SwiftColors.Names()  // letCAD's names, for the code's colours
     @Published private(set) var symbols = Completion.Symbols()  // the LetCAD library's names, for completion
     @Published private(set) var fitMeshes: [String: Mesh] = [:]  // the overlaps between parts, by file
     @Published private(set) var port: UInt16?
@@ -63,7 +64,7 @@ final class Engine: ObservableObject {
     func start() {
         guard process == nil else { return }
         guard let command = Paths.command else {
-            phase = .failed("c2c was not found. Build it with `make install` in the code2CAD folder, or `swift build`.")
+            phase = .failed("The letcad command was not found. Build it with `make install` in the code2CAD folder, or `swift build`.")
             return
         }
         let process = Process()
@@ -123,7 +124,7 @@ final class Engine: ObservableObject {
         if case .running = phase, port != nil, status == 0 { return }
         if case .failed = phase { return }
         let errors = log.filter { $0.contains("error:") }
-        phase = .failed(errors.first ?? log.last ?? "c2c stopped")
+        phase = .failed(errors.first ?? log.last ?? "letcad stopped")
     }
 
     // a port nothing listens on now; c2c moves to the next free one if it is taken meanwhile, and says so
@@ -163,7 +164,8 @@ final class Engine: ObservableObject {
             codeStamp = state.code
             if let files: [SourceFile] = await get("/code") { self.files = files }
         }
-        guard let report = state.report, let base = state.base, report.id != shownId else { return }
+        guard let report = state.report, let base = state.base else { return }
+        guard report.id != shownId else { return }
         shownId = report.id
         let files = (report.parts + report.references).map { ($0.name, $0.file, $0.edges, true) }
             + (report.clearance?.fits ?? []).compactMap { $0.file.map { ("fit:" + $0, $0, nil, false) } }
@@ -186,6 +188,7 @@ final class Engine: ObservableObject {
     // read with Code2CADCore's Completion, as the server does for the browser
     private func loadShapes() async {
         struct File: Decodable { let text: String }
+        if let names: SwiftColors.Names = await get("/colors/names") { libraryNames = names }
         guard let files: [File] = await get("/shapes") else { return }
         let texts = files.map(\.text)
         symbols = await Task.detached { Completion.symbols(texts) }.value
@@ -283,6 +286,11 @@ final class Engine: ObservableObject {
             guard !Task.isCancelled else { return }
             await self?.post("/build", values)
         }
+    }
+
+    // the exact clash check, which can take minutes: builds look for clashes on the meshes
+    func check() {
+        Task { await post("/check", [String: String]()) }
     }
 
     // the instant preview: the model's LetCAD tree for these sizes, described without OpenCascade, see Workspace.sketch

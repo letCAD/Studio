@@ -3,6 +3,7 @@
 // change. ⇧⌥-click adds edges to the same rule. The program finds the edges at the step that rounds them, before
 // the steps after it, and the page shows in orange the edges the rule takes.
 import * as THREE from 'three';
+import { highlight, highlights } from './edges.js';
 
 // ctx: { camera, renderer, redraw, post, editor, file(), text(file), saved(file), sizes() }
 // Which call the caret is in and where the rule goes are worked out by the server, as the Mac app does
@@ -20,21 +21,16 @@ export function picking(ctx) {
   }
 
   function clear() {
-    for (const [root, line] of shown) { root.remove(line); line.geometry.dispose(); line.material.dispose(); }
+    for (const [root, line] of shown) { root.remove(line); line.dispose(); }
     shown = [];
     ctx.redraw();
   }
 
   function draw(piece, edges) {
     clear();
-    const material = new THREE.LineBasicMaterial({ color: 0xf97316, depthTest: false, transparent: true });
-    for (const points of edges) {
-      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points.map(p => new THREE.Vector3(...p))), material.clone());
-      line.renderOrder = 200;
-      piece.root.add(line);
-      shown.push([piece.root, line]);
-    }
-    material.dispose();
+    const line = highlight(edges.map(points => points.flat()), highlights.selected, 200, true);
+    piece.root.add(line);
+    shown.push([piece.root, line]);
     ctx.redraw();
   }
 
@@ -48,7 +44,7 @@ export function picking(ctx) {
   async function click(piece, hit, adding) {
     const file = ctx.file();
     const text = ctx.text(file);
-    if (text === undefined) return say('Click in your code first: in a .rounded or .chamfered call, or where the rule should go', 'bad');
+    if (text === undefined) return say('Click in your code first: in a .fillet or .chamfer call, or where the rule should go', 'bad');
     const caret = ctx.editor.selectionStart, end = ctx.editor.selectionEnd;
     const point = piece.solid.worldToLocal(hit.point.clone()).toArray();
     // the call the caret is in, found by the server (Code2CADCore's EdgeRules)
@@ -59,7 +55,7 @@ export function picking(ctx) {
     // the program was made from the saved file: only the rule written here may differ from it
     const saved = ctx.saved(file);
     if (text !== saved && !(same || (session && session.file === file && session.text === text))) {
-      return say(`Save ${file} first (⌘S), the model is built from the saved code`, 'bad');
+      return say(`Save ${file} first (${keys('⌘S')}), the model is built from the saved code`, 'bad');
     }
     session = same ? { ...session, points: [...session.points, point] }
       : { file, line, part: piece.name, points: [point], call: call?.start, at: call ? undefined : [caret, end] };
@@ -78,7 +74,7 @@ export function picking(ctx) {
     if (!(await write(answer.rule)) || turn !== asking) return;
     const what = answer.picked === 'face' ? 'the edges round that face' : answer.picked === 'edges' ? 'those edges' : 'that edge';
     say(`${answer.count} edge${answer.count === 1 ? '' : 's'}: ${answer.rule}${answer.stable ? '' : ' (no rule fits, this one is by position and may miss when sizes change: tag the solid with .tagged("name") for one that follows it)'}. `
-      + `Taken for ${what} at ${where}. ⇧⌥-click adds edges, ⌘S saves.`, answer.stable ? 'good' : 'bad');
+      + `Taken for ${what} at ${where}. ${keys('⇧⌥-click adds edges, ⌘S saves.')}`, answer.stable ? 'good' : 'bad');
   }
 
   // a JSON answer from the server, null for none, undefined when it can't be reached
@@ -99,5 +95,5 @@ export function picking(ctx) {
     return true;
   }
 
-  return { click, clear, say };
+  return { click, clear, say, said: () => note.textContent };
 }

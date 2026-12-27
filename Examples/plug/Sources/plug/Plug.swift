@@ -1,58 +1,39 @@
 import LetCAD
 
-// A push-in cover for a 5 mm hole, like the ones that hide cam-lock screws in flat-pack furniture.
-// A domed head sits on the panel, the stem below it grips the hole with four ribs and a split
-// that lets it squeeze in. The panel's face is z = 0.
+// Covers a screw hole in flat-pack furniture. The head stands on z = 0, the stem goes down.
 struct Plug: Solid {
-    // size: 3...12 Hole: Diameter
-    var hole: Double = 5
-    // size: 4...20 Hole: Depth
-    var depth: Double = 12
 
-    // size: 6...25 Head: Diameter
-    var headDiameter: Double = 12
-    // size: 0.8...4 Head: Height
-    var headHeight: Double = 2
-    // size: 0...1 Head: Dome, as a share of the height
-    var dome: Double = 0.7
+    let color = "#e8e4dc"
+    let headHeight = 2
+    let tip = 1  // a chamfer that finds the hole
 
-    // size: 3...15 Stem: Length
-    var length: Double = 8
-    // size: 0...0.6 Stem: Rib grip, past the hole
-    var grip: Double = 0.25
-    // size: 0...3 Stem: Ribs, in pairs
-    var ribPairs: Double = 2
-    // toggle: Stem: Split
-    var split: Double = 1
+    var hole = 5           // 3...12
+    var depth = 12         // 4...20
+    var headDiameter = 12  // 6...25
+    var length = 8         // 3...15
+    var grip = 0.25        // 0...0.6
 
     var stem: Double { hole - 0.2 }  // slides in, the ribs do the gripping
-    var tip: Double { 1 }  // a chamfer that finds the hole
 
     var body: some Solid {
         Stack(.down) {
             Cylinder(d: headDiameter, h: headHeight)
-                .rounded(headHeight * dome, edges: .top)
+                .fillet(1.4, edges: .top)
             shank
         }
     }
 
-    // the stem with its ribs, standing on its tip
-    private var shank: some Solid {
+    var shank: some Solid {
         Stack(.up) {
             Cone(d1: stem - tip, d2: stem, h: tip)
             Cylinder(d: stem, h: length - tip)
         }
         .adding {
-            // each box crosses the stem, so it makes two ribs, opposite each other
             Box(hole + 2 * grip, 0.6, length - tip)
                 .offset(z: tip)
-                .repeated(Int(ribPairs.rounded()), over: 180)
+                .repeated(2, over: 180)
                 .rotated(45)
         }
-        .subtracting {
-            if split > 0.5 {
-                Box(1, hole + 2, length * 0.6).offset(z: -0.01)
-            }
-        }
+        .cut(on: .bottom, depth: .mm(length * 0.6)) { Rectangle(1, hole + 2) }  // so it squeezes in
     }
 }

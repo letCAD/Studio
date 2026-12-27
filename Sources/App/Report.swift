@@ -4,7 +4,7 @@ import Foundation
 // What the viewer server answers on /state, the same JSON the browser viewer reads.
 // Report is mirrored here rather than imported, so the app doesn't link OpenCascade: the runner does the building.
 struct EngineState: Decodable {
-    let building: String?  // code, draft or exact while busy
+    let building: String?  // code, draft, exact or check while busy
     let error: String?
     let base: String?  // where the shown model's files are served, /out/ or /preview/<name>/
     let report: Report?
@@ -33,6 +33,7 @@ struct Report: Decodable, Equatable {
         let min, max, value, standard: Double
         let toggle: Bool
         var choices: [Double]?
+        var whole: Bool?  // a count, an Int in the code
         var advanced: Bool?  // a tuning size, folded away
         var id: String { key }
     }
@@ -48,10 +49,17 @@ struct Report: Decodable, Equatable {
         let line: Int  // of its let, from 0
         let value: Double
         let check: String?  // wall or gap, nil when it drives the geometry
-        let status: String  // drives, met, failed or unchecked
+        let status: String  // drives, met, failed, unsure or unchecked
         var measured: Double?
         var spots: [Spot] = []
         var note: String?
+        var id: String { key }
+    }
+    // a number the code keeps in a `let`, only shown
+    struct Constant: Decodable, Equatable, Identifiable {
+        let key, group, label, file: String
+        let line: Int  // from 0
+        let value: Double
         var id: String { key }
     }
     struct Layer: Decodable, Equatable {
@@ -64,6 +72,7 @@ struct Report: Decodable, Equatable {
     struct Clearance: Decodable, Equatable {
         let gap, reach: Double
         let fits: [FitList.Fit]
+        var quick: Bool?  // measured on the meshes, until Check measures the exact shapes
     }
     let id: String
     let draft: Bool
@@ -77,6 +86,7 @@ struct Report: Decodable, Equatable {
     var values: [Value] = []
     var layers: [Layer] = []
     var requirements: [Requirement]?
+    var constants: [Constant]?
     var clearance: Clearance?
     var views: [View]?
 }
@@ -90,7 +100,7 @@ struct FolderTree: Decodable {
 
 extension FitList.Fit: @retroactive Equatable {
     public static func == (a: Self, b: Self) -> Bool {
-        (a.a, a.b, a.kind, a.distance, a.volume) == (b.a, b.b, b.kind, b.distance, b.volume) && a.file == b.file && a.expected == b.expected && a.points == b.points
+        (a.a, a.b, a.kind, a.distance, a.volume) == (b.a, b.b, b.kind, b.distance, b.volume) && a.file == b.file && a.expected == b.expected && a.depth == b.depth && a.points == b.points
     }
 }
 

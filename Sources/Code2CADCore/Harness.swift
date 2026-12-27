@@ -9,7 +9,7 @@ public struct Project: Sendable {
     public var harness: URL { root.appendingPathComponent(".build/code2cad-harness") }
     public var runnerName: String { "code2cad-runner-\(module)" }
     public var runner: URL { harness.appendingPathComponent(".build/debug/\(runnerName)") }
-    // the same model with the numbers in its code asked for, only for the instant preview, see LiveCode
+    // the same model with the numbers in its code asked for, for the instant preview and builds that don't wait for a compile, see LiveCode
     var liveModule: String { "\(module)_Live" }
     public var liveName: String { "code2cad-live-\(module)" }
     public var live: URL { harness.appendingPathComponent(".build/debug/\(liveName)") }
@@ -21,8 +21,10 @@ public struct Project: Sendable {
         self.module = module
     }
 
-    // one model per package: code2cad.json beside Package.swift, the model in the Sources folder that declares its type
-    public init(_ root: URL, model: String) throws {
+    // one model per package: code2cad.json beside Package.swift, the model in the Sources folder that declares its type,
+    // or else in the one written as solids
+    public init(_ root: URL, model named: String?) throws {
+        let model = named ?? "Model"
         let files = FileManager.default
         let folders = ((try? files.contentsOfDirectory(at: root.appendingPathComponent("Sources"), includingPropertiesForKeys: nil)) ?? []).sorted { $0.path < $1.path }
         let declares = try Regex("\\bstruct \(model)\\b")
@@ -33,7 +35,15 @@ public struct Project: Sendable {
                 return
             }
         }
-        throw ConfigError("No `struct \(model)` in \(root.path)/Sources")
+        var problem: (any Error)?
+        for folder in folders {
+            let found = Project(root: root, folder: root, sources: folder, module: folder.lastPathComponent)
+            do {
+                if try found.modelRoot() != nil { self = found; return }
+            } catch { problem = problem ?? error }
+        }
+        if let problem { throw ModelProblem(description: "\(problem)") }
+        throw ConfigError("No `struct \(model)`, `Assembly` or single `Solid` in \(root.path)/Sources")
     }
 
     // the model this file or folder is in: the nearest folder with code2cad.json, or the package's only model
@@ -52,10 +62,10 @@ public struct Project: Sendable {
             }
             folder.deleteLastPathComponent()
         }
-        if let only = try? Project(root, model: try Config.load(root).modelName) { return only }
+        do { return try Project(root, model: try Config.load(root).model) } catch let problem as ModelProblem { throw ConfigError(problem.description) } catch {}
         let models = try models(in: root)
         if models.isEmpty { return nil }
-        throw ConfigError("Several models here, open one: " + models.map { "c2c \($0.folder.path.dropFirst(root.path.count + 1))" }.joined(separator: ", "))
+        throw ConfigError("Several models here, open one: " + models.map { "letcad \($0.folder.path.dropFirst(root.path.count + 1))" }.joined(separator: ", "))
     }
 
     // every model in the package: targets whose folder has a code2cad.json
@@ -63,6 +73,14 @@ public struct Project: Sendable {
         try PackageInfo.load(root).targets.filter { FileManager.default.fileExists(atPath: Config.file(in: $0.folder).path) }
             .map { Project(root: root, folder: $0.folder, sources: $0.folder, module: $0.name) }
     }
+
+    // a model that can't be told which of its solids to show
+    private struct ModelProblem: Error, CustomStringConvertible { let description: String }
+
+    public func modelRoot() throws -> ModelRoot? { try ModelRoot.find(in: texts(), named: try Config.load(folder).model) }
+
+    // written as solids only, without a type that builds them
+    var isSolids: Bool { if case .solid = (try? modelRoot()) ?? nil { true } else { false } }
 
     public func texts() -> [String: String] {
         let files = (try? FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)) ?? []
@@ -89,7 +107,7 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
     func uses(_ name: String) -> [String] {
         guard let t = info?.targets.first(where: { $0.name == name }) else { return [occt] }
         for p in t.products where p != "OCCTSwift" && !letCAD.contains(p) {
-            problemsFound.append("\(name) uses \(p), only OCCTSwift, LetCAD and LetCADParts can come from another package")
+            problemsFound.append("\(name) uses \(p), only OCCTSwift, LetCAD and Parts can come from another package")
         }
         let own = letCAD.filter(t.products.contains).map { ".product(name: \(literal($0)), package: \"letCAD\")" }
         let locals = project.folder == project.root ? [] : t.locals.map(literal)  // a one-model package's other targets aren't compiled
@@ -100,12 +118,13 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
         links.append((library.name, library.folder))
     }
     for model in models {
-        targets.append("        .target(name: \(literal(model.module)), dependencies: [\(uses(model.module).joined(separator: ", "))], path: \(literal("Sources/" + model.module)), exclude: \(excluded(model.sources, also: ["main.swift"]))),")
+        let copied = model.isSolids
+        targets.append("        .target(name: \(literal(model.module)), dependencies: [\(uses(model.module).joined(separator: ", "))], path: \(literal("Sources/" + model.module))\(copied ? "" : ", exclude: \(excluded(model.sources, also: ["main.swift"]))")),")
         // a model written with LetCAD gets the instant preview, which needs the library in the runner too
         let previewed = previewBody(model) != nil
         let shapes = previewed ? ", .product(name: \"LetCAD\", package: \"letCAD\")" : ""
         targets.append("        .executableTarget(name: \(literal(model.runnerName)), dependencies: [\(literal(model.module)), .product(name: \"Code2CAD\", package: \(literal(code2cad.lastPathComponent)))\(shapes)], path: \(literal("Sources/" + model.runnerName))),")
-        links.append((model.module, model.sources))
+        if copied { try writeSolids(model) } else { links.append((model.module, model.sources)) }
         if previewed {
             targets.append("        .target(name: \(literal(model.liveModule)), dependencies: [\(uses(model.module).joined(separator: ", "))], path: \(literal("Sources/" + model.liveModule))),")
             targets.append("        .executableTarget(name: \(literal(model.liveName)), dependencies: [\(literal(model.liveModule)), .product(name: \"Code2CAD\", package: \(literal(code2cad.lastPathComponent)))\(shapes)], path: \(literal("Sources/" + model.liveName))),")
@@ -124,7 +143,7 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
         dependencies: [
             .package(path: \(literal(code2cad.path))),
             \(letCADPackage),
-            .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", exact: "4.0.2"),
+            .package(url: "https://github.com/letCAD/OCCTSwift.git", exact: "4.0.2-letcad.2"),
         ],
         targets: [
     \(targets.joined(separator: "\n"))
@@ -154,6 +173,9 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
     return problemsFound
 }
 
+// for `swift build` in the package it writes: code2CAD's own Package.swift then leaves out what only c2c needs
+public var harnessEnvironment: [String: String] { ProcessInfo.processInfo.environment.merging(["CODE2CAD_HARNESS": "1"]) { $1 } }
+
 private func harness(_ project: Project, _ target: String) -> URL { project.harness.appendingPathComponent("Sources/\(target)") }
 
 // What the live program is made from. It answers for any code that differs from it only in numbers, see LiveCode.changes
@@ -162,7 +184,16 @@ public struct LiveSource: Sendable {
     let main: String  // its sizes and how they're reached
 
     // another program isn't needed for the other code
-    public func covers(_ other: LiveSource) -> Bool { main == other.main && code.changes(to: other.code) != nil }
+    public func covers(_ other: LiveSource) -> Bool { sameSizes(as: other) && code.changes(to: other.code) != nil }
+
+    // what this program is told to build the other code, nil when that has to be compiled
+    public func numbers(toBuild other: LiveSource) -> [Int: String]? { sameSizes(as: other) ? code.numbers(toBuild: other.code) : nil }
+
+    // the colours in it are only compared with the program's own, and repainted without a build
+    private func sameSizes(as other: LiveSource) -> Bool {
+        func plain(_ main: String) -> String { main.replacing(/: 0x[0-9A-Fa-f]{6}\b/, with: "") }
+        return plain(main) == plain(other.main)
+    }
 }
 
 public func liveSource(_ project: Project, code2cad: URL) throws -> LiveSource {
@@ -178,28 +209,55 @@ public func writeLive(_ project: Project, code2cad: URL) throws -> LiveSource {
     let folder = harness(project, project.liveModule), main = harness(project, project.liveName)
     try files.createDirectory(at: folder, withIntermediateDirectories: true)
     try files.createDirectory(at: main, withIntermediateDirectories: true)
-    var texts = source.code.asking()
+    var texts = source.code.asking(), answers = ["code2cadNumbers.swift": LiveCode.answers]
+    if project.isSolids {
+        let sizes = SizeAsking(sizeMarks(project), in: texts)
+        texts = sizes.texts
+        answers["code2cadSizes.swift"] = sizes.answers
+    }
+    try writeCopy(of: project, texts, answers, to: folder)
+    try update(main.appendingPathComponent("main.swift"), source.main)
+    return source
+}
+
+// a model of solids is compiled from a copy that asks for its sizes, see SizeAsking
+private func writeSolids(_ project: Project) throws {
+    let files = FileManager.default, folder = harness(project, project.module)
+    // it may be a link to the model's own folder, from when it had a Model: writing there would change the model's code
+    if (try? files.destinationOfSymbolicLink(atPath: folder.path)) != nil { try files.removeItem(at: folder) }
+    try files.createDirectory(at: folder, withIntermediateDirectories: true)
+    let sizes = SizeAsking(sizeMarks(project), in: project.texts())
+    try writeCopy(of: project, sizes.texts.mapValues(EdgeStep.marking), ["code2cadSizes.swift": sizes.answers], to: folder)
+}
+
+// the sizes in the order they're listed, which is their number
+private func sizeMarks(_ project: Project) -> [SizeMark] {
+    ordered(scanSizes(project.texts()).marks, groups: (try? Config.load(project.folder))?.groups)
+}
+
+// the model's files, changed, with others beside them. Errors in them and #filePath are the real files'
+private func writeCopy(of project: Project, _ changed: [String: String], _ others: [String: String], to folder: URL) throws {
+    let files = FileManager.default
+    var texts = changed
     let base = project.sources.path + "/"
     for case let file as URL in files.enumerator(at: project.sources, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) ?? .init() where file.pathExtension == "swift" {
         let name = String(file.standardizedFileURL.path.dropFirst(base.count))
         if name.contains("/") { texts[name] = try? String(contentsOf: file, encoding: .utf8) }
     }
-    var written: Set<String> = ["code2cadNumbers.swift"]
-    try update(folder.appendingPathComponent("code2cadNumbers.swift"), LiveCode.answers)
+    var written = Set(others.keys)
+    for (name, text) in others { try update(folder.appendingPathComponent(name), text) }
     for (path, text) in texts {
-        let name = path.replacingOccurrences(of: "/", with: "+")
+        let name = "copy+" + path.replacingOccurrences(of: "/", with: "+")  // not the file's own name, which Swift warns about
         written.insert(name)
         try update(folder.appendingPathComponent(name), "#sourceLocation(file: \(literal(base + path)), line: 1)\n" + text)
     }
     for old in try files.contentsOfDirectory(atPath: folder.path) where !written.contains(old) { try files.removeItem(at: folder.appendingPathComponent(old)) }
-    try update(main.appendingPathComponent("main.swift"), source.main)
-    return source
 }
 
 private let occt = ".product(name: \"OCCTSwift\", package: \"OCCTSwift\")"
 
 // the libraries a model can use from the letCAD package
-private let letCAD = ["LetCAD", "LetCADParts"]
+private let letCAD = ["LetCAD", "Parts"]
 
 // the letCAD package as code2CAD's own Package.swift asks for it: SwiftPM wants both to ask for the same
 private var letCADPackage: String {
@@ -246,20 +304,19 @@ private func excluded(_ folder: URL, also: [String] = []) -> String {
 // the runner's main.swift for one model, and what is wrong with its marks
 private func runnerMain(_ project: Project, code2cad: URL, live: Bool = false) throws -> (String, [String]) {
     let config = try Config.load(project.folder)
+    if case .solid(let root) = try project.modelRoot() { return try solidsMain(project, root, config, code2cad: code2cad, live: live) }
     let model = config.modelName
     let scan = scanSizes(project.texts())
     var problems = scan.problems
     var sizes: [String] = []
     for mark in ordered(scan.marks, groups: config.groups) {
         guard let path = scan.path(to: mark.owner, from: model) else {
+            if mark.isPlain { continue }
             problems.append("\(mark.file): \(mark.owner) is not a `var x = \(mark.owner)()` in \(model), so \(mark.field) can't be changed")
             continue
         }
-        let keyPath = "\\.\((path + [mark.field]).joined(separator: "."))"
-        let kind = mark.toggle ? "toggle(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), \(keyPath))"
-            : mark.choices.map { list in "choice(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), [\(list.map { "\($0)" }.joined(separator: ", "))], \(keyPath))" }
-            ?? "size(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), (\(mark.min))...(\(mark.max)), \(keyPath))"
-        sizes.append("            .\(kind)\(mark.advanced ? ".advanced()" : ""),")
+        let keyPath = "\\.\((path + [mark.field]).joined(separator: "."))"  // a Bool and an Int have functions of their own
+        sizes.append(parameter(mark, keyPath))
     }
     let axes = (config.anchors ?? [:]).sorted { $0.key < $1.key }
     // a model whose build takes `only:` builds just the parts asked for, the others are left out after a whole build
@@ -267,15 +324,7 @@ private func runnerMain(_ project: Project, code2cad: URL, live: Bool = false) t
     if let wrong = axes.first(where: { !["x", "y", "z"].contains($0.key) }) { problems.append("code2cad.json: anchors are by axis x, y or z, not \(wrong.key)") }
     let anchors = config.anchors == nil ? "nil" : "[" + axes.map { "\(literal($0.key)): [" + $0.value.map { "self.\($0)" }.joined(separator: ", ") + "]" }.joined(separator: ", ") + (axes.isEmpty ? ":]" : "]")
     let body = previewBody(project)
-    let colors = scan.colors.filter { $0.isProperty(of: $0.owner) }.map { "\(literal($0.owner)): 0x\($0.value.dropFirst())" }
-    let written = colors.isEmpty ? ":" : colors.joined(separator: ", ")
-    let preview = body.map { body in
-        "\n\n    public func preview(only: Set<String>?) -> String? { \(body).previewJSON() }"
-            + "\n\n    public func pick(_ request: String, only: Set<String>?) -> String? { LetCAD.Picking.answer(request) { \(body) } }"
-            + "\n\n    public func paints(only: Set<String>?) -> [String: Code2CAD.PartPaint] {"
-            + "\n        Code2CAD.PartPaint.byPart(\(body).partColors().map { ($0.name, .init(rgb: $0.rgb, owner: $0.owner, file: $0.at?.file, line: $0.at?.line, column: $0.at?.column)) }, written: [\(written)])"
-            + "\n    }"
-    } ?? ""
+    let preview = body.map { previewCode($0, scan) } ?? ""
     let main = """
     // generated by code2CAD from the project's code2cad: comments and code2cad.json, changes are overwritten
     import Code2CAD\(body == nil ? "" : "\nimport LetCAD")
@@ -296,7 +345,83 @@ private func runnerMain(_ project: Project, code2cad: URL, live: Bool = false) t
         }\(preview)
     }
 
-    Code2CAD.run(\(model).self, project: \(literal(project.root.path)), folder: \(literal(project.folder.path)), sources: \(literal(project.sources.path)), module: \(literal(project.module)), code2cad: \(literal(code2cad.path))\(live ? ", numbers: .init(tell: { (code2cadNumbers, code2cadMissed) = ($0, false) }, missed: { code2cadMissed })" : ""))
+    \(runCode(project, model, code2cad: code2cad, live: live))
+
+    """
+    return (main, problems)
+}
+
+private func parameter(_ mark: SizeMark, _ keyPath: String) -> String {
+    let kind = mark.toggle ? "toggle(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), \(keyPath))"
+        : mark.choices.map { list in "choice(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), [\(list.map { "\($0)" }.joined(separator: ", "))], \(keyPath))" }
+        ?? "size(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), (\(mark.min))...(\(mark.max)), \(keyPath))"
+    return "            .\(kind)\(mark.isWhole ? ".whole()" : "")\(mark.advanced ? ".advanced()" : ""),"
+}
+
+// what the viewer asks of the letCAD tree, `body` being how to reach it
+private func previewCode(_ body: String, _ scan: SizeScan) -> String {
+    let colors = scan.colors.filter { $0.isProperty(of: $0.owner) }.map { "\(literal($0.owner)): 0x\($0.value.dropFirst())" }
+    let written = colors.isEmpty ? ":" : colors.joined(separator: ", ")
+    return "\n\n    public func preview(only: Set<String>?) -> String? { \(body).previewJSON() }"
+        + "\n\n    public func pick(_ request: String, only: Set<String>?) -> String? { LetCAD.Picking.answer(request) { \(body) } }"
+        + "\n\n    public func paints(only: Set<String>?) -> [String: Code2CAD.PartPaint] {"
+        + "\n        Code2CAD.PartPaint.byPart(\(body).partColors().map { ($0.name, .init(rgb: $0.rgb, owner: $0.owner, file: $0.at?.file, line: $0.at?.line, column: $0.at?.column)) }, written: [\(written)])"
+        + "\n    }"
+        + "\n\n    public func materials(only: Set<String>?) -> [String: Code2CAD.PartMaterial] { Code2CAD.PartMaterial.byPart(\(body).partMaterials()) }"
+}
+
+private func runCode(_ project: Project, _ model: String, code2cad: URL, live: Bool) -> String {
+    "Code2CAD.run(\(model).self, project: \(literal(project.root.path)), folder: \(literal(project.folder.path)), sources: \(literal(project.sources.path)), module: \(literal(project.module)), code2cad: \(literal(code2cad.path))\(live ? ", numbers: .init(tell: { (code2cadNumbers, code2cadMissed) = ($0, false) }, missed: { code2cadMissed })" : ""))"
+}
+
+// The runner's main.swift for a model of solids only. Its sizes are in a type made for them, with a struct for each of the
+// model's that has any, and told to the model's code before it is asked for anything
+private func solidsMain(_ project: Project, _ root: String, _ config: Config, code2cad: URL, live: Bool) throws -> (String, [String]) {
+    let scan = scanSizes(project.texts())
+    var problems = scan.problems
+    if config.anchors != nil { problems.append("code2cad.json: anchors need a model with a build(draft:)") }
+    let marks = ordered(scan.marks, groups: config.groups)
+    var owners: [String] = []
+    for mark in marks where !owners.contains(mark.owner) {
+        owners.append(mark.owner)
+        if mark.owner.isEmpty { problems.append("\(mark.file), line \(mark.line + 1): put the size \(mark.field) in a struct, to change it with a slider") }
+    }
+    guard problems.isEmpty else { return ("", problems) }
+    let place = { (mark: SizeMark) in "s\(owners.firstIndex(of: mark.owner)!).\(mark.field)" }
+    let types = owners.map { owner in
+        "    struct \(owner) {\n" + marks.enumerated().filter { $0.element.owner == owner }.map { "        var \($0.element.field) = code2cadWritten(\($0.offset))" }.joined(separator: "\n") + "\n    }"
+    }
+    let main = """
+    // generated by code2CAD from the project's code and code2cad.json, changes are overwritten
+    import Code2CAD
+    import LetCAD
+    @testable import \(live ? project.liveModule : project.module)
+
+    private func code2cadRoot() -> \(root) { \(root)() }
+
+    enum Code2CADSizes {
+    \(types.joined(separator: "\n"))
+    }
+
+    struct Code2CADModel: Code2CAD.Design {
+    \(owners.enumerated().map { "    var s\($0.offset) = Code2CADSizes.\($0.element)()" }.joined(separator: "\n"))
+
+        static var parameters: [Code2CAD.Parameter<Code2CADModel>] {
+            [
+    \(marks.map { parameter($0, "\\." + place($0)) }.joined(separator: "\n"))
+            ]
+        }
+
+        private func told() -> \(root) {
+            code2cadSizes = [\(marks.map(place).joined(separator: ", "))]
+            return code2cadRoot()
+        }
+
+        func assemble(draft: Bool, only: Set<String>?) throws -> Code2CAD.Assembly { Code2CAD.Assembly(told(), title: \(literal(words(root))), draft: draft, only: only) }\(previewCode("told().assembled()", scan))
+    }
+
+    code2cadSizes = []
+    \(runCode(project, "Code2CADModel", code2cad: code2cad, live: live))
 
     """
     return (main, problems)
@@ -316,7 +441,9 @@ private func literal(_ text: String) -> String {
 // the model isn't written with LetCAD. A `var body: some Solid`, or a `func body` whose arguments all have
 // defaults, in the model's own struct or an extension of it.
 public func previewBody(_ project: Project) -> String? {
-    let model = (try? Config.load(project.folder))?.modelName ?? "Model"
+    let root = (try? project.modelRoot()) ?? nil
+    if case .solid = root { return "assembled()" }
+    let model = root?.name ?? "Model"
     guard let target = (try? PackageInfo.load(project.root))?.targets.first(where: { $0.name == project.module }),
           letCAD.contains(where: target.products.contains) else { return nil }
     return previewBody(in: project.texts(), model: model)
@@ -350,7 +477,7 @@ private func topLevel(of text: Substring) -> String {
 }
 
 // comments and the insides of string literals blanked, so their braces and words don't count
-private func withoutCommentsAndStrings(_ text: String) -> String {
+func withoutCommentsAndStrings(_ text: String) -> String {
     var out = ""
     var chars = Array(text)[...]
     while let c = chars.first {

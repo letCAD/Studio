@@ -282,7 +282,7 @@ final class Workspace: ObservableObject {
     func pick(part: String, point: SIMD3<Double>, reach: Double, adding: Bool) {
         guard let engine else { return }
         guard let file, engine.files.contains(where: { $0.name == file }) else {
-            return pickNote = ("Click in your code first: in a .rounded or .chamfered call, or where the rule should go", false)
+            return pickNote = ("Click in your code first: in a .fillet or .chamfer call, or where the rule should go", false)
         }
         let text = self.text(file)
         let call = EdgeRules.call(in: text, at: caret)
@@ -568,6 +568,17 @@ final class Workspace: ObservableObject {
         }
     }
 
+    // the names a file's code can use from letCAD and the model's other files, for its colours; kept while those don't change
+    func colorNames(besides file: String) -> SwiftColors.Names {
+        let library = engine?.libraryNames ?? .init()
+        let others = (engine?.files ?? []).filter { $0.name != file }.map { drafts[$0.name]?.text ?? $0.text }
+        if let last = lastColorNames, last.library == library, last.others == others { return last.names }
+        let names = library.adding(SwiftColors.model(others))
+        lastColorNames = (library, others, names)
+        return names
+    }
+    private var lastColorNames: (library: SwiftColors.Names, others: [String], names: SwiftColors.Names)?
+
     private static func wordStart(_ text: String, _ caret: Int) -> Int {
         let units = Array(text.utf16.prefix(caret))
         var start = units.count
@@ -655,7 +666,7 @@ final class Workspace: ObservableObject {
                 if status == 0 {
                     NSWorkspace.shared.activateFileViewerSelecting([out])
                 } else {
-                    self.notice = "Export: " + (output.split(separator: "\n").last { $0.contains("PROBLEMS") || $0.contains("FAILED") || $0.contains("error") }.map(String.init) ?? "c2c build failed")
+                    self.notice = "Export: " + (output.split(separator: "\n").last { $0.contains("PROBLEMS") || $0.contains("FAILED") || $0.contains("error") }.map(String.init) ?? "letcad build failed")
                 }
             }
         }
@@ -672,7 +683,7 @@ final class Workspace: ObservableObject {
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
-        guard (try? process.run()) != nil else { return (1, "could not start c2c") }
+        guard (try? process.run()) != nil else { return (1, "could not start letcad") }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         return (process.terminationStatus, String(decoding: data, as: UTF8.self))

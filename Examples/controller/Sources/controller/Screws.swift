@@ -1,18 +1,17 @@
-import LetCADParts
+import Parts
 
-// The screws that hold the lid: button heads into heat-set inserts in the housing's corner posts.
-// Every hole, post and screw below is sized from this one choice, with the parts' standard sizes.
+// The screws that hold the lid. Every hole and post follows their size.
 struct Screws {
-    // size: 3, 4, 5 Size
-    var size: Double = 3
-    // size: 1.5...4 Wall around the insert
-    var post: Double = 2
+
+    let post = 2  // the wall around the insert
+
+    var size = 3  // 3, 4, 5
 
     var thread: Metric { Metric(size) }
     var insert: HeatSetInsert { HeatSetInsert(thread) }
     var postDiameter: Double { (HeatSetInsert.sizes(thread)?.outer ?? thread.diameter * 1.5) + 2 * post }
     var head: SocketHeadScrew.Head { ButtonHeadScrew.head(thread) ?? SocketHeadScrew.head(thread) }
 
-    // the longest standard screw that goes through the lid under its head and no deeper than the insert
+    // the longest standard screw that goes no deeper than the insert
     func length(lid: Double) -> Double { ScrewLength.longest(upTo: lid - head.height + insert.length) }
 }

@@ -2,8 +2,8 @@ import Code2CADCore
 import Foundation
 
 let usage = """
-    c2c [view] [project] [port] [--no-open]   shows the project in the browser; outside a project, a page to choose one
-    c2c build [project] [folder] [--params file] [--draft]   writes 3MF, STL and STEP files to folder, project/out by default
+    letcad [view] [project] [port] [--no-open]   shows the project in the browser; outside a project, a page to choose one
+    letcad build [project] [folder] [--params file] [--draft]   writes 3MF, STL and STEP files to folder, project/out by default
     A project is a folder or file inside a Swift package with a Model struct. A package can hold several:
     each in its own target folder with its own code2cad.json, sharing the package's other targets.
     """
@@ -20,6 +20,15 @@ if ["help", "-h", "--help"].contains(arguments.first) {
     print(usage)
     exit(0)
 }
+// a test of a part, started by the viewer's server: here and not there, because this program is compiled for speed
+if arguments.first == "simulate", let folder = arguments.dropFirst().first { simulate(absolute(folder)) }
+// a part's new name, asked by the server too: only this program has the Swift parser
+if arguments == ["rename"] { rename() }
+if arguments == ["add"] { add() }
+if arguments == ["delete"] { delete() }
+if arguments == ["reference"] { reference() }
+if arguments == ["move"] { move() }
+if arguments == ["copy"] { copy() }
 let command = ["view", "build"].contains(arguments.first) ? arguments.removeFirst() : "view"
 // the viewer's Open: the start page, with the models of the package it came from
 var from: URL?
@@ -54,7 +63,7 @@ do {
     if command == "view", project == nil, first == nil, !choose, modelTree(target) != nil { first = target.path }
     if command == "view", project == nil, given == nil || first != nil {
         let port = arguments.first.flatMap(UInt16.init) ?? 8787
-        try StartPage(code2cad: code2cad, port: port, open: !arguments.contains("--no-open"), from: from, first: first).run()
+        try StartPage(code2cad: code2cad, port: port, open: !arguments.contains("--no-open"), from: from, first: first, keeps: arguments.contains(keepPort)).run()
     }
     guard let project else { throw ConfigError("No Swift package in or above \(given.map(absolute)?.path ?? here.path)") }
     print("Compiling \(project.module)… (a minute or two the first time)")

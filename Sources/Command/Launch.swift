@@ -10,6 +10,7 @@ func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool 
     }
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.environment = harnessEnvironment
     process.arguments = ["swift", "build", "--package-path", project.harness.path, "--product", project.runnerName]
     if let log {
         FileManager.default.createFile(atPath: log.path, contents: nil)
@@ -27,8 +28,14 @@ func startRunner(_ project: Project, _ arguments: [String]) -> Never {
     FileManager.default.changeCurrentDirectoryPath(project.folder.path)
     // the viewer's Open comes back to this command
     if let me = Bundle.main.executablePath { setenv("CODE2CAD_COMMAND", me, 1) }
-    let argv = ([project.runner.path] + arguments).map { strdup($0) } + [nil]
-    execv(project.runner.path, argv)
+    setenv("CODE2CAD_SIMULATES", "1", 1)  // an older c2c doesn't know `simulate`, and would show the project again instead
+    setenv("CODE2CAD_RENAMES", "1", 1)  // nor `rename`
+    setenv("CODE2CAD_ADDS", "1", 1)  // nor `add`
+    setenv("CODE2CAD_DELETES", "1", 1)  // nor `delete`
+    setenv("CODE2CAD_REFERENCES", "1", 1)  // nor `reference`
+    setenv("CODE2CAD_MOVES", "1", 1)  // nor `move`
+    setenv("CODE2CAD_COPIES", "1", 1)  // nor `copy`
+    become(project.runner.path, arguments)
     print("FAILED: could not start \(project.runner.path)")
     exit(1)
 }

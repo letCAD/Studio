@@ -1,12 +1,12 @@
 import Foundation
 
 // ⌥-click an edge or a face of the model: the rounding or chamfer the caret is in gets the edge rule that takes it.
-// This finds that `.rounded(…)` or `.chamfered(…)` call in the code, and where the rule goes in it.
+// This finds that `.fillet(…)` or `.chamfer(…)` call in the code, and where the rule goes in it.
 // Positions are UTF-16 offsets from 0, as the browser's textarea and AppKit's text views count them.
 public enum EdgeRules {
     public struct Call: Codable, Sendable, Equatable {
         public let start: Int  // the dot
-        public let name: Int  // where `rounded` starts
+        public let name: Int  // where `fillet` starts
         public let open, close: Int  // the parentheses
         public let args: [[Int]]  // each argument at the top level, [from, to]
         public let line: Int  // of the name, from 1
@@ -34,7 +34,7 @@ public enum EdgeRules {
     public static func calls(_ text: String) -> [Call] {
         let t = Units(text)
         var out: [Call] = []
-        for m in text.matches(of: /\.(rounded|chamfered)\s*\(/) {
+        for m in text.matches(of: /\.(fillet|chamfer)\s*\(/) {
             let start = text.utf16Offset(of: m.range.lowerBound)
             let open = text.utf16Offset(of: m.range.upperBound) - 1
             let close = closing(t, open)

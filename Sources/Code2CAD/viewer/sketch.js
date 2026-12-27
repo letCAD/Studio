@@ -4,13 +4,17 @@
 // Each part is a box with a shader of its own, which is many times faster than one shader for all of them.
 // The server makes each part's GLSL with Code2CADCore's SketchShader (the Mac app makes Metal of the same tree),
 // its numbers in a uniform array, so a shader is compiled again only when the part changes shape, not when a size changes.
+//
+// The distances to a cone and to an outline (sdCone, sdOutline) are after Inigo Quilez, https://iquilezles.org/articles/distfunctions
+// and distfunctions2d, under the MIT licence: see vendor/LICENSE-distance-functions
 
 import * as THREE from 'three';
 import { lineColor, strengths, widths } from './edges.js';
 
 // ---- the shader
 
-const library = /* glsl */ `
+// how far a point is from each kind of shape, which the source that the server makes of a part calls
+export const distances = /* glsl */ `
 vec3 xf(int k, vec3 p) { return vec3(dot(U[k].xyz, p) + U[k].w, dot(U[k + 1].xyz, p) + U[k + 1].w, dot(U[k + 2].xyz, p) + U[k + 2].w); }
 float dot2(vec2 v) { return dot(v, v); }
 
@@ -91,6 +95,9 @@ float beyond(vec3 q, int k, float low, float high) {
   vec4 r = U[k];
   return max(max(max(r.x - q.x, q.x - r.z), max(r.y - q.y, q.y - r.w)), max(low - q.z, q.z - high));
 }
+`;
+
+const cutting = /* glsl */ `
 // the cut: three.js keeps what is on the plane's positive side, so does this
 float clipped(float d, vec3 p) { return uClipOn > 0.5 ? max(d, -(dot(uClip.xyz, p) + uClip.w)) : d; }
 `;
@@ -117,7 +124,7 @@ uniform mat4 uProjection;
 uniform vec3 uLight;               // towards the lamp
 in vec3 vWorld;
 out highp vec4 fragColor;
-${library}
+${distances}${cutting}
 ${compiled.source}
 
 float distanceTo(vec3 p) { return clipped(shape(p - uOffset), p); }
