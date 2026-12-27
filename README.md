@@ -9,6 +9,7 @@
 [![CI](https://github.com/letCAD/Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/letCAD/Studio/actions/workflows/ci.yml)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-1c1d22?logo=apple&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-x86__64%20%7C%20arm64-1c1d22?logo=linux&logoColor=white)
 ![Export STEP and STL](https://img.shields.io/badge/export-STEP%20%7C%20STL-f2b400)
 [![MIT](https://img.shields.io/badge/licence-MIT-4c9a5b)](LICENSE)
 
@@ -61,7 +62,10 @@ struct CubeInBox: Assembly {
 curl -fsSL https://raw.githubusercontent.com/letCAD/Studio/main/install.sh | sh
 ```
 
-This downloads Studio and its examples to `~/letCAD-Studio`, builds the `letcad` command there and links it into `~/.local/bin`, and puts the letCAD Studio app in the Applications folder of your home folder. It needs Swift 6.2: Xcode 26, or its command line tools, which it asks to install on a Mac without them. The first build takes a few minutes. [The script](install.sh) doesn't use sudo; run it again to update.
+This downloads Studio and its examples to `~/letCAD-Studio`, builds the `letcad` command there and links it into `~/.local/bin`, and puts the letCAD Studio app in the Applications folder of your home folder, or among your applications on Linux. The first build takes a few minutes. [The script](install.sh) doesn't use sudo; run it again to update.
+
+- **Mac**: it needs Xcode 26, or its command line tools, which the script asks to install on a Mac without them.
+- **Linux**: it needs [Swift 6.3](https://www.swift.org/install/linux/) or later, on Ubuntu 22.04, Debian 12 or newer. Everything but the Mac app is there, in your browser.
 
 Keep the folder: the command and the app run from it. `make app` in it also builds a native Mac app, which shows the model without the browser, in `.build/code2CAD.app`. For other ways to install, see the [guide](docs/Guide.md#install).
 

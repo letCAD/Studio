@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 // Whose language model writes the code when a part is described in words. The person brings their own key
 public struct AskProvider: Codable, Sendable, Equatable {

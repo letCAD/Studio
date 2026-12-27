@@ -21,7 +21,7 @@ export function moving(ctx) {
   let looks = new Map();  // by part, as the code is now
 
   const words = name => name.replaceAll(/[-_]/g, ' ');
-  const idle = 'Drag a part to move it, or click it for arrows that move it one way. Hold ⌥ to move it freely';
+  const idle = keys('Drag a part to move it, or click it for arrows that move it one way. Hold ⌥ to move it freely');
   function tell(text, bad = false) { say.textContent = text; say.classList.toggle('bad', bad); }
   const boxOf = names => ctx.pieces().filter(p => names.includes(p.name)).reduce((all, p) => all.union(p.box.clone().translate(p.root.position)), new THREE.Box3());
   // one pixel there, in mm
@@ -252,7 +252,7 @@ export function moving(ctx) {
     const problem = await (writing = ctx.apply(part, parts, by));
     if (problem) ctx.shift(parts, [0, 0, 0]);
     if (!on || drag) return;
-    tell(problem ?? `Moved ${words(part)} in the code. ⌘Z puts it back`, !!problem);
+    tell(problem ?? `Moved ${words(part)} in the code. ${keys('⌘Z')} puts it back`, !!problem);
     place();
     ctx.redraw();
   }

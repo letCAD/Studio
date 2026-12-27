@@ -56,7 +56,8 @@ function draw(state) {
 
 $('pick').onclick = async () => {
   problem();
-  const { path } = await (await post('/launch/pick', {})).json();
+  const { path, problem: why } = await (await post('/launch/pick', {})).json();
+  if (why) return problem(why);
   open(path);
 };
 $('by-path').onsubmit = e => { e.preventDefault(); open($('path').value.trim()); };

@@ -51,7 +51,8 @@ import Testing
         #expect(try now() == before)
     }
 
-    @Test func putBackWhenAWriteFails() throws {
+    // root can write anywhere
+    @Test(.enabled(if: geteuid() != 0)) func putBackWhenAWriteFails() throws {
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path); try? FileManager.default.removeItem(at: root) }
         try make(files)
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: root.path)  // code2cad.json can't be replaced

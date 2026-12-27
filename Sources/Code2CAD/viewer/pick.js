@@ -55,7 +55,7 @@ export function picking(ctx) {
     // the program was made from the saved file: only the rule written here may differ from it
     const saved = ctx.saved(file);
     if (text !== saved && !(same || (session && session.file === file && session.text === text))) {
-      return say(`Save ${file} first (⌘S), the model is built from the saved code`, 'bad');
+      return say(`Save ${file} first (${keys('⌘S')}), the model is built from the saved code`, 'bad');
     }
     session = same ? { ...session, points: [...session.points, point] }
       : { file, line, part: piece.name, points: [point], call: call?.start, at: call ? undefined : [caret, end] };
@@ -74,7 +74,7 @@ export function picking(ctx) {
     if (!(await write(answer.rule)) || turn !== asking) return;
     const what = answer.picked === 'face' ? 'the edges round that face' : answer.picked === 'edges' ? 'those edges' : 'that edge';
     say(`${answer.count} edge${answer.count === 1 ? '' : 's'}: ${answer.rule}${answer.stable ? '' : ' (no rule fits, this one is by position and may miss when sizes change: tag the solid with .tagged("name") for one that follows it)'}. `
-      + `Taken for ${what} at ${where}. ⇧⌥-click adds edges, ⌘S saves.`, answer.stable ? 'good' : 'bad');
+      + `Taken for ${what} at ${where}. ${keys('⇧⌥-click adds edges, ⌘S saves.')}`, answer.stable ? 'good' : 'bad');
   }
 
   // a JSON answer from the server, null for none, undefined when it can't be reached

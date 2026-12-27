@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 // One request to a language model: asks it, checks the code it sends, and gives it what is wrong a few times. Nothing is
 // written in the project here; the answer is edits, for the person to look at and take
@@ -108,7 +111,11 @@ public struct Asking: Sendable {
 
     // never on to another address: the key would go along
     private final class Stay: NSObject, URLSessionTaskDelegate {
+        #if canImport(FoundationNetworking)
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+        #else
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? { nil }
+        #endif
     }
 
     // One answer, told as it comes: whether it writes yet, and what it wrote or thought
@@ -135,7 +142,11 @@ public struct Asking: Sendable {
     private func stream(_ messages: [AskProvider.Message], thinking: AskProvider.Thinking?, told: @Sendable (Bool, String) -> Void) async throws -> AskProvider.Reply {
         var request = try provider.request(system: instructions, messages, key: key, thinking: thinking)
         request.timeoutInterval = 3600  // some say nothing while they think; write() has the limit
+        #if canImport(FoundationNetworking)
+        let session = Arriving()
+        #else
         let session = URLSession(configuration: .ephemeral, delegate: Stay(), delegateQueue: nil)
+        #endif
         defer { session.invalidateAndCancel() }
         do {
             let (bytes, response) = try await session.bytes(for: request)

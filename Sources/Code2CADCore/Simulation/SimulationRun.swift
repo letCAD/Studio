@@ -148,7 +148,7 @@ public final class SimulationRun: @unchecked Sendable {
             let time = pieces * pow(max(0, Self.patience - used) / seconds, 1 / 1.6)
             let count = min(pieces * 2.5, 0.9 * Self.room, time)
             guard count > 1.3 * pieces else {
-                return done(false, time < 0.9 * Self.room ? "A closer answer would take several minutes" : "A closer answer needs more memory than this Mac has free")
+                return done(false, time < 0.9 * Self.room ? "A closer answer would take several minutes" : "A closer answer needs more memory than this computer has free")
             }
             let next: Answer
             let began = Date()
@@ -336,7 +336,7 @@ public final class SimulationRun: @unchecked Sendable {
     }
 
     private func fits(_ elements: Int) throws {
-        guard Double(elements) < Self.room else { throw SimulationError("This needs \(Self.count(elements)) pieces, too many for this Mac's memory") }
+        guard Double(elements) < Self.room else { throw SimulationError("This needs \(Self.count(elements)) pieces, too many for this computer's memory") }
     }
 
     private func answer(to input: String) throws -> Data {
@@ -351,7 +351,7 @@ public final class SimulationRun: @unchecked Sendable {
     // bytes CalculiX takes, from one run: 4.3 GB for 90,000 pieces, and growing faster than they do
     static func memory(for elements: Int) -> Double { 4.3e9 * pow(Double(elements) / 90_000, 1.35) }
 
-    // as many pieces as half the Mac's memory takes
+    // as many pieces as half the computer's memory takes
     private static let room = 90_000 * pow(Double(ProcessInfo.processInfo.physicalMemory) / 2 / 4.3e9, 1 / 1.35)
 
     // more than this is no quick first answer

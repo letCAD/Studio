@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 @testable import Code2CADCore
 
@@ -135,10 +138,18 @@ import Testing
 
     @Test func keychain() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("ask-\(UUID().uuidString).keychain-db").path
+        #if os(Linux)
+        defer {
+            // a file of its own, that nobody else can read
+            #expect((try? FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+            try? FileManager.default.removeItem(atPath: file)
+        }
+        #else
         func security(_ arguments: String...) throws { let p = try Process.run(URL(fileURLWithPath: "/usr/bin/security"), arguments: arguments); p.waitUntilExit() }
         try security("create-keychain", "-p", "test", file)
         try security("unlock-keychain", "-p", "test", file)
         defer { try? security("delete-keychain", file) }
+        #endif
         let (one, two) = ("https://example.com/v1", "https://example.org/v1")
         #expect(!AskKey.exists(for: one, keychain: file))
         try AskKey.save("xai-a\"b\\c$1", for: one, keychain: file)

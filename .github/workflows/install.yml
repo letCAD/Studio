@@ -1,4 +1,4 @@
-# Runs install.sh as on a new Mac: no Xcode, only Apple's command line tools, and nothing cached
+# Runs install.sh as on a new Mac, with no Xcode, only Apple's command line tools, and on a new Linux computer. Nothing is cached
 name: Install
 
 on:
@@ -42,3 +42,35 @@ jobs:
         run: |
           cat install.sh | STUDIO_REPO="$GITHUB_WORKSPACE" SHELL=/bin/zsh sh
           [ "$(grep -c '.local/bin' ~/.zshrc)" = 1 ]
+
+  linux:
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
+    timeout-minutes: 45
+    steps:
+      - name: Tools
+        run: apt-get update && apt-get install -y curl fonts-liberation jq make
+
+      - uses: actions/checkout@v4
+
+      - name: Install
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git switch -C main  # what the script downloads, and updates from
+          cat install.sh | STUDIO_REPO="$GITHUB_WORKSPACE" SHELL=/bin/bash sh
+
+      - name: Build an example
+        run: |
+          ~/.local/bin/letcad build ~/letCAD-Studio/Examples/cube
+          du -sh ~/letCAD-Studio/.build ~/letCAD-Studio/Examples/cube/.build
+
+      - name: Open the start page, which lists the examples
+        run: |
+          ~/.local/bin/letcad view --choose --from ~/letCAD-Studio/Examples --no-open &
+          for i in $(seq 30); do curl -fsS http://localhost:8787/launch -o launch.json && break; sleep 2; done
+          jq -e '.top.children | map(.name) | index("cube")' launch.json
+
+      - name: Run it again to update
+        run: |
+          cat install.sh | STUDIO_REPO="$GITHUB_WORKSPACE" SHELL=/bin/bash sh
+          [ "$(grep -c '.local/bin' ~/.bashrc)" = 1 ]
