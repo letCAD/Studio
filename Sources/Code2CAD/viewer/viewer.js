@@ -597,6 +597,7 @@ const shaping = {
   camera, renderer, redraw, post: (...a) => post(...a), sizes: () => current(), hit: e => hitAt(e),
   pieces: () => pieces.filter(p => tester.shows(p.name) ?? seen(p)),
   owner: name => [...(shown.report?.parts ?? []), ...(shown.report?.references ?? [])].find(p => p.name === name)?.owner,
+  keepsEnter: e => inField(e) || e.target.closest('button, a, summary'),  // else it applies what is picked
   twins: name => { const all = [...(shown.report?.parts ?? []), ...(shown.report?.references ?? [])], owner = all.find(p => p.name === name)?.owner; return all.filter(p => p.owner === owner).length; },
 };
 const bevel = beveling({
@@ -1097,6 +1098,8 @@ function sayShortly(text) {
   setTimeout(() => { if (picker.said() === text) picker.say(''); }, 6000);
 }
 const inField = e => e.target.closest('#code, textarea, select, [contenteditable], dialog, .menu, input:not([type=range], [type=checkbox])');
+// a button clicked with the mouse doesn't keep the focus while a shape tool is on, or Enter would press it again instead of applying
+addEventListener('click', e => { if (e.detail && (bevel.on() || hole.on())) e.target.closest('main button')?.blur(); });
 // the same as a click on their buttons
 const shapeKeys = { c: 'chamfer', f: 'fillet', h: 'hollow' };
 addEventListener('keydown', e => {
