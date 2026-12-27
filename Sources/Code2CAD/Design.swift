@@ -7,6 +7,8 @@ import LetCAD
 public protocol Design: SendableMetatype {
     init()
     static var parameters: [Parameter<Self>] { get }
+    // whether the model has a build(draft:) of its own, whose drafts can be anything
+    static var hasOwnDraft: Bool { get }
     func assemble(draft: Bool, only: Set<String>?) throws -> Assembly  // only: the parts to build, nil for all
     // the instant preview as JSON, from the LetCAD library, for a model whose `body` is written with it.
     // only: the parts focused in the viewer, nil for all; a body that takes `only:` describes just those
@@ -36,6 +38,7 @@ extension PartMaterial {
 }
 
 extension Design {
+    public static var hasOwnDraft: Bool { true }
     public func preview(only: Set<String>?) -> String? { nil }
     public func pick(_ request: String, only: Set<String>?) -> String? { nil }
     public func paints(only: Set<String>?) -> [String: PartPaint] { [:] }
