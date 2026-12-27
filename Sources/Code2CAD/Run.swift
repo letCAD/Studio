@@ -38,12 +38,13 @@ private func run<D: Design>(_ design: D.Type, _ place: Project, code2cad: URL, a
         }
         let open = !take("--no-open")
         let keeps = take(keepPort)
+        let last = take(CompiledCode.changedFlag) ? CompiledCode.last(of: place) : nil
         switch arguments.first {
         case "view":
             let asked = arguments.dropFirst().first.flatMap(UInt16.init) ?? 8787
             let port = keeps ? asked : viewerPort(for: place, from: asked)
             if port != asked { print("Port \(asked) shows another model, this one is on \(port)") }
-            try Server<D>(project: place, code2cad: code2cad, ready: ready, open: open, port: port, keeps: keeps).run()
+            try Server<D>(project: place, code2cad: code2cad, ready: ready, last: last, open: open, port: port, keeps: keeps).run()
         case "build":
             Messenger.setDefaultTraceLevel(.warning)
             let out = URL(fileURLWithPath: arguments.dropFirst().first ?? "out")
@@ -199,7 +200,7 @@ func viewerPort(for project: Project, from asked: UInt16) -> UInt16 {
     let folder = project.folder.standardizedFileURL.path
     var port = asked
     while port < asked &+ 20 {
-        switch shown(on: port) {
+        switch portUse(port) {
         case .free: return port
         case .model(let other) where other == folder: return port
         default: port += 1
@@ -215,7 +216,7 @@ enum PortUse: Equatable {
 }
 
 // asks the viewer that may be running there which model it shows
-func shown(on port: UInt16) -> PortUse {
+func portUse(_ port: UInt16) -> PortUse {
     guard let url = URL(string: "http://localhost:\(port)/folders") else { return .other }
     let answer = Answer()
     let done = DispatchSemaphore(value: 0)

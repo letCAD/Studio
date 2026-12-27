@@ -95,6 +95,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private var compiler: Process?
     private var waiting = false  // the next build needs the code that is being compiled
     private let ready: ReadyExamples.Example?  // this server is the program that has every example, and this one's code
+    private let last: CompiledCode?  // what this program was made from, when the code has changed since
     private var own: Bool  // the model's own program is compiled, which an example opened ready does without at first
     private var compiled = SizeCode([:])  // what the program was made from
     private var latest = SizeCode([:])
@@ -150,8 +151,9 @@ final class Server<D: Design>: @unchecked Sendable {
         given.flatMap { isInside(project.folder, $0) ? $0 : nil } ?? root
     }
 
-    init(project: Project, code2cad: URL, ready: ReadyExamples.Example?, open: Bool, port: UInt16, keeps: Bool) {
+    init(project: Project, code2cad: URL, ready: ReadyExamples.Example?, last: CompiledCode?, open: Bool, port: UInt16, keeps: Bool) {
         self.open = open
+        self.last = last
         (self.ready, own) = (ready, ready == nil)
         changes = ready.flatMap { ReadyChanges(in: $0.changes) }
         viewer = code2cad.appendingPathComponent("Sources/Code2CAD/viewer")
@@ -280,17 +282,20 @@ final class Server<D: Design>: @unchecked Sendable {
                     live = previewBody(ready.original) == nil ? nil : try? liveSource(ready.original, for: project, code2cad: code2cad)
                     waiting = !latest.differsOnlyInSizes(from: compiled) && toldNumbers() == nil
                 } else {
-                    compiled = latest
+                    compiled = last.map { SizeCode($0.texts) } ?? latest
+                    waiting = last != nil
                     keepProgram()
                 }
                 showLast()
                 refresh()
+                if last != nil { shownCurrent = false }
                 if shown == nil || !shownCurrent || code.values.contains(where: { $0 > shown!.date }) {
                     shownCurrent = false
                     rebuild(values)
                 }
-                if ready == nil { compileLive() } else { compile(ahead: !waiting) }  // so a change of the code finds everything but itself compiled
+                if ready == nil, last == nil { compileLive() } else { compile(ahead: !waiting) }  // so a change of the code finds everything but itself compiled
                 watchCode()
+                removeOthers()
             case .failed(.posix(.EADDRINUSE)) where Date() < patience, .waiting(.posix(.EADDRINUSE)) where Date() < patience:
                 self.listener?.stateUpdateHandler = nil
                 self.listener?.cancel()
@@ -340,6 +345,21 @@ final class Server<D: Design>: @unchecked Sendable {
         shownCurrent = !found.report.draft && found.report.values.allSatisfy { $0.value == latest.defaults[$0.key] ?? $0.standard }
             && modified(Bundle.main.executableURL!) ?? .distantPast < found.date && !changed(since: found.date)
         if shownCurrent { shownSizes = latest.defaults }
+    }
+
+    // what viewers of this model on other ports left, once they're closed: the last of it was taken by showLast
+    private func removeOthers() {
+        let (project, port) = (project, port)
+        DispatchQueue.global(qos: .utility).async {
+            let here = project.folder.standardizedFileURL.path
+            for other in project.viewerPorts() where other != port {
+                switch portUse(other) {
+                case .free: project.removeViewer(on: other)
+                case .model(let model) where model != here: project.removeViewer(on: other)
+                default: break  // open, or too busy to say
+                }
+            }
+        }
     }
 
     // whether a file in the project's folder is newer, other than what is built or hidden
@@ -538,7 +558,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let output = root.appendingPathComponent(".build/compile-\(project.module)-\(compiles).txt")
         FileManager.default.createFile(atPath: output.path, contents: nil)
         let log = try? FileHandle(forWritingTo: output)
-        let source = latest
+        let source = latest, code = CompiledCode(project)
         do {
             let problems = try writeHarness(project, code2cad: code2cad)
             if let first = problems.first { throw ConfigError(first) }
@@ -554,7 +574,7 @@ final class Server<D: Design>: @unchecked Sendable {
         process.standardOutput = log
         process.standardError = log
         process.terminationHandler = { [self] process in
-            queue.async { self.finishedCompiling(process, source, output, ahead: ahead) }
+            queue.async { self.finishedCompiling(process, source, code, output, ahead: ahead) }
         }
         do {
             try process.run()
@@ -567,7 +587,7 @@ final class Server<D: Design>: @unchecked Sendable {
         }
     }
 
-    private func finishedCompiling(_ process: Process, _ source: SizeCode, _ output: URL, ahead: Bool) {
+    private func finishedCompiling(_ process: Process, _ source: SizeCode, _ code: CompiledCode?, _ output: URL, ahead: Bool) {
         let text = (try? String(contentsOf: output, encoding: .utf8)) ?? ""
         try? FileManager.default.removeItem(at: output)
         guard process === compiler else { return }
@@ -584,6 +604,7 @@ final class Server<D: Design>: @unchecked Sendable {
         }
         compiled = source
         own = true
+        code?.keep(for: project, code2cad: code2cad)
         keepProgram()
         guard waiting else { return }
         waiting = false
