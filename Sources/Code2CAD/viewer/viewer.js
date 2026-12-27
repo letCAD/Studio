@@ -13,6 +13,8 @@ import { renaming } from './rename.js';
 import { beveling } from './bevel.js';
 import { holing } from './hole.js';
 import { moving } from './move.js';
+import { exploding } from './explode.js';
+import { apart } from './apart.js';
 import { besides, crosses, repeating } from './copy.js';
 import { asking as askPanel } from './ask.js';
 
@@ -79,18 +81,18 @@ renderer.setAnimationLoop(now => {
   sizeNames?.place();
 });
 
-const corners = () => [0, 1, 2, 3, 4, 5, 6, 7].map(i => new THREE.Vector3(...['x', 'y', 'z'].map((axis, n) => bounds[i >> n & 1 ? 'max' : 'min'][axis])));
+const corners = (box = bounds) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => new THREE.Vector3(...['x', 'y', 'z'].map((axis, n) => box[i >> n & 1 ? 'max' : 'min'][axis])));
 
 // how far away the whole model is in view from there, clear of the icons on the right
-function fitDistance(direction) {
+function fitDistance(direction, box = bounds) {
   const { clientWidth: w, clientHeight: h } = renderer.domElement.parentElement;
-  const center = bounds.getCenter(new THREE.Vector3()), d = direction.clone().normalize();
+  const center = box.getCenter(new THREE.Vector3()), d = direction.clone().normalize();
   const right = new THREE.Vector3().crossVectors(camera.up, d);
   if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
   const up = new THREE.Vector3().crossVectors(d, right.normalize());
   const tall = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), free = (length, margin) => Math.max(1 - 2 * margin / Math.max(length, 1), 0.5);
   const wide = tall * camera.aspect * free(w, $('right').offsetWidth + 24), high = tall * free(h, 24);
-  return Math.max(bounds.getSize(new THREE.Vector3()).length() * 2, ...corners().map(p => {
+  return Math.max(box.getSize(new THREE.Vector3()).length() * 2, ...corners(box).map(p => {
     p.sub(center);
     return p.dot(d) + Math.max(Math.abs(p.dot(right)) / wide, Math.abs(p.dot(up)) / high);
   }));
@@ -350,17 +352,44 @@ new ResizeObserver(() => {
   $('set').style.right = `${strips[0].right - Math.min(...strips.map(r => r.left)) + 8}px`;
 }).observe($('right'));
 
+// where a part is and what is seen of the model, that far apart
+const placed = (p, spread) => spread ? new THREE.Vector3().fromArray(goesTo(p)).multiplyScalar(spread).add(p.moved) : p.moved.clone();
+// as code2cad.json says, or worked out when it says nothing of any part
+let worked = {};  // { pieces, moves }, of the model on screen
+function goesTo(p) {
+  if (pieces.some(p => p.move.some(Boolean))) return p.move;
+  if (worked.pieces !== pieces) worked = { pieces, moves: new Map(apart(pieces.map(p => p.solid.geometry.getAttribute('position').array)).map((move, i) => [pieces[i], move])) };
+  return worked.moves.get(p) ?? p.move;
+}
+function extent(spread) {
+  const all = new THREE.Box3();
+  for (const p of pieces) if (seen(p)) all.union(p.box.clone().translate(placed(p, spread)));
+  return all.isEmpty() ? bounds : all;
+}
+// a model that is whole in view stays so while its parts move apart, and the view comes back with them, unless it was moved meanwhile
+let went;
+function followParts(spread, was) {
+  const away = camera.position.clone().sub(controls.target), distance = away.length();
+  if (!was) went = inView() ? { target: controls.target.clone(), distance, direction: away.clone(), center: extent(0).getCenter(new THREE.Vector3()) } : undefined;
+  if (went?.at && (went.at.target.distanceTo(controls.target) > distance / 1000 || Math.abs(went.at.distance - distance) > distance / 1000)) went = undefined;
+  if (!went) return;
+  const box = extent(spread);
+  went.at = {
+    target: box.getCenter(new THREE.Vector3()).sub(went.center).add(went.target),
+    distance: spread ? Math.max(went.distance, fitDistance(went.direction, box)) : went.distance,
+  };
+  controls.target.copy(went.at.target);
+  camera.position.copy(controls.target).addScaledVector(away.normalize(), went.at.distance);
+  controls.update();
+}
+
 let flipped = false;
 function arrange() {
   if (isolated && pieces.length && !pieces.some(seen)) { isolated = undefined; drawIsolation(); post('/focus', { parts: null }); }
   const axis = $('axis').value;
   const spread = Number($('explode').value);
-  const all = new THREE.Box3();
-  for (const p of pieces) {
-    p.root.position.fromArray(p.move).multiplyScalar(spread).add(p.moved);
-    if (seen(p)) all.union(p.box.clone().translate(p.root.position));
-  }
-  if (!all.isEmpty()) bounds = all;
+  for (const p of pieces) p.root.position.copy(placed(p, spread));
+  bounds = extent(spread);
   toolButton('explode').setAttribute('aria-pressed', spread > 0);
   toolButton('cut').setAttribute('aria-pressed', !!axis);
   if (axis) {
@@ -668,7 +697,7 @@ const mover = moving({
   entered() {
     closeTiming(); bevel.stop(); hole.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select();
     if (isolated) isolate();
-    if (Number($('explode').value)) { $('explode').value = 0; arrange(); }  // they are moved where they are put together
+    explode.together();  // they are moved where they are put together
   },
   async look(part) {
     if (shown.report?.focus) return 'Wait until the other parts are built, then try again';
@@ -1191,15 +1220,29 @@ function sayShortly(text) {
 const inField = e => e.target.closest('#code, textarea, select, [contenteditable], dialog, .menu, input:not([type=range], [type=checkbox])');
 // a button clicked with the mouse doesn't keep the focus while a shape tool is on, or Enter would press it again instead of applying
 addEventListener('click', e => { if (e.detail && (bevel.on() || hole.on())) e.target.closest('main button')?.blur(); });
+const forModel = e => !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || editing || inField(e)) && pieces.length > 0 && !document.querySelector('dialog[open], .menu:not([hidden])');
 // the same as a click on their buttons
 const shapeKeys = { c: '[data-bevel=chamfer]', f: '[data-bevel=fillet]', h: '[data-bevel=hollow]', m: '[data-move]' };
 addEventListener('keydown', e => {
   const tool = shapeKeys[e.key.toLowerCase()];
-  if (!tool || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || editing || inField(e)) return;
-  if (!pieces.length || document.querySelector('dialog[open], .menu:not([hidden])')) return;
+  if (!tool || !forModel(e)) return;
   e.preventDefault();
   document.querySelector(tool).click();
 });
+const explode = exploding({
+  slider: $('explode'), arrange, follow: followParts, free: forModel,
+  start() {
+    if (pieces.length < 2) { sayShortly('There is only one part to take apart'); return false; }
+    mover.stop();  // parts are moved where they are put together
+    return true;
+  },
+  // its slider shows how far, as long as E is down
+  scrolls(on) {
+    if (on) lent = $('explode-tool').hidden;
+    if (lent) openTool('explode', on);
+  },
+});
+let lent = false;
 addEventListener('keydown', e => {
   if (!['Delete', 'Backspace'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || !selected || editing) return;
   if (inField(e) || bevel.on() || hole.on() || mover.on() || tester.picking()) return;
@@ -3083,7 +3126,7 @@ $('opacity').oninput = () => {
   }
   drawSelection();
 };
-$('explode').oninput = $('cut').oninput = $('axis').onchange = arrange;
+$('cut').oninput = $('axis').onchange = arrange;
 
 // the cut's segmented control keeps a value like the select it replaces
 let cutAxis = 'x';
@@ -3313,7 +3356,7 @@ function forget() {
   drawnLayers = unfolded = undefined;
   $('layers').replaceChildren(fadeRow);
   $('opacity').value = 1;
-  $('explode').value = 0;
+  explode.reset();
   $('cut').value = 0.5;
   $('axis').querySelector('[data-axis=x]').click();
   for (const name of ['explode', 'cut']) openTool(name, false);
