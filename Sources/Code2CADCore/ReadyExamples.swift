@@ -1,6 +1,6 @@
 import Foundation
 
-// The examples, already compiled and built, so the first one opens at once instead of after a minute or two: one program
+// The examples, already compiled and built, so the first one opens at once instead of after a compile: one program
 // that has them all, and so OpenCascade once, with the code each was made from, its shapes and a picture. GitHub makes it
 // for each version of main, `letcad` downloads the one for the version it is, and anything it can't answer for is
 // compiled as any project is. Nothing depends on it being there

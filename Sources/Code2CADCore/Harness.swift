@@ -95,7 +95,7 @@ public struct Project: Sendable {
 // writes the package that compiles the models with the viewer, only the files that changed. Returns what is wrong with this model's marks
 public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
     let (main, problems) = try runnerMain(project, code2cad: code2cad)
-    // every model of the package and the targets they use share one package, so OCCT compiles once
+    // every model of the package and the targets they use share one package
     let others = project.folder == project.root ? [] : try Project.models(in: project.root).filter { $0.module != project.module }
     // a package with one model only needs it to know whether the model uses LetCAD
     let info = project.folder == project.root ? try? PackageInfo.load(project.root) : try PackageInfo.load(project.root)
@@ -105,46 +105,44 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
     var links: [(String, URL)] = []
     var problemsFound = problems
     func uses(_ name: String) -> [String] {
-        guard let t = info?.targets.first(where: { $0.name == name }) else { return [occt] }
+        guard let t = info?.targets.first(where: { $0.name == name }) else { return [] }
         for p in t.products where p != "OCCTSwift" && !letCAD.contains(p) {
             problemsFound.append("\(name) uses \(p), only OCCTSwift, LetCAD and Parts can come from another package")
         }
-        let own = letCAD.filter(t.products.contains).map { ".product(name: \(literal($0)), package: \"letCAD\")" }
-        let locals = project.folder == project.root ? [] : t.locals.map(literal)  // a one-model package's other targets aren't compiled
-        return locals + (t.products.contains("OCCTSwift") ? [occt] : []) + own
+        return project.folder == project.root ? [] : t.locals.map(literal)  // a one-model package's other targets aren't compiled
     }
     for library in libraries {
-        targets.append("        .target(name: \(literal(library.name)), dependencies: [\(uses(library.name).joined(separator: ", "))], path: \(literal("Sources/" + library.name)), exclude: \(excluded(library.folder))),")
+        targets.append("        .target(name: \(literal(library.name)), dependencies: [\(uses(library.name).joined(separator: ", "))], path: \(literal("Sources/" + library.name)), exclude: \(excluded(library.folder)), swiftSettings: library),")
         links.append((library.name, library.folder))
     }
     for model in models {
         let copied = model.isSolids
-        targets.append("        .target(name: \(literal(model.module)), dependencies: [\(uses(model.module).joined(separator: ", "))], path: \(literal("Sources/" + model.module))\(copied ? "" : ", exclude: \(excluded(model.sources, also: ["main.swift"]))")),")
-        // a model written with LetCAD gets the instant preview, which needs the library in the runner too
+        targets.append("        .target(name: \(literal(model.module)), dependencies: [\(uses(model.module).joined(separator: ", "))], path: \(literal("Sources/" + model.module))\(copied ? "" : ", exclude: \(excluded(model.sources, also: ["main.swift"]))"), swiftSettings: library),")
+        // a model written with LetCAD gets the instant preview
         let previewed = previewBody(model) != nil
-        let shapes = previewed ? ", .product(name: \"LetCAD\", package: \"letCAD\")" : ""
-        targets.append("        .executableTarget(name: \(literal(model.runnerName)), dependencies: [\(literal(model.module)), .product(name: \"Code2CAD\", package: \(literal(code2cad.lastPathComponent)))\(shapes)], path: \(literal("Sources/" + model.runnerName))),")
+        targets.append("        .executableTarget(name: \(literal(model.runnerName)), dependencies: [\(literal(model.module))], path: \(literal("Sources/" + model.runnerName)), swiftSettings: library, linkerSettings: linked),")
         if copied { try writeSolids(model) } else { links.append((model.module, model.sources)) }
         if previewed {
-            targets.append("        .target(name: \(literal(model.liveModule)), dependencies: [\(uses(model.module).joined(separator: ", "))], path: \(literal("Sources/" + model.liveModule))),")
-            targets.append("        .executableTarget(name: \(literal(model.liveName)), dependencies: [\(literal(model.liveModule)), .product(name: \"Code2CAD\", package: \(literal(code2cad.lastPathComponent)))\(shapes)], path: \(literal("Sources/" + model.liveName))),")
+            targets.append("        .target(name: \(literal(model.liveModule)), dependencies: [\(uses(model.module).joined(separator: ", "))], path: \(literal("Sources/" + model.liveModule)), swiftSettings: library),")
+            targets.append("        .executableTarget(name: \(literal(model.liveName)), dependencies: [\(literal(model.liveModule))], path: \(literal("Sources/" + model.liveName)), swiftSettings: library, linkerSettings: linked),")
             // the package can't be read without its files; the viewer writes them again before it compiles them
             if !FileManager.default.fileExists(atPath: harness(model, model.liveName).appendingPathComponent("main.swift").path) { _ = try? writeLive(model, code2cad: code2cad) }
         }
     }
+    let library = StudioLibrary(code2cad), built = literal(library.folder.path)
     let package = """
     // swift-tools-version: 6.1
     // generated by code2CAD, changes are overwritten
     import PackageDescription
 
+    // OpenCascade, letCAD and the viewer, compiled once for all projects. Another library is another flag, so this is compiled for it again
+    let version = Context.environment["STUDIO_LIBRARY"] ?? "0"
+    let library: [SwiftSetting] = [.unsafeFlags([\(library.importing.map(literal).joined(separator: ", ")), "-DLIBRARY_\\(version)"])]
+    let linked: [LinkerSetting] = [.unsafeFlags(["-L", \(built), "-l\(StudioLibrary.product)", "-Xlinker", "-rpath", "-Xlinker", \(built)])]
+
     let package = Package(
         name: "code2cad-harness",
         platforms: [.macOS(.v13)],
-        dependencies: [
-            .package(path: \(literal(code2cad.path))),
-            \(letCADPackage),
-            \(occtPackage),
-        ],
         targets: [
     \(targets.joined(separator: "\n"))
         ]
@@ -169,11 +167,10 @@ public func writeHarness(_ project: Project, code2cad: URL) throws -> [String] {
         try update(folder.appendingPathComponent("main.swift"), text)
     }
     try update(harness.appendingPathComponent("Package.swift"), package)
-    try pinLetCAD(harness, code2cad: code2cad)
     return problemsFound
 }
 
-// for `swift build` in the package it writes: code2CAD's own Package.swift then leaves out what only c2c needs
+// for `swift build` in the package of the ready examples: code2CAD's own Package.swift then leaves out what only c2c needs
 public var harnessEnvironment: [String: String] { ProcessInfo.processInfo.environment.merging(["CODE2CAD_HARNESS": "1"]) { $1 } }
 
 private func harness(_ project: Project, _ target: String) -> URL { project.harness.appendingPathComponent("Sources/\(target)") }
@@ -341,8 +338,8 @@ private var letCADPackage: String {
         ?? ".package(url: \"https://github.com/letCAD/letCAD.git\", branch: \"main\")"
 }
 
-// Models compile with the letCAD commit code2CAD was tested with, the one in its Package.resolved, not the newest one
-// the first time and that one ever after. The harness has the same two packages, so it can take the whole file.
+// The ready examples compile with the letCAD commit code2CAD was tested with, the one in its Package.resolved, not the newest
+// one. Their package has the same two packages, so it can take the whole file.
 private func pinLetCAD(_ harness: URL, code2cad: URL) throws {
     guard ProcessInfo.processInfo.environment["LETCAD_HOME"] == nil else { return }
     let wanted = code2cad.appendingPathComponent("Package.resolved"), pins = harness.appendingPathComponent("Package.resolved")

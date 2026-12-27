@@ -165,7 +165,7 @@ private struct Loader: View {
             case .failed(let text):
                 Message(title: "Could not open the model", text: text, symbol: "exclamationmark.triangle", log: engine.log)
             case .compiling, .starting:
-                card("Compiling \(engine.project.lastPathComponent)…", "A minute or two the first time")
+                card("Compiling \(engine.project.lastPathComponent)…", "Some seconds the first time, or a few minutes after an update of Studio")
             case .running:
                 if engine.state?.error == nil { card("Building the model…", nil) }
             }

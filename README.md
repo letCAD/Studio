@@ -77,7 +77,7 @@ Open **letCAD Studio** and choose an example, or in a new terminal window:
 letcad ~/letCAD-Studio/Examples/cube
 ```
 
-The first time takes a minute or two, while it compiles. `cube` is the smallest model to start from, `cube-in-box` the smallest with two parts, `bottle` shows most of what letCAD can do, and the Mac app's ⌘N copies any example as a new project.
+The first time takes some seconds, while it compiles. `cube` is the smallest model to start from, `cube-in-box` the smallest with two parts, `bottle` shows most of what letCAD can do, and the Mac app's ⌘N copies any example as a new project.
 
 ## Learn more
 

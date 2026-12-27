@@ -244,8 +244,19 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     func run() throws -> Never {
+        // stopped otherwise than by Ctrl+C in the terminal, which reaches them too, as by the app in the Dock: nothing goes on without it
+        let stops = [SIGINT, SIGTERM].map { number in
+            signal(number) { _ in }  // not ignored, which what it starts would inherit
+            let stop = DispatchSource.makeSignalSource(signal: number, queue: queue)
+            stop.setEventHandler { [self] in
+                for process in [compiler, liveCompiler, child, nudge?.process, plain?.process, picker?.process, simulation?.process, installer?.process] where process?.isRunning == true { process?.terminate() }
+                exit(128 + number)
+            }
+            stop.resume()
+            return stop
+        }
         try listen()
-        dispatchMain()
+        withExtendedLifetime(stops) { dispatchMain() }
     }
 
     private func listen() throws {
@@ -537,10 +548,8 @@ final class Server<D: Design>: @unchecked Sendable {
             waiting = false
             return
         }
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.currentDirectoryURL = project.harness
-        process.environment = harnessEnvironment
-        process.arguments = ["swift", "build", "--product", project.runnerName]
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = StudioLibrary(code2cad).compiling(project.runnerName, of: project)
         if ahead { process.qualityOfService = .utility }
         process.standardOutput = log
         process.standardError = log
@@ -588,10 +597,8 @@ final class Server<D: Design>: @unchecked Sendable {
               let wanted = try? liveSource(project, code2cad: code2cad), live?.covers(wanted) != true, liveFailed?.covers(wanted) != true,
               let source = try? writeLive(project, code2cad: code2cad) else { return }
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.currentDirectoryURL = project.harness
-        process.environment = harnessEnvironment
-        process.arguments = ["swift", "build", "--product", project.liveName]
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = StudioLibrary(code2cad).compiling(project.liveName, of: project)
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         process.qualityOfService = .utility

@@ -9,9 +9,8 @@ func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool 
         return false
     }
     let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.environment = harnessEnvironment
-    process.arguments = ["swift", "build", "--package-path", project.harness.path, "--product", project.runnerName]
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = StudioLibrary(code2cad).compiling(project.runnerName, of: project)
     if let log {
         FileManager.default.createFile(atPath: log.path, contents: nil)
         let handle = try FileHandle(forWritingTo: log)
@@ -20,6 +19,12 @@ func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool 
     try process.run()
     process.waitUntilExit()
     return process.terminationStatus == 0
+}
+
+// builds what all projects share, so the first one opened doesn't wait for it: `make install` asks
+func prepare() -> Never {
+    become("/bin/sh", StudioLibrary(code2cad).alone)
+    exit(1)
 }
 
 // becomes the runner, which keeps this process and its terminal
