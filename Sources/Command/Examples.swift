@@ -45,6 +45,7 @@ func makeExamples(_ folder: URL) throws -> Never {
         for name in try files.contentsOfDirectory(atPath: shapes.path) where name.hasSuffix(".step") { try files.removeItem(at: shapes.appendingPathComponent(name)) }
         guard let picture = Thumbnail.png(of: project, builtIn: shapes) else { throw ConfigError("No picture of \(project.module)") }
         try picture.write(to: root.appendingPathComponent("picture.png"))
+        try tell(program.path, [project.module, project.root.path, code2cad.path, "changes"], in: project.folder)  // the longest step
     }
     let archive = folder.appendingPathComponent(ReadyExamples.archive(version))
     try tell("tar", ["-cJf", archive.path, "-C", whole.path, "."])

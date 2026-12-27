@@ -26,6 +26,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let steps: [Step]?
         let focus: [String]?
         let colors: [ColorMark]  // marked in the code, painted by the page over the report's colours
+        var changes = false  // what each size changes is known already, so it can be asked while the model is built
         var testable = false  // the parts' exact files are there, so a test can run
         var simulating: Simulating?
         var tools = EdgeStep.words + ["hole", "move"]  // the shape tools it can write, so a newer page can say to restart
@@ -49,16 +50,10 @@ final class Server<D: Design>: @unchecked Sendable {
         let connection: NWConnection
         let key: String
         let folder: URL
-        var tries: [Try]  // left to try
+        var tries: [Nudged]  // left to try
         var by = 0.0  // how much more the size is in the one tried now
         var process: Process?
         var ready = false
-    }
-    // the sizes, and for a constant the numbers the live program is told
-    private struct Try {
-        let values: [String: Double]
-        var numbers: [String: String]? = nil
-        var by = 0.0
     }
     private struct FocusRequest: Decodable {
         let parts: [String]?
@@ -121,6 +116,8 @@ final class Server<D: Design>: @unchecked Sendable {
     private var generation = 0, compiles = 0
     private var nudge: Nudge?
     private var nudges = 0
+    private let changes: ReadyChanges?  // the example's, see readyChanges
+    private var original: (code: [String: Date], same: Bool)?  // whether that code is the example's
     private var plain: (folder: URL, process: Process?)?  // a draft without the nudge, kept until the model changes
     private var sketchers: [Bool: Sketcher] = [:]  // the instant preview, see `sketch`; true: the live program
     private var sketcherTurn = 0
@@ -155,6 +152,7 @@ final class Server<D: Design>: @unchecked Sendable {
     init(project: Project, code2cad: URL, ready: ReadyExamples.Example?, open: Bool, port: UInt16, keeps: Bool) {
         self.open = open
         (self.ready, own) = (ready, ready == nil)
+        changes = ready.flatMap { ReadyChanges(in: $0.changes) }
         viewer = code2cad.appendingPathComponent("Sources/Code2CAD/viewer")
         letCAD = letCADSources(code2cad)
         patience = keeps ? Date() + 10 : .distantPast
@@ -804,6 +802,16 @@ final class Server<D: Design>: @unchecked Sendable {
 
     private func startNudge(_ key: String, _ connection: NWConnection) {
         stopNudge()
+        switch readyChanges()?.answer(key) {
+        case .parts(let parts):
+            let previews = previews
+            return DispatchQueue.global(qos: .userInitiated).async { [self] in
+                let answer = try? JSONEncoder().encode(Self.answer(parts, into: previews))
+                queue.async { [self] in send(connection, 200, "application/json", answer ?? Data()) }
+            }
+        case .some(.none): return send(connection, 422, "text/plain", Data("no number close to it can be built".utf8))
+        case .unknown, nil: break
+        }
         guard stage != "draft", stage != "code", let shown,
               let report = try? JSONDecoder().decode(Report.self, from: Data(contentsOf: shown.folder.appendingPathComponent("report.json"))),
               case let tries = tries(key, report), !tries.isEmpty || !key.contains(":") || live != nil || liveCompiler == nil else {
@@ -814,7 +822,7 @@ final class Server<D: Design>: @unchecked Sendable {
         if plain == nil {
             let folder = previews.appendingPathComponent("plain-\(nudges)")
             plain = (folder, nil)
-            plain?.process = sample(Try(values: values), folder) { [self] done in
+            plain?.process = sample(Nudged(values: values), folder) { [self] done in
                 guard plain?.folder == folder else { return }
                 plain?.process = nil
                 if done { answerNudge() } else { failNudge(); plain = nil }
@@ -823,22 +831,13 @@ final class Server<D: Design>: @unchecked Sendable {
         tryNudge()
     }
 
-    // a size a little up or down, or a constant, which the live program is told as when its number is typed
-    private func tries(_ key: String, _ report: Report) -> [Try] {
-        if let size = report.values.first(where: { $0.key == key }) {
-            let whole = size.whole == true, step = whole ? 1 : min(1, max(0.4, 0.04 * (size.max - size.min)))
-            var tries = (whole ? [step, -step] : [step, -step, step / 2, -step / 2]).map { size.value + $0 }.filter((size.min...size.max).contains)
-            if let choices = size.choices {  // the next choice up, then down
-                tries = Array(choices.filter { $0 > size.value }.prefix(1) + choices.filter { $0 < size.value }.suffix(1))
-            }
-            return tries.map { Try(values: values.merging([key: $0]) { $1 }, by: $0 - size.value) }
-        }
-        let texts = texts()
-        guard let live, let constant = scanSizes(texts).lets.first(where: { $0.key == key }), let text = texts[constant.file] else { return [] }
-        return constant.nudged().compactMap { number in
-            guard let changed = constant.setting(number, in: text), let numbers = live.code.changes(to: LiveCode(texts.merging([constant.file: changed]) { $1 }), fresh: true) else { return nil }
-            return Try(values: values, numbers: Dictionary(uniqueKeysWithValues: numbers.map { ("\($0)", $1) }), by: (Double(number) ?? constant.value) - constant.value)
-        }
+    private func tries(_ key: String, _ report: Report) -> [Nudged] { Nudged.tries(key, report, values: values, texts: texts(), live: live) }
+
+    // what was found when the example was made ready, while it is as it was then
+    private func readyChanges() -> ReadyChanges? {
+        guard let changes, let ready, focus == nil, let shown, shown.base != "/out/", values.allSatisfy({ latest.defaults[$0.key] == $0.value }) else { return nil }
+        if original?.code != code { original = (code, texts() == texts(of: ready.original)) }
+        return original?.same == true ? changes : nil
     }
 
     private func tryNudge() {
@@ -853,7 +852,7 @@ final class Server<D: Design>: @unchecked Sendable {
         }
     }
 
-    private func sample(_ asked: Try, _ folder: URL, _ done: @escaping @Sendable (Bool) -> Void) -> Process? {
+    private func sample(_ asked: Nudged, _ folder: URL, _ done: @escaping @Sendable (Bool) -> Void) -> Process? {
         let process = Process()
         let numbers = asked.numbers ?? toldNumbers()
         do {
@@ -879,7 +878,7 @@ final class Server<D: Design>: @unchecked Sendable {
         self.nudge = nil
         let (before, after, previews) = (plain.folder, nudge.folder, previews)
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let answer = Self.changes(before, after, by: nudge.by, into: previews)
+            let answer = ChangedPart.find(before, after, by: nudge.by).map { Self.answer($0, into: previews) }
             queue.async { [self] in
                 send(nudge.connection, answer == nil ? 422 : 200, "application/json", answer.flatMap { try? JSONEncoder().encode($0) } ?? Data())
                 removeLater(nudge.folder)
@@ -893,21 +892,13 @@ final class Server<D: Design>: @unchecked Sendable {
         let parts: [Part]
     }
 
-    private static func changes(_ before: URL, _ after: URL, by: Double, into previews: URL) -> NudgeAnswer? {
-        let read = { (folder: URL) in (try? Data(contentsOf: folder.appendingPathComponent("report.json"))).flatMap { try? JSONDecoder().decode(Report.self, from: $0) } }
-        guard let a = read(before), let b = read(after) else { return nil }
-        let parts = (a.parts + a.references).map { part in
-            let other = (b.parts + b.references).first { $0.name == part.name }
-            let mesh = { (folder: URL, file: String?) in file.flatMap { try? Data(contentsOf: folder.appendingPathComponent($0)) }.map(STL.read) ?? [] }
-            return SurfaceChanges.Part(name: part.name, before: mesh(before, part.file), after: mesh(after, other?.file))
-        }
-        let found = SurfaceChanges.find(parts, anchorsBefore: a.anchors, anchorsAfter: b.anchors)
+    private static func answer(_ found: [ChangedPart], into previews: URL) -> NudgeAnswer {
         let folder = previews.appendingPathComponent("changes-\(UUID().uuidString.prefix(8))")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let written = found.enumerated().compactMap { n, change -> NudgeAnswer.Part? in
             let name = "change-\(n).stl"
             guard (try? STL.write(change.positions).write(to: folder.appendingPathComponent(name))) != nil else { return nil }
-            return .init(name: change.name, moves: change.moves, file: "/preview/\(folder.lastPathComponent)/\(name)", rates: change.travel.map { by == 0 ? nil : $0.map { ($0 / by * 1000).rounded() / 1000 } })
+            return .init(name: change.name, moves: change.moves, file: "/preview/\(folder.lastPathComponent)/\(name)", rates: change.rates)
         }
         return NudgeAnswer(parts: written)
     }
@@ -1618,7 +1609,7 @@ final class Server<D: Design>: @unchecked Sendable {
             refresh()
             let report = shownReport()
             let state = State(building: stage, error: codeError ?? failure, base: report == nil ? nil : shown?.base, report: report,
-                              code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 }, current: shownCurrent, steps: steps(), focus: focus?.sorted(), colors: latest.colors, testable: exactFiles() != nil, simulating: simulating(), installing: installing())
+                              code: code.values.reduce(0) { $0 + $1.timeIntervalSince1970 }, current: shownCurrent, steps: steps(), focus: focus?.sorted(), colors: latest.colors, changes: readyChanges() != nil, testable: exactFiles() != nil, simulating: simulating(), installing: installing())
             send(connection, 200, "application/json", (try? JSONEncoder().encode(state)) ?? Data())
         case ("GET", "/folders"):
             let folders = Folders(current: project.folder.standardizedFileURL.path, top: modelTree(top), changes: gitStatus(top))

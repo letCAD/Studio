@@ -411,7 +411,7 @@ async function findChanges() {
   if (id === asked && (!id || found.has(id) || asking)) return;
   asked = id;
   drawMarks();
-  if (!id || found.has(id) || building === 'code' || building === 'draft') return;
+  if (!id || found.has(id) || !shown.changes && (building === 'code' || building === 'draft')) return;
   const mine = asking = {};
   drawHint();
   const result = await compareModels(size).catch(() => undefined);
@@ -474,7 +474,7 @@ function drawHint() {
 
 // the constants and variables on the model, each where it changes it (see influence.js)
 let pulled;  // a constant being pulled on the model, with its value now
-const shownModel = () => shown.report && !shown.building && [shown.code, shown.report.values.map(v => v.value)];
+const shownModel = () => shown.report && (!shown.building || shown.changes) && [shown.code, shown.report.values.map(v => v.value)];
 sizeNames = influence({
   camera, redraw, main: document.querySelector('main'), canvas: renderer.domElement,
   model: () => [

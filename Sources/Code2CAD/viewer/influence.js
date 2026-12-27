@@ -225,21 +225,26 @@ export function influence(ctx) {
         }
         refused = 0;
         Object.assign(next, { found: true, error: result.error, shapes: result.parts ?? [], fresh: true });
-        if (asked(next)) choose();
+        // choosing looks through all that was found: not after each when they come at once, as an example's do
+        if (asked(next)) { if (performance.now() - chose > 400) choose(); else late = true; }
         wanted?.();
       }
     } finally { looking = false; }
+    if (late) choose();
     tell();
   }
   const wait = ms => new Promise(r => setTimeout(r, ms));
 
+  let chose = -Infinity, late = false;
   function choose() {
+    late = false;
     const known = [...items.values()].filter(i => i.shapes && asked(i));
     const all = spots(known.map(i => i.shapes.filter(s => !part || s.name === part)));
     known.forEach((item, i) => { item.spots = all[i]; });
     for (const item of known) if (item.fresh) { item.fresh = false; item.shift = 0; }
     see();
     ctx.redraw();
+    chose = performance.now();
   }
 
   const names = list => list.length > 4 ? `${list.slice(0, 3).join(', ')} and ${list.length - 3} more` : list.join(', ');
