@@ -10,7 +10,7 @@ import { highlight, highlights } from './edges.js';
 export function picking(ctx) {
   const note = Object.assign(document.createElement('div'), { id: 'pick-note', role: 'status', hidden: true });
   ctx.renderer.domElement.parentElement.append(note);
-  let session; // { file, line, part, points, call: the call's start in the text, or at: [from, to] of the rule written at the caret }
+  let session; // { file, line, part, points, call: the call's start in the text }
   let shown = []; // [piece root, line] drawn for the last answer
   let asking = 0;
 
@@ -41,30 +41,33 @@ export function picking(ctx) {
     return Math.max(0.05, 7 * 2 * away * Math.tan(THREE.MathUtils.degToRad(ctx.camera.fov / 2)) / height);
   }
 
+  const first = `Click in a .fillet or .chamfer in the code first, then ${keys('⌥-click')} the edges it should take. For a new one, press F or C`;
+
   async function click(piece, hit, adding) {
     const file = ctx.file();
     const text = ctx.text(file);
-    if (text === undefined) return say('Click in your code first: in a .fillet or .chamfer call, or where the rule should go', 'bad');
-    const caret = ctx.editor.selectionStart, end = ctx.editor.selectionEnd;
+    if (text === undefined) return say(first, 'bad');
+    const caret = ctx.editor.selectionStart;
     const point = piece.solid.worldToLocal(hit.point.clone()).toArray();
     // the call the caret is in, found by the server (Code2CADCore's EdgeRules)
     const call = await ask('/rule/call', { text, caret });
     if (call === undefined) return say("The builder isn't running", 'bad');
-    const line = call?.line;
-    const same = adding && session && session.file === file && session.part === piece.name && session.line === line && (!call || session.call === call.start);
+    if (!call) return say(first, 'bad');  // anywhere else the rule would only break the code
+    const line = call.line;
+    const same = adding && session && session.file === file && session.part === piece.name && session.line === line && session.call === call.start;
     // the program was made from the saved file: only the rule written here may differ from it
     const saved = ctx.saved(file);
     if (text !== saved && !(same || (session && session.file === file && session.text === text))) {
       return say(`Save ${file} first (${keys('⌘S')}), the model is built from the saved code`, 'bad');
     }
     session = same ? { ...session, points: [...session.points, point] }
-      : { file, line, part: piece.name, points: [point], call: call?.start, at: call ? undefined : [caret, end] };
+      : { file, line, part: piece.name, points: [point], call: call.start };
     const turn = ++asking;
     say(`Finding the edge${session.points.length > 1 ? 's' : ''}…`);
-    const where = call ? `${file}, line ${line}` : `the ${piece.name.replaceAll('_', ' ')} part`;
+    const where = `${file}, line ${line}`;
     const reply = await ctx.post('/pick', {
       values: ctx.sizes(),
-      pick: { file: call ? file : undefined, line, part: piece.name, points: session.points, reach: reach(hit.point) },
+      pick: { file, line, part: piece.name, points: session.points, reach: reach(hit.point) },
     }).catch(() => undefined);
     if (turn !== asking) return;
     if (!reply?.ok) return say(!reply ? "The builder isn't running" : reply.status === 409 ? 'Wait for the code to compile, then click again' : `Could not find the edges at ${where}`, 'bad');
@@ -83,13 +86,12 @@ export function picking(ctx) {
     return reply?.ok ? reply.json() : undefined;
   }
 
-  // into the call's `edges:`, or at the caret: where, the server works out (Code2CADCore's EdgeRules)
+  // into the call's `edges:`: where, the server works out (Code2CADCore's EdgeRules)
   async function write(rule) {
     const editor = ctx.editor;
-    const edit = await ask('/rule/edit', { text: editor.value, rule, call: session.call ?? null, selection: session.at ?? [editor.selectionStart, editor.selectionEnd] });
+    const edit = await ask('/rule/edit', { text: editor.value, rule, call: session.call, selection: [editor.selectionStart, editor.selectionEnd] });
     if (!edit) { say("The builder isn't running", 'bad'); return false; }
     editor.setRangeText(edit.insert, edit.from, edit.to, 'end');
-    if (!edit.inCall) session.at = [edit.from, edit.from + edit.insert.length];
     session.text = editor.value;
     editor.dispatchEvent(new Event('input'));
     return true;

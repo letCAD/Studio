@@ -61,8 +61,10 @@ controls.addEventListener('change', redraw);
 new ResizeObserver(() => {
   const { clientWidth: w, clientHeight: h } = renderer.domElement.parentElement;
   renderer.setSize(w, h, false);
+  const whole = inView();
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  if (whole) keepInView();
   redraw();
 }).observe(renderer.domElement.parentElement);
 
@@ -77,23 +79,47 @@ renderer.setAnimationLoop(now => {
   sizeNames?.place();
 });
 
+const corners = () => [0, 1, 2, 3, 4, 5, 6, 7].map(i => new THREE.Vector3(...['x', 'y', 'z'].map((axis, n) => bounds[i >> n & 1 ? 'max' : 'min'][axis])));
+
+// how far away the whole model is in view from there, clear of the icons on the right
+function fitDistance(direction) {
+  const { clientWidth: w, clientHeight: h } = renderer.domElement.parentElement;
+  const center = bounds.getCenter(new THREE.Vector3()), d = direction.clone().normalize();
+  const right = new THREE.Vector3().crossVectors(camera.up, d);
+  if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+  const up = new THREE.Vector3().crossVectors(d, right.normalize());
+  const tall = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), free = (length, margin) => Math.max(1 - 2 * margin / Math.max(length, 1), 0.5);
+  const wide = tall * camera.aspect * free(w, $('right').offsetWidth + 24), high = tall * free(h, 24);
+  return Math.max(bounds.getSize(new THREE.Vector3()).length() * 2, ...corners().map(p => {
+    p.sub(center);
+    return p.dot(d) + Math.max(Math.abs(p.dot(right)) / wide, Math.abs(p.dot(up)) / high);
+  }));
+}
+
 function look(direction) {
-  const center = bounds.getCenter(new THREE.Vector3());
-  const size = bounds.getSize(new THREE.Vector3()).length();
-  controls.target.copy(center);
-  camera.position.copy(center).addScaledVector(direction.normalize(), size * 2);
+  controls.target.copy(bounds.getCenter(new THREE.Vector3()));
+  camera.position.copy(controls.target).addScaledVector(direction.clone().normalize(), fitDistance(direction));
   controls.update();
   redraw();
 }
 
-// turn the camera round the model to look from a direction, keeping the zoom
+// a model that was whole in view stays so when it gets larger or its view smaller; one that was zoomed in on is left alone
+function inView() {
+  camera.updateMatrixWorld();
+  return corners().every(p => { p.project(camera); return Math.max(Math.abs(p.x), Math.abs(p.y)) <= 1; });
+}
+function keepInView() {
+  if (!inView()) look(camera.position.clone().sub(controls.target));
+}
+
+// turn the camera round the model to look from a direction, keeping the zoom unless a distance is given
 let turning;
-function turnTo(direction) {
+function turnTo(direction, away) {
   const to = direction.clone().normalize();
   if (Math.abs(to.z) > 0.999) to.set(0, -0.001 * Math.sign(to.z || 1), to.z).normalize();  // straight up or down has no "up"
   const center = bounds.getCenter(new THREE.Vector3());
   const from = camera.position.clone().sub(controls.target);
-  const distance = from.length(), start = performance.now();
+  const distance = from.length(), far = away ?? distance, start = performance.now();
   const spin = new THREE.Quaternion().setFromUnitVectors(from.clone().normalize(), to);
   const target0 = controls.target.clone();
   cancelAnimationFrame(turning);
@@ -101,7 +127,7 @@ function turnTo(direction) {
     const t = Math.min((now - start) / 350, 1), ease = 1 - (1 - t) ** 3;
     controls.target.lerpVectors(target0, center, ease);
     const d = from.clone().normalize().applyQuaternion(new THREE.Quaternion().slerp(spin, ease));
-    camera.position.copy(controls.target).addScaledVector(d, distance);
+    camera.position.copy(controls.target).addScaledVector(d, THREE.MathUtils.lerp(distance, far, ease));
     controls.update();
     redraw();
     if (t < 1) turning = requestAnimationFrame(step);
@@ -176,7 +202,7 @@ cubeCanvas.onpointermove = e => {
 };
 cubeCanvas.onpointerleave = () => { cubeHover = -1; paintCube(); };
 cubeCanvas.onclick = e => { const hit = cubeHit(e); if (hit) turnTo(hit.direction); };
-$('home').onclick = () => turnTo(homeView.clone());
+$('home').onclick = () => turnTo(homeView.clone(), fitDistance(homeView));
 let homeView = new THREE.Vector3(1, -1.3, 0.8);
 controls.addEventListener('change', drawCube);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintCube);
@@ -895,7 +921,7 @@ async function show(state) {
     return;
   }
   if (shownId !== report.id) return [...loaded, ...overlapShapes].forEach(g => g.dispose());
-  const first = pieces.length === 0;
+  const first = pieces.length === 0, whole = inView();
   if (state.current !== false) followNames();
   makeLayers(report);
   bevel.model();
@@ -918,7 +944,10 @@ async function show(state) {
     arrange();
     look(camera.position.clone().sub(controls.target));  // it's beside what was in view
     added = undefined;
-  } else arrange();
+  } else {
+    arrange();
+    if (whole && !first) keepInView();
+  }
   mover.model();
   compared.built(report, pieces, builtAsShown(report));
   drawFit();
@@ -1060,9 +1089,10 @@ function deletePart(part) {
       if (line) showCode(answer.place.file, line);
       return;
     }
-    const { edits, files, type, shows } = answer.deleted;
-    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, deleted: { part, label, file: files[0] ?? shows, shows, type } }], []);
-    await deleted(shows, `Deleted ${label}. ${keys('⌘Z')} brings it back`);
+    const { edits, files, type, shows, parts } = answer.deleted;
+    const what = parts.length > 1 ? `all ${parts.length} copies of ${label.replace(/ [0-9]+$/, '')}` : label;  // a pattern makes them in one line
+    keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, deleted: { part, label, what, file: files[0] ?? shows, shows, type } }], []);
+    await deleted(shows, `Deleted ${what}. ${keys('⌘Z')} brings it back`);
   }).catch(() => picker.say(`${label} isn't deleted, the builder isn't running`));
 }
 // a part that is made becomes one that is only shown, or the other way round
@@ -1234,8 +1264,8 @@ async function stepRename(step, back) {
   renamed({ parts: turned(step.parts), labels: turned(step.labels), files: turned(step.files), type: step.type && (back ? [...step.type].reverse() : step.type) });
   if (step.asked) asker.moved(step.asked, !back);
   if (step.moved) await keepMove(step.moved.parts, step.moved.by.map(d => back ? -d : d));
-  if (step.deleted && back) sayShortly(`${step.deleted.label} is back`);
-  else if (step.deleted) { if (isolated) isolate(); await deleted(step.deleted.shows, `Deleted ${step.deleted.label}. ${keys('⌘Z')} brings it back`); }
+  if (step.deleted && back) sayShortly(`Brought back ${step.deleted.what ?? step.deleted.label}`);
+  else if (step.deleted) { if (isolated) isolate(); await deleted(step.deleted.shows, `Deleted ${step.deleted.what ?? step.deleted.label}. ${keys('⌘Z')} brings it back`); }
   return true;
 }
 // the model with the new names is about to be shown: what is hidden, alone, see-through or selected stays so
@@ -1633,13 +1663,13 @@ function setSizes(values) {
 
 const post = (path, values) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(values) });
 
-// ---- build timing, for debugging: from a change until the draft, then the exact model, is on screen
+// ---- build timing, for who turns it on in the settings: from a change until the draft, then the exact model, is on screen
 
 let cycle;  // the build under way or the last one; times are ms since 1970, the builder's own where it gave them
 const timingColors = { compile: '#8b5cf6', shapes: '#3b82f6', mesh: '#14b8a6', references: '#a8a29e', checks: '#f97316', requirements: '#ec4899', other: '#71717a', load: '#22c55e', live: '#eab308' };
 function startCycle() {
   cycle = { start: Date.now(), marks: {} };
-  $('timing').hidden = !!document.querySelector(':is(#bevel, #hole, #move, #repeat):not([hidden])');  // their bars are in the same place
+  $('timing').hidden = !$('show-timing').checked || !!document.querySelector(':is(#bevel, #hole, #move, #repeat):not([hidden])');  // their bars are in the same place
   drawTiming();
 }
 function timingState(building, error) {
@@ -1730,7 +1760,13 @@ function drawTiming() {
   $('timing').querySelector('ol').replaceChildren(...rows);
 }
 function closeTiming() { $('timing').hidden = true; }
-$('timing').querySelector('header button').onclick = closeTiming;
+$('show-timing').checked = localStorage.getItem('code2cad.timing') === 'on';
+$('show-timing').onchange = () => {
+  const on = $('show-timing').checked;
+  localStorage.setItem('code2cad.timing', on ? 'on' : 'off');
+  $('timing').hidden = !on || !cycle;
+};
+$('timing').querySelector('header button').onclick = () => { $('show-timing').checked = false; $('show-timing').onchange(); };
 
 let waiting = false; // a rebuild that could not reach the builder
 async function rebuild() {
@@ -2022,7 +2058,7 @@ function hideSketch() {
   $('instant-badge').hidden = true;
   redraw();
 }
-// both switches are behind an icon, until it is clicked again, or anything else is
+// the switches are behind an icon, until it is clicked again, or anything else is
 function openSettings(open) {
   $('settings').hidden = !open;
   $('open-settings').setAttribute('aria-expanded', open);

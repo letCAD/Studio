@@ -51,7 +51,7 @@ import Testing
         // only that one is deleted
         let code = ["Assembly.swift": assembly("Post()", "Plate()", "Post().offset(y: 7)"), "Post.swift": post, "Plate.swift": plate]
         let deleted = try #require(deletePart(model("post-2", code, three)).deleted)
-        #expect(deleted.files.isEmpty && deleted.edits.count == 1 && deleted.edits[0].applied(to: code["Assembly.swift"]!) == assembly("Post()", "Plate()"))
+        #expect(deleted.parts == ["post-2"] && deleted.files.isEmpty && deleted.edits.count == 1 && deleted.edits[0].applied(to: code["Assembly.swift"]!) == assembly("Post()", "Plate()"))
     }
 
     // also when there is nothing else, and for one that comes from a library
@@ -62,6 +62,13 @@ import Testing
             let deleted = try #require(deletePart(model(part, code, parts, ["nut", "nut-2"])).deleted)
             #expect(deleted.edits[0].applied(to: code["Assembly.swift"]!) == code["Assembly.swift"]!.replacing(line, with: ""))
         }
+    }
+
+    // a pattern's are one line, so they go together, and the answer says so
+    @Test func allOfAPatternAreDeleted() throws {
+        let code = ["Assembly.swift": assembly("Plate()", "Post().at(Pattern.corners(20, 30))"), "Post.swift": post, "Plate.swift": plate]
+        let deleted = try #require(deletePart(model("post-3", code, ["plate": "Plate", "post": "Post", "post-2": "Post", "post-3": "Post", "post-4": "Post"])).deleted)
+        #expect(deleted.parts == ["post", "post-2", "post-3", "post-4"])
     }
 
     @Test func mirrored() throws {

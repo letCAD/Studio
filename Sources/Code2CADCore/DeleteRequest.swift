@@ -25,7 +25,8 @@ public struct DeleteAnswer: Codable, Sendable, Equatable {
         public var files: [String]  // those that are gone, without the folder
         public var type: String  // the struct that made it
         public var shows: String  // the file of the assembly, without the folder
-        public init(edits: [FileEdit], files: [String], type: String, shows: String) { (self.edits, self.files, self.type, self.shows) = (edits, files, type, shows) }
+        public var parts: [String]  // all that went: a pattern makes several in one line
+        public init(edits: [FileEdit], files: [String], type: String, shows: String, parts: [String]) { (self.edits, self.files, self.type, self.shows, self.parts) = (edits, files, type, shows, parts) }
     }
     public var problem: String?  // why not
     public var place: Place?  // and the code that is in the way
