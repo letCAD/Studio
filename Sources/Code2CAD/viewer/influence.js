@@ -254,7 +254,7 @@ export function influence(ctx) {
       const mine = all.filter(i => kindOf(i) === kind), missing = mine.filter(i => !i.found).length;
       const none = mine.filter(i => i.found && !i.error && !i.shapes?.length).map(i => i.name), unknown = mine.filter(i => i.found && (i.error || !i.shapes)).map(i => i.name);
       button.setAttribute('aria-busy', !!missing && ctx.built());
-      button.title = [titles[kind], ...!ctx.built() ? [] : missing ? [`Finding what each changes, ${mine.length - missing} of ${mine.length}…`]
+      button.dataset.tip = [titles[kind], ...!ctx.built() ? [] : missing ? [`Finding what each changes, ${mine.length - missing} of ${mine.length}…`]
         : [none.length && `No effect on the shape: ${names(none)}`, unknown.length && `Couldn’t find it for ${names(unknown)}`]].filter(Boolean).join('\n');
     }
     // beside the buttons only when nothing is named
@@ -347,13 +347,13 @@ export function influence(ctx) {
     laid = seenFrom;
     for (const item of [...items.values(), ...marks]) item.put = undefined;
     const step = 28;
-    const panels = [...ctx.main.querySelectorAll('#layers, #tools, #cube, #toggle-drawn, #timing, #result')].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
+    const panels = [...ctx.main.querySelectorAll('#layers, .tool, #views, #cube, #toggle-drawn, #timing, #result')].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
       .map(r => ({ x: r.left - box.left, y: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top }));
-    // the icons down the left side, which the labels stay beside
-    const strip = Math.max(0, ...[...ctx.main.querySelectorAll('#shapes, #influence')].map(e => e.getBoundingClientRect()).filter(r => r.width).map(r => r.right - box.left));
+    // the icons down the right side, which the labels stay beside
+    const strip = Math.max(0, ...[...ctx.main.querySelectorAll('#right > *')].map(e => e.getBoundingClientRect()).filter(r => r.width).map(r => box.right - r.left));
     // a column beside the model, between the panels above and below it
     const column = (side, widest) => {
-      const x = side === 'left' ? Math.max(left - 34, strip + widest + 12) : Math.min(right + 34, width - widest - 12);  // the edge towards the model
+      const x = side === 'left' ? Math.max(left - 34, widest + 12) : Math.min(right + 34, width - strip - widest - 12);  // the edge towards the model
       const [from, to] = side === 'left' ? [x - widest, x] : [x, x + widest];
       let top = 14, bottom = height - 14;
       for (const p of panels) {
