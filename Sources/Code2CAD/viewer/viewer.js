@@ -14,6 +14,7 @@ import { beveling } from './bevel.js';
 import { holing } from './hole.js';
 import { moving } from './move.js';
 import { exploding } from './explode.js';
+import { apart } from './apart.js';
 import { besides, crosses, repeating } from './copy.js';
 import { asking as askPanel } from './ask.js';
 
@@ -352,7 +353,14 @@ new ResizeObserver(() => {
 }).observe($('right'));
 
 // where a part is and what is seen of the model, that far apart
-const placed = (p, spread) => new THREE.Vector3().fromArray(p.move).multiplyScalar(spread).add(p.moved);
+const placed = (p, spread) => spread ? new THREE.Vector3().fromArray(goesTo(p)).multiplyScalar(spread).add(p.moved) : p.moved.clone();
+// as code2cad.json says, or worked out when it says nothing of any part
+let worked = {};  // { pieces, moves }, of the model on screen
+function goesTo(p) {
+  if (pieces.some(p => p.move.some(Boolean))) return p.move;
+  if (worked.pieces !== pieces) worked = { pieces, moves: new Map(apart(pieces.map(p => p.solid.geometry.getAttribute('position').array)).map((move, i) => [pieces[i], move])) };
+  return worked.moves.get(p) ?? p.move;
+}
 function extent(spread) {
   const all = new THREE.Box3();
   for (const p of pieces) if (seen(p)) all.union(p.box.clone().translate(placed(p, spread)));
@@ -1224,7 +1232,7 @@ addEventListener('keydown', e => {
 const explode = exploding({
   slider: $('explode'), arrange, follow: followParts, free: forModel,
   start() {
-    if (!pieces.some(p => p.move.some(Boolean))) { sayShortly('No part has an "explode" in code2cad.json, which says where it goes'); return false; }
+    if (pieces.length < 2) { sayShortly('There is only one part to take apart'); return false; }
     mover.stop();  // parts are moved where they are put together
     return true;
   },
