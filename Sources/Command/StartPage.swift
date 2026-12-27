@@ -28,6 +28,7 @@ final class StartPage: @unchecked Sendable {
     private let patience: Date  // the port was this process's own before: it is waited for until then, not given up
     private var opening: Project?  // being compiled
     private var ready: ReadyExamples.Example?  // that one needs no compile
+    private var changed = false  // nor does that one yet: its viewer does it, with the last model to look at
     private var error: String?
     private var top: URL?  // the folder opened, whose models are offered
     private let first: String?
@@ -77,7 +78,7 @@ final class StartPage: @unchecked Sendable {
             case .failed(let error): print("FAILED: port \(port), \(error)"); exit(1)
             case .cancelled:  // the port is free now
                 if let top, isInside(opening!.folder, top) { setenv("CODE2CAD_TOP", top.path, 1) } else { unsetenv("CODE2CAD_TOP") }
-                startRunner(opening!, ["view", "\(port)", "--no-open", keepPort], ready: ready)
+                startRunner(opening!, ["view", "\(port)", "--no-open", keepPort] + (changed ? [CompiledCode.changedFlag] : []), ready: ready)
             default: break
             }
         }
@@ -130,6 +131,15 @@ final class StartPage: @unchecked Sendable {
                     ready = found
                     listener?.cancel()
                 }
+            }
+            switch CompiledCode.state(of: project, code2cad: code2cad) {
+            case .same: return queue.async { [self] in listener?.cancel() }
+            case .changed:
+                return queue.async { [self] in
+                    changed = true
+                    listener?.cancel()
+                }
+            case .unknown: break
             }
             let done = (try? compile(project, code2cad: code2cad, log: log)) ?? false
             let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
