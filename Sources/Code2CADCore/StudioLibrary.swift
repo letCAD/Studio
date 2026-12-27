@@ -10,6 +10,9 @@ public struct StudioLibrary: Sendable {
 
     // with the modules a model's code is compiled against
     var folder: URL { code2cad.appendingPathComponent(".build/release") }
+    // what shows a model that isn't compiled yet, made with the library, see Prebuilt. nil while that has to be built
+    var viewer: URL? { name != nil && FileManager.default.isExecutableFile(atPath: program.path) ? program : nil }
+    private var program: URL { code2cad.appendingPathComponent(".build/studio-viewer") }
     private var moduleMaps: [URL] {
         var maps = [".build/checkouts/OCCTSwift/Sources/OCCTBridge/include", "Sources/Parallel/include"]
         #if os(Linux)
@@ -53,7 +56,7 @@ public struct StudioLibrary: Sendable {
     }
 
     private func isOfThisCode(_ since: Date) -> Bool {
-        let parts = ["Code2CAD", "Code2CADCore", "MeshFit", "Parallel", "Sockets", "Thumbnails", "Zlib"].map { code2cad.appendingPathComponent("Sources/\($0)") }
+        let parts = ["Code2CAD", "Code2CADCore", "MeshFit", "Parallel", "Sockets", "Thumbnails", "Viewer", "Zlib"].map { code2cad.appendingPathComponent("Sources/\($0)") }
         let code = parts.flatMap { part in
             (FileManager.default.enumerator(at: part, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []).filter { !$0.path.contains("/viewer/") }
         }
@@ -65,7 +68,14 @@ public struct StudioLibrary: Sendable {
         if isBuilt { return "" }
         let mark = quoted(self.mark.path), part = quoted(self.mark.path + ".part")
         // the parser is left out of a project's build, not of this package's, see Package.swift
-        return "mkdir -p \(quoted(code2cad.path + "/.build")) && { echo \(quoted(madeWith)); date +%s; } > \(part) && env -u CODE2CAD_HARNESS swift build --package-path \(quoted(code2cad.path)) --configuration release --product \(Self.product) && mv \(part) \(mark) && "
+        return "mkdir -p \(quoted(code2cad.path + "/.build")) && { echo \(quoted(madeWith)); date +%s; } > \(part) && env -u CODE2CAD_HARNESS swift build --package-path \(quoted(code2cad.path)) --configuration release --product \(Self.product) && \(linking) && mv \(part) \(mark) && "
+    }
+
+    // a viewer may still run the one before, so that isn't written over
+    private var linking: String {
+        let source = code2cad.appendingPathComponent("Sources/Viewer/main.swift").path
+        let flags = importing + ["-L", folder.path, "-l\(Self.product)", "-Xlinker", "-rpath", "-Xlinker", folder.path]
+        return "rm -f \(quoted(program.path)) && env -u CODE2CAD_HARNESS swiftc -swift-version 6 -o \(quoted(program.path)) \(quoted(source)) " + flags.map(quoted).joined(separator: " ")
     }
 
     // what builds the library when it has to be, then this program of the project. Stopped, it lets the library finish

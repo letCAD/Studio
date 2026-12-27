@@ -20,7 +20,7 @@ public struct CompiledCode: Codable, Sendable {
         while let file = all.nextObject() as? URL {
             guard let values = try? file.resourceValues(forKeys: keys), values.isSymbolicLink != true else { return nil }  // what is behind a link isn't seen
             if values.isDirectory == true {
-                if file.lastPathComponent == "out" { all.skipDescendants() }
+                if builtFolders.contains(file.lastPathComponent) { all.skipDescendants() }
                 continue
             }
             guard let size = values.fileSize, let time = values.contentModificationDate, found.count < 5000 else { return nil }

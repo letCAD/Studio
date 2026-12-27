@@ -44,5 +44,10 @@ struct EdgeLines: Codable {
         return out
     }
 
-    func write(to file: URL) throws { try JSONEncoder().encode(self).write(to: file, options: .atomic) }
+    // the same file for the same lines, as git may keep it, see Prebuilt
+    func write(to file: URL) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        try encoder.encode(self).write(to: file, options: .atomic)
+    }
 }

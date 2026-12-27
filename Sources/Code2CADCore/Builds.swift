@@ -27,10 +27,10 @@ extension Project {
             + ["\(runnerName)-builder-\(port)", "\(liveName)-\(port)"].map(programs.appendingPathComponent) { try? FileManager.default.removeItem(at: file) }
     }
 
-    // the same with `out`
+    // the same with `out`, and what another computer built
     public func builds() -> [(folder: URL, date: Date)] {
-        let out = folder.appendingPathComponent("out")
-        return (viewerBuilds() + (reportDate(out).map { [(out, $0)] } ?? [])).sorted { $0.1 > $1.1 }
+        let others = [folder.appendingPathComponent("out"), Prebuilt.folder(of: self)]
+        return (viewerBuilds() + others.compactMap { folder in reportDate(folder).map { (folder, $0) } }).sorted { $0.1 > $1.1 }
     }
 
     private func reportDate(_ folder: URL) -> Date? { modified(folder.appendingPathComponent("report.json")) }
