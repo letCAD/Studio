@@ -47,7 +47,7 @@ struct Deleting {
         guard let type = part.owner, !type.isEmpty else { throw Refusal(text: "Studio can't tell which code makes this part. Delete it in the code") }
         let gone = Set(asked.parts.filter { $0.owner == type }.map(\.name))
         // one of several, each on its own line: the others stay, with the struct
-        if gone.count > 1, asked.printed.contains(where: { $0 != part.name }), let (own, all) = try? line(of: part, in: shown), all.count == gone.count { return try one(own, type) }
+        if gone.count > 1, asked.printed.contains(where: { $0 != part.name }), let (own, all) = try? line(of: part, in: shown), all.count == gone.count { return try one(own, type, part.name) }
         guard type != shown, !asked.printed.allSatisfy(gone.contains) else { throw Refusal(text: "It's the only part, so there would be no model left") }
         let declared = names.declarations(of: type).filter(\.isType)
         guard !declared.isEmpty else { throw Refusal(text: "\(type) isn't a struct of this model. Delete its line in the assembly") }
@@ -103,14 +103,14 @@ struct Deleting {
         }
         try check(edits, root)
         guard let home = self.names.declarations(of: shown).first(where: { $0.isType && $0.scope == .everywhere })?.file else { throw Refusal(text: "\(shown) isn't at the top of a file. Delete the part in the code") }
-        return .init(edits: edits, files: names.sorted(), type: type, shows: file(self.names.files[home].path))
+        return .init(edits: edits, files: names.sorted(), type: type, shows: file(self.names.files[home].path), parts: gone.sorted())
     }
 
-    private func one(_ line: Line, _ type: String) throws -> DeleteAnswer.Deleted {
+    private func one(_ line: Line, _ type: String, _ part: String) throws -> DeleteAnswer.Deleted {
         let source = names.files[line.file]
         let edit = FileEdit(file: source.path, text: source.text, changes: try changes([Cut(range: range(line.item))], line.file))
         try check([edit], try root(asked.code.map { ($0.path, $0.text) })!)
-        return .init(edits: [edit], files: [], type: type, shows: file(source.path))
+        return .init(edits: [edit], files: [], type: type, shows: file(source.path), parts: [part])
     }
 
     // MARK: - what a use of it is

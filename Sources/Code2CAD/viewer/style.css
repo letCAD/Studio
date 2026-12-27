@@ -170,7 +170,7 @@ footer { position: relative; }
 .buttons #open-settings:is(:hover, [aria-expanded=true]) { color: var(--text); }
 #open-settings svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 /* one of them is off */
-#settings:has(input:not(:checked)) ~ .buttons #open-settings::before { content: ''; position: absolute; right: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: #f97316; }
+#settings:has(:is(#live, #instant):not(:checked)) ~ .buttons #open-settings::before { content: ''; position: absolute; right: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: #f97316; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: light-dark(#3f3f46, #d4d4d8); cursor: pointer; }
 
 /* sliders: a thin track, filled up to the thumb where the browser can */

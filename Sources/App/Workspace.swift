@@ -45,7 +45,7 @@ final class Workspace: ObservableObject {
     @Published var caret = 0  // in the editor, UTF-16
     @Published private(set) var pickedEdges: [[SIMD3<Float>]] = []  // what the rule takes, in orange
     @Published private(set) var pickNote: (text: String, good: Bool)?
-    private var pickSession: (file: String, line: Int?, part: String, points: [[Double]], call: Int?, at: [Int]?, text: String)?
+    private var pickSession: (file: String, line: Int?, part: String, points: [[Double]], call: Int, text: String)?
     private var picks = 0
 
     // the section cut: the parts are cut along an axis, at an offset from the model's middle
@@ -281,16 +281,16 @@ final class Workspace: ObservableObject {
     // ⌥-click: point is where the part was clicked, in the model's millimetres; reach how far from it an edge still counts
     func pick(part: String, point: SIMD3<Double>, reach: Double, adding: Bool) {
         guard let engine else { return }
-        guard let file, engine.files.contains(where: { $0.name == file }) else {
-            return pickNote = ("Click in your code first: in a .fillet or .chamfer call, or where the rule should go", false)
+        // anywhere else the rule would only break the code
+        guard let file, engine.files.contains(where: { $0.name == file }), let call = EdgeRules.call(in: self.text(file), at: caret) else {
+            return pickNote = ("Click in a .fillet or .chamfer in the code first, then ⌥-click the edges it should take", false)
         }
         let text = self.text(file)
-        let call = EdgeRules.call(in: text, at: caret)
-        let line = call?.line
+        let line = call.line
         let session = pickSession
         var same = false
         if adding, let session, session.file == file, session.part == part, session.line == line {
-            same = call == nil || session.call == call?.start
+            same = session.call == call.start
         }
         // the program was made from the saved file: only the rule written here may differ from it
         let saved = engine.files.first { $0.name == file }?.text
@@ -301,15 +301,14 @@ final class Workspace: ObservableObject {
         if same {
             pickSession!.points.append(p)
         } else {
-            let at: [Int]? = call == nil ? [caret, caret] : nil
-            pickSession = (file: file, line: line, part: part, points: [p], call: call?.start, at: at, text: text)
+            pickSession = (file: file, line: line, part: part, points: [p], call: call.start, text: text)
         }
         let points = pickSession!.points
         picks += 1
         let turn = picks
         pickNote = ("Finding the edge\(points.count > 1 ? "s" : "")…", true)
-        let at = call != nil ? "\(file), line \(line!)" : "the \(part.replacingOccurrences(of: "_", with: " ")) part"
-        let request = Engine.PickRequest(values: values, pick: .init(file: call != nil ? file : nil, line: line, part: part, points: points, reach: reach))
+        let at = "\(file), line \(line)"
+        let request = Engine.PickRequest(values: values, pick: .init(file: file, line: line, part: part, points: points, reach: reach))
         Task {
             let result = await engine.pick(request)
             guard turn == self.picks else { return }
@@ -330,17 +329,16 @@ final class Workspace: ObservableObject {
         }
     }
 
-    // into the call's `edges:`, or at the caret, where Code2CADCore's EdgeRules says
+    // into the call's `edges:`, where Code2CADCore's EdgeRules says
     private func write(_ rule: String, in file: String) {
         guard let session = pickSession else { return }
         let text = self.text(file)
-        let change = EdgeRules.edit(text, rule: rule, call: session.call, selection: session.at ?? [caret, caret])
+        let change = EdgeRules.edit(text, rule: rule, call: session.call, selection: [caret, caret])
         var units = Array(text.utf16)
         units.replaceSubrange(min(change.from, units.count)..<min(change.to, units.count), with: Array(change.insert.utf16))
         let new = String(decoding: units, as: UTF16.self)
         edit(file, new)
         pickSession?.text = new
-        if !change.inCall { pickSession?.at = [change.from, change.from + change.insert.utf16.count] }
         caret = change.from + change.insert.utf16.count
     }
 
