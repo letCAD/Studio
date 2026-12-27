@@ -9,6 +9,11 @@ import Network
 import Sockets
 #endif
 
+// where letCAD was when this was compiled, or in Studio's own checkout when that was on another computer, see ReadyExamples
+func letCADSources(_ code2cad: URL) -> URL {
+    FileManager.default.fileExists(atPath: Picking.sources.path) ? Picking.sources : code2cad.appendingPathComponent(".build/checkouts/letCAD/Sources/LetCAD")
+}
+
 // serves the viewer on this computer only, compiles saved code and rebuilds the model in child processes
 final class Server<D: Design>: @unchecked Sendable {
     private struct State: Encodable {
@@ -88,11 +93,14 @@ final class Server<D: Design>: @unchecked Sendable {
     private let queue = DispatchQueue(label: "code2cad.server")  // all state is used here only
     private let previews: URL
     private let sources: URL
-    private let viewer = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("viewer")
+    private let viewer: URL
+    private let letCAD: URL  // the library's sources
     private var code: [String: Date] = [:]
     private var timer: DispatchSourceTimer?
     private var compiler: Process?
     private var waiting = false  // the next build needs the code that is being compiled
+    private let ready: ReadyExamples.Example?  // this server is the program that has every example, and this one's code
+    private var own: Bool  // the model's own program is compiled, which an example opened ready does without at first
     private var compiled = SizeCode([:])  // what the program was made from
     private var latest = SizeCode([:])
     private var codeError: String?
@@ -117,6 +125,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private var sketchers: [Bool: Sketcher] = [:]  // the instant preview, see `sketch`; true: the live program
     private var sketcherTurn = 0
     private var live: LiveSource?  // what the live program was made from, nil until there is one
+    private var ownLive = false  // it's the model's own, not the one that has every example
     private var liveFailed: LiveSource?  // code it can't be made from, not tried again
     private var liveCompiler: Process?
     private var picker: (turn: Int, process: Process, connection: NWConnection, output: Data)?  // a click on the model, see `pick`
@@ -143,8 +152,11 @@ final class Server<D: Design>: @unchecked Sendable {
         given.flatMap { isInside(project.folder, $0) ? $0 : nil } ?? root
     }
 
-    init(project: Project, code2cad: URL, open: Bool, port: UInt16, keeps: Bool) {
+    init(project: Project, code2cad: URL, ready: ReadyExamples.Example?, open: Bool, port: UInt16, keeps: Bool) {
         self.open = open
+        (self.ready, own) = (ready, ready == nil)
+        viewer = code2cad.appendingPathComponent("Sources/Code2CAD/viewer")
+        letCAD = letCADSources(code2cad)
         patience = keeps ? Date() + 10 : .distantPast
         self.project = project
         self.code2cad = code2cad
@@ -232,8 +244,19 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     func run() throws -> Never {
+        // stopped otherwise than by Ctrl+C in the terminal, which reaches them too, as by the app in the Dock: nothing goes on without it
+        let stops = [SIGINT, SIGTERM].map { number in
+            signal(number) { _ in }  // not ignored, which what it starts would inherit
+            let stop = DispatchSource.makeSignalSource(signal: number, queue: queue)
+            stop.setEventHandler { [self] in
+                for process in [compiler, liveCompiler, child, nudge?.process, plain?.process, picker?.process, simulation?.process, installer?.process] where process?.isRunning == true { process?.terminate() }
+                exit(128 + number)
+            }
+            stop.resume()
+            return stop
+        }
         try listen()
-        dispatchMain()
+        withExtendedLifetime(stops) { dispatchMain() }
     }
 
     private func listen() throws {
@@ -253,15 +276,21 @@ final class Server<D: Design>: @unchecked Sendable {
                 openBrowser()
                 code = codeDates()
                 latest = SizeCode(texts())
-                compiled = latest
-                keepProgram()
+                if let ready {
+                    compiled = SizeCode(texts(of: ready.original))
+                    live = previewBody(ready.original) == nil ? nil : try? liveSource(ready.original, for: project, code2cad: code2cad)
+                    waiting = !latest.differsOnlyInSizes(from: compiled) && toldNumbers() == nil
+                } else {
+                    compiled = latest
+                    keepProgram()
+                }
                 showLast()
                 refresh()
                 if shown == nil || !shownCurrent || code.values.contains(where: { $0 > shown!.date }) {
                     shownCurrent = false
                     rebuild(values)
                 }
-                compileLive()
+                if ready == nil { compileLive() } else { compile(ahead: !waiting) }  // so a change of the code finds everything but itself compiled
                 watchCode()
             case .failed(.posix(.EADDRINUSE)) where Date() < patience, .waiting(.posix(.EADDRINUSE)) where Date() < patience:
                 self.listener?.stateUpdateHandler = nil
@@ -301,6 +330,7 @@ final class Server<D: Design>: @unchecked Sendable {
             found = (folder, report, date)
             break
         }
+        if found == nil, !waiting, let ready, let report = report(in: ready.shapes) { found = (ready.shapes, report, .distantPast) }  // until it's built here, with its STEP files
         let kept = build.appendingPathComponent("last-\(project.module)-\(port)")
         try? files.removeItem(at: kept)
         if let found { try? files.copyItem(at: found.folder, to: kept) }  // another viewer may still show it
@@ -365,6 +395,13 @@ final class Server<D: Design>: @unchecked Sendable {
         let config = Config.file(in: project.folder)  // also recompiled, it can change the sizes
         dates[config.lastPathComponent] = try? FileManager.default.attributesOfItem(atPath: config.path)[.modificationDate] as? Date
         return dates
+    }
+
+    // as texts() has the project's
+    private func texts(of original: Project) -> [String: String] {
+        var texts = original.texts()
+        texts["code2cad.json"] = try? String(contentsOf: Config.file(in: original.folder), encoding: .utf8)
+        return texts
     }
 
     private func texts() -> [String: String] {
@@ -492,7 +529,8 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     // this server keeps running, the next build uses the new program
-    private func compile() {
+    // ahead: of any change, so behind whatever else runs, and nobody has to know when it fails: the change compiles again
+    private func compile(ahead: Bool = false) {
         compiler?.terminate()
         stopLiveCompiler()  // the package compiles one thing at a time
         compiles += 1
@@ -505,18 +543,18 @@ final class Server<D: Design>: @unchecked Sendable {
             let problems = try writeHarness(project, code2cad: code2cad)
             if let first = problems.first { throw ConfigError(first) }
         } catch {
+            if ahead { return }
             codeError = "\(error)"
             waiting = false
             return
         }
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.currentDirectoryURL = project.harness
-        process.environment = harnessEnvironment
-        process.arguments = ["swift", "build", "--product", project.runnerName]
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = StudioLibrary(code2cad).compiling(project.runnerName, of: project)
+        if ahead { process.qualityOfService = .utility }
         process.standardOutput = log
         process.standardError = log
         process.terminationHandler = { [self] process in
-            queue.async { self.finishedCompiling(process, source, output) }
+            queue.async { self.finishedCompiling(process, source, output, ahead: ahead) }
         }
         do {
             try process.run()
@@ -525,11 +563,11 @@ final class Server<D: Design>: @unchecked Sendable {
             if waiting { stage = "code" }
         } catch {
             compiler = nil
-            codeError = "\(error)"
+            if !ahead { codeError = "\(error)" }
         }
     }
 
-    private func finishedCompiling(_ process: Process, _ source: SizeCode, _ output: URL) {
+    private func finishedCompiling(_ process: Process, _ source: SizeCode, _ output: URL, ahead: Bool) {
         let text = (try? String(contentsOf: output, encoding: .utf8)) ?? ""
         try? FileManager.default.removeItem(at: output)
         guard process === compiler else { return }
@@ -539,11 +577,13 @@ final class Server<D: Design>: @unchecked Sendable {
         if waiting { stage = nil }
         defer { compileLive() }
         guard process.terminationStatus == 0 else {
+            if ahead, !waiting { return }
             codeError = firstError(text)
             waiting = false  // sizes can still be changed, with the last good program
             return
         }
         compiled = source
+        own = true
         keepProgram()
         guard waiting else { return }
         waiting = false
@@ -557,10 +597,8 @@ final class Server<D: Design>: @unchecked Sendable {
               let wanted = try? liveSource(project, code2cad: code2cad), live?.covers(wanted) != true, liveFailed?.covers(wanted) != true,
               let source = try? writeLive(project, code2cad: code2cad) else { return }
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.currentDirectoryURL = project.harness
-        process.environment = harnessEnvironment
-        process.arguments = ["swift", "build", "--product", project.liveName]
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = StudioLibrary(code2cad).compiling(project.liveName, of: project)
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         process.qualityOfService = .utility
@@ -582,6 +620,7 @@ final class Server<D: Design>: @unchecked Sendable {
         try? FileManager.default.removeItem(at: liveProgram)
         guard (try? FileManager.default.copyItem(at: project.live, to: liveProgram)) != nil else { return live = nil }
         live = source
+        ownLive = true
         startSketcher(true)  // the first number typed doesn't wait for it to start
     }
 
@@ -614,11 +653,23 @@ final class Server<D: Design>: @unchecked Sendable {
     private var liveProgram: URL { project.live.deletingLastPathComponent().appendingPathComponent("\(project.liveName)-\(port)") }
 
     // builds use a copy, the compiler may be replacing the original
-    private var program: URL { Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent(Bundle.main.executableURL!.lastPathComponent + "-builder-\(port)") }
+    private var program: URL { project.runner.deletingLastPathComponent().appendingPathComponent("\(project.runnerName)-builder-\(port)") }
+
+    // told the program that builds, previews and picks, and what for: the model's own, or the one that has every example
+    private func setProgram(of process: Process, live: Bool = false, _ arguments: [String]) {
+        if let ready, !(live ? ownLive : own) {
+            process.executableURL = ready.program
+            process.arguments = ready.arguments(for: project, code2cad: code2cad, live: live) + arguments
+        } else {
+            process.executableURL = live ? liveProgram : program
+            process.arguments = arguments
+        }
+    }
+
     private func keepProgram() {
         stopSketcher(false)  // the next preview asks the new program
         try? FileManager.default.removeItem(at: program)
-        try? FileManager.default.copyItem(at: Bundle.main.executableURL!, to: program)
+        try? FileManager.default.copyItem(at: project.runner, to: program)
     }
 
     // "error: /path/Cap.swift:8:24 message" or "/path/Cap.swift:8:24: error: message" becomes "Cap.swift, line 8: message"
@@ -664,9 +715,8 @@ final class Server<D: Design>: @unchecked Sendable {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             FileManager.default.createFile(atPath: output.path, contents: nil)
             let log = try FileHandle(forWritingTo: output)
-            process.executableURL = numbers == nil ? program : liveProgram
             process.currentDirectoryURL = project.folder
-            process.arguments = try arguments(values, folder, draft: step == "draft", quick: step == "exact", only: builtFocus, numbers: numbers)
+            setProgram(of: process, live: numbers != nil, try arguments(values, folder, draft: step == "draft", quick: step == "exact", only: builtFocus, numbers: numbers))
             process.standardOutput = log
             process.standardError = log
             process.terminationHandler = { [self] _ in
@@ -808,9 +858,8 @@ final class Server<D: Design>: @unchecked Sendable {
         let numbers = asked.numbers ?? toldNumbers()
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            process.executableURL = numbers == nil ? program : liveProgram
             process.currentDirectoryURL = project.folder
-            process.arguments = try arguments(asked.values, folder, draft: true, only: focus, numbers: numbers)  // only what is isolated can show a change
+            setProgram(of: process, live: numbers != nil, try arguments(asked.values, folder, draft: true, only: focus, numbers: numbers))  // only what is isolated can show a change
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             process.terminationHandler = { [self] _ in
@@ -915,7 +964,7 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     private func libraryColorNames() -> SwiftColors.Names {
-        let library = libraryNames ?? SwiftColors.library(swiftTexts(Picking.sources) + swiftTexts(Picking.sources.deletingLastPathComponent().appendingPathComponent("Parts")))
+        let library = libraryNames ?? SwiftColors.library(swiftTexts(letCAD) + swiftTexts(letCAD.deletingLastPathComponent().appendingPathComponent("Parts")))
         libraryNames = library
         return library
     }
@@ -923,7 +972,7 @@ final class Server<D: Design>: @unchecked Sendable {
     // the LetCAD library's names, read once from its sources
     private func shapeSymbols() -> Completion.Symbols {
         if let known = shapeSymbolCache { return known }
-        let symbols = Completion.symbols(swiftTexts(Picking.sources))
+        let symbols = Completion.symbols(swiftTexts(letCAD))
         shapeSymbolCache = symbols
         return symbols
     }
@@ -1020,9 +1069,8 @@ final class Server<D: Design>: @unchecked Sendable {
         let turn = sketcherTurn
         let process = Process()
         let input = Pipe(), output = Pipe()
-        process.executableURL = live ? liveProgram : program
         process.currentDirectoryURL = project.folder
-        process.arguments = ["sketch"]
+        setProgram(of: process, live: live, ["sketch"])
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -1099,9 +1147,8 @@ final class Server<D: Design>: @unchecked Sendable {
         let turn = pickers
         let process = Process()
         let input = Pipe(), output = Pipe()
-        process.executableURL = program
         process.currentDirectoryURL = project.folder
-        process.arguments = ["pick"]
+        setProgram(of: process, ["pick"])
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -1654,7 +1701,7 @@ final class Server<D: Design>: @unchecked Sendable {
             send(connection, 200, "application/json", (try? JSONEncoder().encode(edit)) ?? Data())
         case ("GET", "/shapes"):
             // the LetCAD library's sources, for completion in the viewer's code
-            let folder = Picking.sources
+            let folder = letCAD
             let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".swift") }.sorted()
             let files = names.compactMap { name in
                 (try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)).map { ["name": name, "text": $0] }

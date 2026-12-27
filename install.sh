@@ -96,11 +96,11 @@ main() {
     if [ "$system" = Linux ]; then linux_tools; else apple_tools; fi
     download
     dir=$(cd "$dir" && pwd)
-    say "Building Studio. The first time takes a few minutes and downloads OpenCascade, about 150 MB."
+    say "Building Studio. The first time takes several minutes and downloads OpenCascade, about 150 MB."
     make -C "$dir" install PREFIX="$HOME/.local"
     add_app
     add_to_path
-    say "Studio is installed. Open your first model, which takes a minute or two the first time:"
+    say "Studio is installed. Open your first model:"
     printf '\n    "%s" "%s"\n\n' "$HOME/.local/bin/letcad" "$dir/Examples/cube"
     echo "($app)"
     echo "In a new terminal window, letcad is enough. The other examples are in $dir/Examples."

@@ -12,6 +12,9 @@ class Code2cad < Formula
     libexec.install Dir["*"]
     cd libexec do
       system "swift", "build", "--disable-sandbox", "--configuration", "release", "--product", "c2c"
+      # OpenCascade and the viewer, once for all projects: they can't write here later
+      system "swift", "build", "--disable-sandbox", "--configuration", "release", "--product", "StudioLibrary"
+      system ".build/release/c2c", "prepare"
     end
     bin.install_symlink libexec/".build/release/c2c" => "letcad"
     bin.install_symlink libexec/".build/release/c2c"
@@ -20,7 +23,6 @@ class Code2cad < Formula
   def caveats
     <<~EOS
       letcad compiles the project you open, so it needs Swift 6.1 or later (Xcode 16.3 or its command line tools).
-      The first time a project is opened takes a minute or two.
     EOS
   end
 

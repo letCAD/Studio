@@ -41,6 +41,8 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: (isHarness ? [] : [.executable(name: "c2c", targets: ["Command"])]) + macProducts + [
         .library(name: "Code2CAD", targets: ["Code2CAD"]),
+        // what every project's program uses, once for all of them: see StudioLibrary.swift
+        .library(name: "StudioLibrary", type: .dynamic, targets: ["Code2CAD"]),
     ],
     dependencies: [
         // our frozen copy of OCCTSwift 4.0.2, the same one letCAD uses
@@ -59,7 +61,7 @@ let package = Package(
         // OpenCascade's setting to use every core, which OCCTSwift doesn't pass on; OCCTSwift links OpenCascade
         .target(name: "Parallel", dependencies: [.product(name: "OCCTSwift", package: "OCCTSwift")]),
         // builds, checks and shows the model; the viewer is read from the source folder, so it is not a resource. It uses letCAD's clearance check
-        .target(name: "Code2CAD", dependencies: ["Code2CADCore", "MeshFit", "Parallel", "Thumbnails", .product(name: "LetCAD", package: "letCAD"), .product(name: "OCCTSwift", package: "OCCTSwift")] + network, exclude: ["viewer"]),
+        .target(name: "Code2CAD", dependencies: ["Code2CADCore", "MeshFit", "Parallel", "Thumbnails", .product(name: "LetCAD", package: "letCAD"), .product(name: "Parts", package: "letCAD"), .product(name: "OCCTSwift", package: "OCCTSwift")] + network, exclude: ["viewer"]),
         .testTarget(name: "Code2CADCoreTests", dependencies: ["Code2CADCore"]),
         .testTarget(name: "MeshFitTests", dependencies: ["MeshFit"]),
         .testTarget(name: "ThumbnailsTests", dependencies: ["Thumbnails", "Code2CADCore"]),

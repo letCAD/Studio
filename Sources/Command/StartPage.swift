@@ -24,6 +24,7 @@ final class StartPage: @unchecked Sendable {
     private var listener: NWListener?
     private let patience: Date  // the port was this process's own before: it is waited for until then, not given up
     private var opening: Project?  // being compiled
+    private var ready: ReadyExamples.Example?  // that one needs no compile
     private var error: String?
     private var top: URL?  // the folder opened, whose models are offered
     private let first: String?
@@ -56,6 +57,8 @@ final class StartPage: @unchecked Sendable {
                 fflush(nil)
                 if open { Desktop.browse("http://localhost:\(port)") }
                 if let first { start(first, nil) }
+                // for the next one opened, if the install couldn't, or Studio was updated without it
+                DispatchQueue.global(qos: .utility).async { [code2cad] in ReadyExamples.fetch(code2cad: code2cad) }
             case .failed(.posix(.EADDRINUSE)) where Date() < patience, .waiting(.posix(.EADDRINUSE)) where Date() < patience:
                 self.listener?.stateUpdateHandler = nil
                 self.listener?.cancel()
@@ -68,7 +71,7 @@ final class StartPage: @unchecked Sendable {
             case .failed(let error): print("FAILED: port \(port), \(error)"); exit(1)
             case .cancelled:  // the port is free now
                 if let top, isInside(opening!.folder, top) { setenv("CODE2CAD_TOP", top.path, 1) } else { unsetenv("CODE2CAD_TOP") }
-                startRunner(opening!, ["view", "\(port)", "--no-open", keepPort])
+                startRunner(opening!, ["view", "\(port)", "--no-open", keepPort], ready: ready)
             default: break
             }
         }
@@ -109,6 +112,12 @@ final class StartPage: @unchecked Sendable {
         reply(200, "application/json", (try? JSONEncoder().encode(["name": project.module])) ?? Data())
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("c2c-\(UUID().uuidString).txt")
         DispatchQueue.global().async { [self] in
+            if let found = ReadyExamples.example(for: project, code2cad: code2cad) {
+                return queue.async { [self] in
+                    ready = found
+                    listener?.cancel()
+                }
+            }
             let done = (try? compile(project, code2cad: code2cad, log: log)) ?? false
             let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
             try? FileManager.default.removeItem(at: log)

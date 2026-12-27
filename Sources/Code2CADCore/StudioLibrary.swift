@@ -1,0 +1,60 @@
+import Foundation
+
+// OpenCascade, letCAD and the viewer, compiled once into one library in Studio's own .build, for every project: a
+// project's program is only its own code, and finds the rest there when it runs. `make install` builds it, and the first
+// compile that finds Studio's code or Swift changed since builds it again
+public struct StudioLibrary: Sendable {
+    public static let product = "StudioLibrary"
+    private let code2cad: URL
+    public init(_ code2cad: URL) { self.code2cad = code2cad }
+
+    // with the modules a model's code is compiled against
+    var folder: URL { code2cad.appendingPathComponent(".build/release") }
+    private var moduleMaps: [URL] {
+        [".build/checkouts/OCCTSwift/Sources/OCCTBridge", "Sources/Parallel"].map { code2cad.appendingPathComponent("\($0)/include/module.modulemap") }
+    }
+    // for Swift, to import them
+    var importing: [String] { ["-I", folder.path] + moduleMaps.flatMap { ["-Xcc", "-fmodule-map-file=\($0.path)"] } }
+    // what it was built with, and when that began. Another one is another library, which its programs are compiled for again
+    private var mark: URL { code2cad.appendingPathComponent(".build/studio-library.txt") }
+
+    private static let swift: String = {
+        let process = Process(), output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["swift", "--version"]
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return "" }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self).split(separator: "\n").first.map(String.init) ?? ""
+    }()
+    private static var letCADHome: String? { ProcessInfo.processInfo.environment["LETCAD_HOME"] }
+    private var madeWith: String { "\(Self.swift) \(Self.letCADHome ?? "")".trimmingCharacters(in: .whitespaces) }
+
+    public var isBuilt: Bool {
+        guard Self.letCADHome == nil, let since = modified(mark),  // a checkout of letCAD may have changed
+              (try? String(contentsOf: mark, encoding: .utf8))?.split(separator: "\n").first.map(String.init) == madeWith else { return false }
+        let parts = ["Code2CAD", "Code2CADCore", "MeshFit", "Parallel", "Sockets", "Thumbnails"].map { code2cad.appendingPathComponent("Sources/\($0)") }
+        let code = parts.flatMap { part in
+            (FileManager.default.enumerator(at: part, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []).filter { !$0.path.contains("/viewer/") }
+        }
+        return !(code + ["Package.swift", "Package.resolved"].map(code2cad.appendingPathComponent)).contains { modified($0) ?? .distantPast > since }
+    }
+
+    // for a shell, nothing when it's there already
+    private var building: String {
+        if isBuilt { return "" }
+        let mark = quoted(self.mark.path), part = quoted(self.mark.path + ".part")
+        // the parser is left out of a project's build, not of this package's, see Package.swift
+        return "mkdir -p \(quoted(code2cad.path + "/.build")) && { echo \(quoted(madeWith)); date +%s; } > \(part) && env -u CODE2CAD_HARNESS swift build --package-path \(quoted(code2cad.path)) --configuration release --product \(Self.product) && mv \(part) \(mark) && "
+    }
+
+    // what builds the library when it has to be, then this program of the project. Stopped, it lets the library finish
+    public func compiling(_ product: String, of project: Project) -> [String] {
+        ["-c", building + "cd \(quoted(project.harness.path)) && STUDIO_LIBRARY=$(tail -n 1 \(quoted(mark.path))) exec swift build --product \(quoted(product))"]
+    }
+    public var alone: [String] { ["-c", building + "true"] }
+
+    private func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+}

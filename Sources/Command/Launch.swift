@@ -9,9 +9,8 @@ func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool 
         return false
     }
     let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.environment = harnessEnvironment
-    process.arguments = ["swift", "build", "--package-path", project.harness.path, "--product", project.runnerName]
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = StudioLibrary(code2cad).compiling(project.runnerName, of: project)
     if let log {
         FileManager.default.createFile(atPath: log.path, contents: nil)
         let handle = try FileHandle(forWritingTo: log)
@@ -22,8 +21,15 @@ func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool 
     return process.terminationStatus == 0
 }
 
+// builds what all projects share, so the first one opened doesn't wait for it: `make install` asks
+func prepare() -> Never {
+    become("/bin/sh", StudioLibrary(code2cad).alone)
+    exit(1)
+}
+
 // becomes the runner, which keeps this process and its terminal
-func startRunner(_ project: Project, _ arguments: [String]) -> Never {
+// ready: the program that has it already, when it's an example
+func startRunner(_ project: Project, _ arguments: [String], ready: ReadyExamples.Example? = nil) -> Never {
     Recent.add(project.folder)
     FileManager.default.changeCurrentDirectoryPath(project.folder.path)
     // the viewer's Open comes back to this command
@@ -35,8 +41,9 @@ func startRunner(_ project: Project, _ arguments: [String]) -> Never {
     setenv("CODE2CAD_REFERENCES", "1", 1)  // nor `reference`
     setenv("CODE2CAD_MOVES", "1", 1)  // nor `move`
     setenv("CODE2CAD_COPIES", "1", 1)  // nor `copy`
-    become(project.runner.path, arguments)
-    print("FAILED: could not start \(project.runner.path)")
+    let program = ready?.program ?? project.runner
+    become(program.path, (ready?.arguments(for: project, code2cad: code2cad) ?? []) + arguments)
+    print("FAILED: could not start \(program.path)")
     exit(1)
 }
 
