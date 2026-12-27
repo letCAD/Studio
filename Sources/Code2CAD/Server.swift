@@ -105,6 +105,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private var shownSizes: [String: Double]?, builtSizes: [String: Double] = [:]  // every size of the model shown, nil when unknown, and of the one being built
     private var shownCurrent = true, building = true  // whether the model shown, and the one being built, are of the code as it is now
     private var child: Process?
+    private var draft: (turn: Int, name: String, folder: URL, exact: URL, made: LiveCode?)?  // the one being built, whose program goes on to the exact model
     private var stage: String?  // code, draft, exact, or check: the exact model again, with the exact clash check
     private var checkAsked = false  // Check was pressed while the model was being built
     private var focus: Set<String>?  // build only these parts, while the page isolates them
@@ -413,6 +414,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: 0.25)
         timer.setEventHandler { [self] in
+            draftBuilt()
             let now = codeDates()
             guard now != code else { return }
             code = now
@@ -548,7 +550,7 @@ final class Server<D: Design>: @unchecked Sendable {
         }
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = StudioLibrary(code2cad).compiling(project.runnerName, of: project)
-        if ahead { process.qualityOfService = .utility }
+        if !waiting { process.qualityOfService = .utility }  // the model is being built meanwhile, and that is waited for
         process.standardOutput = log
         process.standardError = log
         process.terminationHandler = { [self] process in
@@ -702,19 +704,21 @@ final class Server<D: Design>: @unchecked Sendable {
         return ["build", folder.path, "--params", params.path, "--defaults", defaults.path] + focused + told + (draft ? ["--draft"] : []) + (quick ? ["--quick"] : [])
     }
 
-    // step: draft, exact or check
+    // step: draft, exact or check. A draft's program goes on to the exact model, with the shapes it has
     private func start(_ values: [String: Double], _ step: String, _ turn: Int) {
         let name = "\(turn)-\(step)"
         let folder = previews.appendingPathComponent(name)
+        let exact = step == "draft" ? previews.appendingPathComponent("\(turn)-exact") : nil
         let process = Process()
         let output = folder.appendingPathComponent("log.txt")
         let numbers = toldNumbers(), made = numbers == nil ? nil : live?.code
         do {
+            exact.map { try? FileManager.default.removeItem(at: $0) }  // one there says that the draft is done
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             FileManager.default.createFile(atPath: output.path, contents: nil)
             let log = try FileHandle(forWritingTo: output)
             process.currentDirectoryURL = project.folder
-            setProgram(of: process, live: numbers != nil, try arguments(values, folder, draft: step == "draft", quick: step == "exact", only: builtFocus, numbers: numbers))
+            setProgram(of: process, live: numbers != nil, try arguments(values, folder, draft: step == "draft", quick: step == "exact", only: builtFocus, numbers: numbers) + (exact.map { ["--then", $0.path] } ?? []))
             process.standardOutput = log
             process.standardError = log
             process.terminationHandler = { [self] _ in
@@ -722,6 +726,7 @@ final class Server<D: Design>: @unchecked Sendable {
             }
             try process.run()
             child = process
+            draft = exact.map { (turn, name, folder, $0, made) }
             building = codeError == nil  // else it's the last good program, of older code
             builtSizes = latest.defaults.merging(values) { $1 }
             (buildFolder, buildLog) = (folder, output)
@@ -732,12 +737,26 @@ final class Server<D: Design>: @unchecked Sendable {
         }
     }
 
+    // the draft is shown as soon as its program is at the exact model, which it makes that model's folder for
+    private func draftBuilt() {
+        guard let draft, draft.turn == generation, FileManager.default.fileExists(atPath: draft.exact.path), let report = report(in: draft.folder) else { return }
+        self.draft = nil
+        show(draft.name, draft.folder, draft.made)
+        timings["draft"] = report.steps
+        buildFolder = draft.exact
+        stage = "exact"
+    }
+
     // made: the code of the live program, when that built it
     private func finished(_ values: [String: Double], _ step: String, _ turn: Int, _ name: String, _ folder: URL, _ log: URL, _ made: LiveCode?) {
+        let exact = previews.appendingPathComponent("\(turn)-exact")
         guard turn == generation else {
             try? FileManager.default.removeItem(at: folder)
+            if step == "draft" { try? FileManager.default.removeItem(at: exact) }
             return
         }
+        draftBuilt()
+        let (name, folder, step) = step == "draft" && stage == "exact" ? (exact.lastPathComponent, exact, "exact") : (name, folder, step)
         child = nil
         stage = nil
         let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
@@ -1606,6 +1625,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let path = request[1].components(separatedBy: "?")[0]
         switch (request[0], path) {
         case ("GET", "/state"):
+            draftBuilt()
             refresh()
             let report = shownReport()
             let state = State(building: stage, error: codeError ?? failure, base: report == nil ? nil : shown?.base, report: report,

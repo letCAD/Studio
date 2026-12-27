@@ -507,6 +507,8 @@ private func solidsMain(_ project: Project, _ root: String, _ config: Config, pl
             ]
         }
 
+        static var hasOwnDraft: Bool { false }
+
         private func told() -> \(root) {
             code2cadSizes = [\(marks.map(member).joined(separator: ", "))]
             return code2cadRoot()

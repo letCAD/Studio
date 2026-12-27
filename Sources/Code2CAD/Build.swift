@@ -91,8 +91,57 @@ func progress(_ step: String, _ done: Int, _ total: Int, since: Date) {
     fflush(nil)
 }
 
+// What OpenCascade made of a model, the slowest step of most builds
+struct Made {
+    let assembly: Assembly
+    let problems: [String]
+    let paints: [String: PartPaint], materials: [String: PartMaterial]
+
+    init<D: Design>(_ model: D, draft: Bool, only: Set<String>?, preview: String? = nil) throws {
+        var a = try model.assemble(draft: draft, only: only)
+        if let only {  // the rest isn't wanted, and isn't checked
+            a.parts = a.parts.filter { only.contains($0.0) }
+            a.references = a.references.filter { only.contains($0.0) }
+            a.clashes = []
+        }
+        // the build goes on without a part whose sketch can't be made, so its checks alone would all pass
+        var problems: [String]
+        (problems, a.notes) = UnsolvedSketches(preview: preview ?? model.preview(only: only)).sort(a.notes)
+        if only == nil, a.parts.isEmpty, a.references.isEmpty { problems.append("no part was made") }
+        (assembly, self.problems, paints, materials) = (a, problems, model.paints(only: only), model.materials(only: only))
+    }
+}
+
+// Keeps a draft's shapes for the exact build after it, unless the draft leaves something out. letCAD's leave out only the
+// threads, and the instant preview says when there are any. Without one the draft is built as the exact model is, so a
+// thread the preview missed makes a draft slow, never an exact model without it
+public final class KeptShapes {
+    private var made: Made?
+
+    public init() {}
+
+    func make<D: Design>(_ model: D, draft: Bool, only: Set<String>?) throws -> Made {
+        if let made { return made }
+        guard draft, !D.hasOwnDraft, let preview = model.preview(only: only), !preview.contains("The thread is not in the instant preview") else {
+            return try Made(model, draft: draft, only: only)
+        }
+        let made = try Made(model, draft: false, only: only, preview: preview)
+        self.made = made
+        return made
+    }
+
+    // A shape keeps its mesh, and the next one is made from it, so a draft's goes on a copy: the exact files are then the
+    // same as those of a build of their own
+    func toMesh(_ shape: Shape, draft: Bool) -> Shape {
+        guard draft, made != nil else { return shape }
+        if let copy = shape.copy(copyGeometry: false) { return copy }
+        made = nil
+        return shape
+    }
+}
+
 // quick: for the viewers, clashes and requirements are checked on the meshes. The whole check is for `letcad build`, exports and the viewers' Check button
-public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], constants: [ConstantMark] = [], colors: [ColorMark] = [], structs: [String: String] = [:], into out: URL, draft: Bool, quick: Bool = false, only: Set<String>? = nil, launched: Date = Date()) throws -> Report {
+public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requirements: [RequirementMark] = [], constants: [ConstantMark] = [], colors: [ColorMark] = [], structs: [String: String] = [:], into out: URL, draft: Bool, quick: Bool = false, only: Set<String>? = nil, shapes: KeptShapes? = nil, launched: Date = Date()) throws -> Report {
     useAllCores()
     let started = launched
     var steps: [String: Double] = [:]
@@ -110,17 +159,10 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     }
 
     progress("shapes", 0, 1, since: stepStart)
-    var a = try model.assemble(draft: draft, only: only)
-    if let only {  // the rest isn't wanted, and isn't checked
-        a.parts = a.parts.filter { only.contains($0.0) }
-        a.references = a.references.filter { only.contains($0.0) }
-        a.clashes = []
-        report.focus = only.sorted()
-    }
-    // the build goes on without a part whose sketch can't be made, so its checks alone would all pass
-    (report.problems, a.notes) = UnsolvedSketches(preview: model.preview(only: only)).sort(a.notes)
-    if only == nil, a.parts.isEmpty, a.references.isEmpty { report.problems.append("no part was made") }
-    let paints = model.paints(only: only), materials = model.materials(only: only)
+    let made = try shapes?.make(model, draft: draft, only: only) ?? Made(model, draft: draft, only: only)
+    let a = made.assembly, paints = made.paints, materials = made.materials
+    report.problems = made.problems
+    report.focus = only?.sorted()
     finish("shapes")
     report.title = config.title ?? a.title ?? "code2CAD"
     report.anchors = a.anchors
@@ -162,9 +204,9 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     }
     for (n, (name, shape)) in a.parts.enumerated() {
         progress("mesh", n, a.parts.count, since: stepStart)
-        let deflection = draft ? 0.05 : 0.02, edges = "edges/\(name).json"
-        try Exporter.writeSTL(shape: shape, to: out.appendingPathComponent("stl/\(name).stl"), deflection: deflection)
-        try EdgeLines(shape, deflection: deflection).write(to: out.appendingPathComponent(edges))
+        let deflection = draft ? 0.05 : 0.02, edges = "edges/\(name).json", meshed = shapes?.toMesh(shape, draft: draft) ?? shape
+        try Exporter.writeSTL(shape: meshed, to: out.appendingPathComponent("stl/\(name).stl"), deflection: deflection)
+        try EdgeLines(meshed, deflection: deflection).write(to: out.appendingPathComponent(edges))
         report.parts.append(entry(name, shape, "stl/\(name).stl", edges: edges, printed: true))
         if !shape.isValid || shape.solidCount != 1 { report.problems.append("\(name) is not one valid solid") }
         if draft { continue }
@@ -179,9 +221,9 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     for (n, (name, shape)) in a.references.enumerated() {
         progress("references", n, a.references.count, since: stepStart)
         let file = "stl/reference/\(name).stl", edges = "edges/reference/\(name).json"
-        let cache = ReferenceCache(name, shape)
-        try cache.file("stl", into: out.appendingPathComponent(file)) { try Exporter.writeSTL(shape: shape, to: $0, deflection: 0.05) }
-        try cache.file("edges", into: out.appendingPathComponent(edges)) { try EdgeLines(shape, deflection: 0.05).write(to: $0) }
+        let cache = ReferenceCache(name, shape), meshed = shapes?.toMesh(shape, draft: draft) ?? shape
+        try cache.file("stl", into: out.appendingPathComponent(file)) { try Exporter.writeSTL(shape: meshed, to: $0, deflection: 0.05) }
+        try cache.file("edges", into: out.appendingPathComponent(edges)) { try EdgeLines(meshed, deflection: 0.05).write(to: $0) }
         report.references.append(entry(name, shape, file, edges: edges, printed: false, volume: try cache.volume { (shape.volume ?? 0) / 1000 }))
         if !draft { try cache.file("step", into: out.appendingPathComponent("step/reference/\(name).step")) { try writePartSTEP(shape, name: name, to: $0) } }
     }

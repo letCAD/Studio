@@ -164,3 +164,60 @@ private struct TwoBoxes: Design {
         #expect(!exists(out, "plate.3mf"))
     }
 }
+
+// a plate with holes, and how often it was made and whether as a draft
+private final class Asked: @unchecked Sendable { var drafts: [Bool] = [] }
+
+private struct Plate: Design {
+    static var parameters: [Parameter<Plate>] { [] }
+    static var hasOwnDraft: Bool { false }
+    var asked = Asked()
+    var threaded = false
+    func preview(only: Set<String>?) -> String? { #"{"issues":[\#(threaded ? #""The thread is not in the instant preview""# : "")]}"# }
+    func assemble(draft: Bool, only: Set<String>?) throws -> Assembly {
+        asked.drafts.append(draft)
+        let box = try #require(Shape.box(width: 40, height: 30, depth: 6)), hole = try #require(Shape.cylinder(radius: 9, height: 40))
+        let ball = try #require(Shape.sphere(radius: 7)?.translated(by: SIMD3(0, 0, 30)))
+        return Assembly(parts: [("plate", try #require(box.subtracting(hole)))], references: [("ball", ball)], clashes: [], notes: [], info: [], anchors: nil)
+    }
+}
+
+@Suite struct KeptShapesTests {
+    private func files(_ folder: URL) throws -> [String: Data] {
+        let names = try FileManager.default.subpathsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".stl") || $0.hasPrefix("edges/") && $0.hasSuffix(".json") }
+        return try Dictionary(uniqueKeysWithValues: names.map { ($0, try Data(contentsOf: folder.appendingPathComponent($0))) })
+    }
+
+    private func build(_ plate: Plate, _ shapes: KeptShapes?, draft: Bool, into folder: URL) throws -> [String: Data] {
+        _ = try Code2CAD.build(plate, config: JSONDecoder().decode(Config.self, from: Data("{}".utf8)), into: folder, draft: draft, quick: true, shapes: shapes)
+        return try files(folder)
+    }
+
+    // the mesh a shape keeps from the draft would otherwise end up in the exact files
+    @Test func theExactModelIsMadeFromTheDraftsShapesAndIsTheSame() throws {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("code2cad-kept-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let plate = Plate(), shapes = KeptShapes()
+        let draft = try build(plate, shapes, draft: true, into: out.appendingPathComponent("draft"))
+        let exact = try build(plate, shapes, draft: false, into: out.appendingPathComponent("exact"))
+        #expect(plate.asked.drafts == [false])
+        #expect(exact.count == 4)
+        let alone = try build(Plate(), nil, draft: false, into: out.appendingPathComponent("alone"))
+        for (file, data) in alone where file.hasSuffix(".stl") { #expect(exact[file] == data, "\(file) is not the same") }
+        func lines(_ data: Data?) throws -> [[[Double]]] {
+            let edges = try JSONDecoder().decode(EdgeLines.self, from: #require(data))
+            return [edges.sharp, edges.smooth]
+        }
+        for (file, data) in alone where file.hasSuffix(".json") { #expect(try lines(exact[file]) == lines(data), "\(file) is not the same") }
+        #expect(exact["stl/plate.stl"] != draft["stl/plate.stl"])
+    }
+
+    @Test func aModelWithAThreadIsMadeAgainForTheExactOne() throws {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("code2cad-kept-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let plate = Plate(threaded: true), shapes = KeptShapes()
+        _ = try build(plate, shapes, draft: true, into: out)
+        _ = try build(plate, shapes, draft: false, into: out)
+        #expect(plate.asked.drafts == [true, false])
+    }
+}
