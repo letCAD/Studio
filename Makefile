@@ -6,7 +6,7 @@ APP = .build/code2CAD.app
 APPLICATIONS ?= $(HOME)/Applications
 LAUNCHER = $(APPLICATIONS)/letCAD Studio.app
 
-.PHONY: install uninstall launcher app simulation-tools gmsh-tool calculix-tool
+.PHONY: install publish-examples uninstall launcher app simulation-tools gmsh-tool calculix-tool
 
 install:
 	swift build --configuration release --product c2c
@@ -16,6 +16,18 @@ install:
 	.build/release/c2c prepare
 	.build/release/c2c fetch-examples
 	@echo "letcad installed in $(PREFIX)/bin, run it in a project folder"
+
+# Makes the examples ready to open, for this version of Studio and this system, and puts them in the release Studio
+# downloads them from, as GitHub does after a merge. It needs `gh`, signed in with access to the repository, and a few
+# minutes. What it compiles stays in .build/ready-examples, so the next time is faster
+READY = .build/ready-examples
+publish-examples:
+	swift build --configuration release --product c2c
+	mkdir -p $(READY)
+	.build/release/c2c make-examples $(READY)
+	gh release view examples --repo letCAD/Studio >/dev/null 2>&1 || gh release create examples --repo letCAD/Studio --prerelease --title "Examples, ready to open" --notes "Studio downloads the one for its version by itself. There is nothing to install here."
+	gh release upload examples "$$(ls -t $(READY)/*.tar.xz | head -n 1)" --clobber --repo letCAD/Studio
+	.build/release/c2c fetch-examples
 
 uninstall:
 	rm -f "$(PREFIX)/bin/c2c" "$(PREFIX)/bin/letcad"
