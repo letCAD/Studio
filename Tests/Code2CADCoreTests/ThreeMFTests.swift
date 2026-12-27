@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
 import Testing
 @testable import Code2CADCore
 
@@ -48,6 +51,11 @@ import Testing
         #expect(try values("//*[local-name()='base']/@displaycolor") == ["#0000FF", "#C8553D"])
         #expect(try values("//*[local-name()='object']/@pindex") == ["0", "1", "0"])
         #expect(try values("//*[local-name()='item']/@objectid") == (try values("//*[local-name()='object']/@id")))
+    }
+
+    @Test func aBigFileIsCompressed() {
+        let data = Data(String(repeating: "<vertex x=\"1\" y=\"2\" z=\"3\"/>\n", count: 5000).utf8)
+        #expect(ThreeMF.packed([("a", data)]).count < data.count / 10)
     }
 
     // read back by the system's unzip, which checks each file's size and checksum

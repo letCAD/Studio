@@ -1,4 +1,8 @@
+#if canImport(Compression)
 import Compression
+#else
+import Zlib
+#endif
 import Foundation
 
 // 3MF files for slicers: the triangles of the STLs with what an STL can't hold, that they are millimetres, each part's
@@ -156,11 +160,27 @@ public enum ThreeMF {
     private static func deflated(_ data: Data) -> Data? {
         guard data.count > 64 else { return nil }
         var out = Data(count: data.count)
+        #if canImport(Compression)
         let size = out.withUnsafeMutableBytes { to in
             data.withUnsafeBytes { from in
                 compression_encode_buffer(to.bindMemory(to: UInt8.self).baseAddress!, to.count, from.bindMemory(to: UInt8.self).baseAddress!, from.count, nil, COMPRESSION_ZLIB)
             }
         }
+        #else
+        var stream = z_stream()
+        // -15: deflate alone, without zlib's header, as a zip holds it
+        guard deflateInit2_(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else { return nil }
+        defer { deflateEnd(&stream) }
+        let size = out.withUnsafeMutableBytes { to in
+            data.withUnsafeBytes { from in
+                stream.next_in = UnsafeMutablePointer(mutating: from.bindMemory(to: UInt8.self).baseAddress!)
+                stream.avail_in = UInt32(from.count)
+                stream.next_out = to.bindMemory(to: UInt8.self).baseAddress!
+                stream.avail_out = UInt32(to.count)
+                return deflate(&stream, Z_FINISH) == Z_STREAM_END ? to.count - Int(stream.avail_out) : 0
+            }
+        }
+        #endif
         return size == 0 ? nil : out.prefix(size)
     }
 
