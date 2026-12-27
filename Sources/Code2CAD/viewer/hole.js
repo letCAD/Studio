@@ -315,7 +315,7 @@ export function holing(ctx) {
     });
     busy = false;
     apply.disabled = !problem;
-    problem ? tell(problem, true) : tell('Written in the code, the model follows once it is built');  // its outline stays until then
+    problem ? tell(problem, true) : tell(idle);  // its outline stays until then
   };
   addEventListener('keydown', e => {
     if (!on) return;
