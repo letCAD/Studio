@@ -121,7 +121,7 @@ final class Asker: @unchecked Sendable {
                 guard !provider.model.isEmpty else { throw AskProblem("Choose a model first") }
                 let parts = (try? PackageInfo.load(project.root))?.targets.first { $0.name == project.module }?.products.contains("Parts") ?? false
                 let asking = Asking(provider: provider, key: key,
-                                    instructions: AskInstructions.text(sources: Picking.sources, examples: code2cad.appendingPathComponent("Examples"), parts: parts),
+                                    instructions: AskInstructions.text(sources: letCADSources(code2cad), examples: code2cad.appendingPathComponent("Examples"), parts: parts),
                                     thinking: thinking, check: AskCheck(project), parts: parts, named: (try? Config.load(project.folder))?.model, folder: folder,
                                     scratch: scratch.appendingPathComponent("ask-\(turn)"))
                 let (answer, talk) = try await asking.answer(prompt, earlier, step: say)

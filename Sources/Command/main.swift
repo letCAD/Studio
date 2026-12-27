@@ -23,6 +23,10 @@ if ["help", "-h", "--help"].contains(arguments.first) {
 // a test of a part, started by the viewer's server: here and not there, because this program is compiled for speed
 if arguments.first == "simulate", let folder = arguments.dropFirst().first { simulate(absolute(folder)) }
 // a part's new name, asked by the server too: only this program has the Swift parser
+if arguments == ["fetch-examples"] { fetchExamples() }
+if arguments.count == 2, arguments[0] == "make-examples" {
+    do { try makeExamples(absolute(arguments[1])) } catch { print("FAILED: \(error)"); exit(1) }
+}
 if arguments == ["rename"] { rename() }
 if arguments == ["add"] { add() }
 if arguments == ["delete"] { delete() }
@@ -66,6 +70,7 @@ do {
         try StartPage(code2cad: code2cad, port: port, open: !arguments.contains("--no-open"), from: from, first: first, keeps: arguments.contains(keepPort)).run()
     }
     guard let project else { throw ConfigError("No Swift package in or above \(given.map(absolute)?.path ?? here.path)") }
+    if command == "view", let ready = ReadyExamples.example(for: project, code2cad: code2cad) { startRunner(project, ["view"] + arguments, ready: ready) }
     print("Compiling \(project.module)… (a minute or two the first time)")
     guard try compile(project, code2cad: code2cad) else { exit(1) }
 

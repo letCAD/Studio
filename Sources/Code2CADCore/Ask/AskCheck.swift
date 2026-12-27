@@ -37,6 +37,9 @@ public struct AskCheck: Sendable {
 
     private func compile(_ files: [String: String], in folder: URL) throws -> [String] {
         let disk = FileManager.default
+        // an example opened ready compiles them meanwhile, see ReadyExamples
+        let libraries = ["LetCAD.swiftmodule", "Modules/LetCAD.swiftmodule"].map { modules.appendingPathComponent($0).path }, patience = Date() + 300
+        while !libraries.contains(where: disk.fileExists), Date() < patience, !Task.isCancelled { Thread.sleep(forTimeInterval: 0.5) }
         defer { try? disk.removeItem(at: folder) }
         for (name, text) in files {
             let file = folder.appendingPathComponent(name)

@@ -1,5 +1,5 @@
 // A small picture of a model as its last build left it, to tell projects apart before one is opened. Nothing is compiled
-// or built for it: a project that was never built has none. It's drawn once and kept in the package's .build, until the
+// or built for it: a project that was never built has none, unless it is one of the ReadyExamples. It's drawn once and kept in the package's .build, until the
 // model is built again or its code, which has its colours, changes.
 
 import Code2CADCore
@@ -27,18 +27,21 @@ public enum Thumbnail {
         guard let project = try? Project.locate(folder), project.folder.path == folder.standardizedFileURL.path else { return nil }
         let kept = file(of: project), builds = project.builds()
         let saved = { try? Data(contentsOf: kept) }
-        guard let newest = builds.first?.date else { return saved() }
+        guard let newest = builds.first?.date else { return saved() ?? ReadyExamples.picture(of: project).flatMap { try? Data(contentsOf: $0) } }
         let changed = ([newest] + codeDates(project)).max()!
         if let drawn = modified(kept), drawn >= changed.addingTimeInterval(-0.001), let data = saved() { return data }
         for (build, _) in builds {
             // a viewer may replace the build meanwhile; the parts isolated for a focused one are only some
-            guard let picture = draw(build, project) else { continue }
-            let data = PNG.data(picture.pixels, width: picture.width, height: picture.height)
+            guard let data = png(of: project, builtIn: build) else { continue }
             // dated as what it was drawn from, so that a build finished meanwhile is newer
             if (try? data.write(to: kept, options: .atomic)) != nil { try? FileManager.default.setAttributes([.modificationDate: changed], ofItemAtPath: kept.path) }
             return data
         }
         return saved()
+    }
+
+    public static func png(of project: Project, builtIn folder: URL) -> Data? {
+        draw(folder, project).map { PNG.data($0.pixels, width: $0.width, height: $0.height) }
     }
 
     static func file(of project: Project) -> URL { project.root.appendingPathComponent(".build/thumbnail-\(project.module).png") }

@@ -13,6 +13,7 @@ install:
 	mkdir -p "$(PREFIX)/bin"
 	ln -sf "$(CURDIR)/.build/release/c2c" "$(PREFIX)/bin/c2c"
 	ln -sf "$(CURDIR)/.build/release/c2c" "$(PREFIX)/bin/letcad"
+	.build/release/c2c fetch-examples
 	@echo "letcad installed in $(PREFIX)/bin, run it in a project folder"
 
 uninstall:

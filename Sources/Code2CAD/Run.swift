@@ -7,8 +7,13 @@ import OCCTSwift
 
 // The generated runner: `build <folder> [--params file] [--draft] [--quick] [--defaults file] [--numbers file]`, `view [port]` or `sketch`, in the project folder
 public func run<D: Design>(_ design: D.Type, project: String, folder: String, sources: String, module: String, code2cad: String, numbers: ToldNumbers? = nil) -> Never {
+    let place = Project(root: URL(fileURLWithPath: project), folder: URL(fileURLWithPath: folder), sources: URL(fileURLWithPath: sources), module: module)
+    run(design, place, code2cad: URL(fileURLWithPath: code2cad), arguments: Array(CommandLine.arguments.dropFirst()), ready: nil, numbers)
+}
+
+private func run<D: Design>(_ design: D.Type, _ place: Project, code2cad: URL, arguments given: [String], ready: ReadyExamples.Example?, _ numbers: ToldNumbers?) -> Never {
     let launched = Date()
-    var arguments = Array(CommandLine.arguments.dropFirst())
+    var arguments = given
     func take(_ flag: String) -> Bool {
         guard let i = arguments.firstIndex(of: flag) else { return false }
         arguments.remove(at: i)
@@ -32,14 +37,12 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
         }
         let open = !take("--no-open")
         let keeps = take(keepPort)
-        let root = URL(fileURLWithPath: project)
-        let place = Project(root: root, folder: URL(fileURLWithPath: folder), sources: URL(fileURLWithPath: sources), module: module)
         switch arguments.first {
         case "view":
             let asked = arguments.dropFirst().first.flatMap(UInt16.init) ?? 8787
             let port = keeps ? asked : viewerPort(for: place, from: asked)
             if port != asked { print("Port \(asked) shows another model, this one is on \(port)") }
-            try Server<D>(project: place, code2cad: URL(fileURLWithPath: code2cad), open: open, port: port, keeps: keeps).run()
+            try Server<D>(project: place, code2cad: code2cad, ready: ready, open: open, port: port, keeps: keeps).run()
         case "build":
             Messenger.setDefaultTraceLevel(.warning)
             let out = URL(fileURLWithPath: arguments.dropFirst().first ?? "out")
@@ -78,6 +81,30 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
         print("FAILED: \(error)")
         exit(1)
     }
+}
+
+// an example of the program that has them all, and where it is on this computer
+public struct Example {
+    let project: Project
+    let code2cad: URL
+    let arguments: [String]
+}
+
+public func run<D: Design>(_ design: D.Type, example: Example, numbers: ToldNumbers? = nil) -> Never {
+    run(design, example.project, code2cad: example.code2cad, arguments: example.arguments, ready: ReadyExamples.running(example.project), numbers)
+}
+
+// that program: the example, its project's folder, Studio's folder, then as any runner
+public func runExample(_ examples: [String: (Example) -> Never]) -> Never {
+    let arguments = Array(CommandLine.arguments.dropFirst())
+    guard arguments.count > 3, let run = examples[arguments[0]] else {
+        print("usage: \(ReadyExamples.program) <example> <project> <Studio's folder> build | view | sketch | pick\n" + examples.keys.sorted().joined(separator: "\n"))
+        exit(2)
+    }
+    let module = arguments[0].hasSuffix(ReadyExamples.live) ? String(arguments[0].dropLast(ReadyExamples.live.count)) : arguments[0]
+    let root = URL(fileURLWithPath: arguments[1])
+    let project = Project(root: root, folder: root, sources: root.appendingPathComponent("Sources/\(module)"), module: module)
+    run(Example(project: project, code2cad: URL(fileURLWithPath: arguments[2]), arguments: Array(arguments.dropFirst(3))))
 }
 
 // The instant preview, kept running by the viewer's server: a line of sizes in, a line of preview out.
