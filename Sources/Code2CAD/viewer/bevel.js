@@ -7,7 +7,7 @@ import { highlight, highlights } from './edges.js';
 const kinds = { chamfer: { size: 1, verb: 'chamfer', name: 'Chamfer' }, fillet: { size: 2, verb: 'round', name: 'Round' }, hollow: { size: 2, verb: 'hollow', name: 'Hollow', faces: true } };
 const sides = ['.top', '.bottom', '.front', '.back', '.left', '.right'];
 
-// ctx: { knows(tool), camera, renderer, redraw, post, sizes(), pieces(), owner(part), twins(part), hit(e), entered(), apply(edit) gives what is wrong or nothing }
+// ctx: { knows(tool), camera, renderer, redraw, post, sizes(), pieces(), owner(part), twins(part), hit(e), keepsEnter(e), entered(), apply(edit) gives what is wrong or nothing }
 export function beveling(ctx) {
   const canvas = ctx.renderer.domElement;
   const bar = document.getElementById('bevel'), say = bar.querySelector('p'), size = bar.querySelector('input[type=number]'), variable = bar.querySelector('input[type=checkbox]');
@@ -337,7 +337,7 @@ export function beveling(ctx) {
   addEventListener('keydown', e => {
     if (!kind) return;
     if (e.key === 'Escape') { e.stopImmediatePropagation(); start(); }
-    else if (e.key === 'Enter' && part && !e.target.closest('input, textarea, button, select')) { e.preventDefault(); bar.requestSubmit(); }
+    else if (e.key === 'Enter' && part && !ctx.keepsEnter(e)) { e.preventDefault(); bar.requestSubmit(); }
   }, true);
 
   // another model is on screen: its lines are others

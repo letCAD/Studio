@@ -12,7 +12,7 @@ const sides = { top: ['x', 'y', 'z'], bottom: ['x', '-y', '-z'], front: ['x', 'z
 const along = (axes, name) => name[0] === '-' ? axes[name[1]].clone().negate() : axes[name].clone();
 const tidy = value => +value.toFixed(3);
 
-// ctx: { knows(), camera, renderer, redraw, pieces(), owner(part), twins(part), hit(e), side(piece, face), face(piece, face), ask(piece, points, reach),
+// ctx: { knows(), camera, renderer, redraw, pieces(), owner(part), twins(part), hit(e), keepsEnter(e), side(piece, face), face(piece, face), ask(piece, points, reach),
 //        entered(), look(owner) gives what matters of the code or a text, apply(owner, hole) gives what is wrong or nothing }
 export function holing(ctx) {
   const canvas = ctx.renderer.domElement, button = document.querySelector('[data-hole]');
@@ -320,7 +320,7 @@ export function holing(ctx) {
   addEventListener('keydown', e => {
     if (!on) return;
     if (e.key === 'Escape') { e.stopImmediatePropagation(); start(false); }
-    else if (e.key === 'Enter' && spot && !e.target.closest('input, textarea, button, select')) { e.preventDefault(); bar.requestSubmit(); }
+    else if (e.key === 'Enter' && spot && !ctx.keepsEnter(e)) { e.preventDefault(); bar.requestSubmit(); }
   }, true);
 
   return {
