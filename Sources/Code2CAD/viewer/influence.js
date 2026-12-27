@@ -342,7 +342,7 @@ export function influence(ctx) {
     laid = seenFrom;
     for (const item of [...items.values(), ...marks]) item.put = undefined;
     const step = 28;
-    const panels = [...ctx.main.querySelectorAll('#layers, .tool, #views, #cube, #toggle-drawn, #timing, #result')].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
+    const panels = [...ctx.main.querySelectorAll('#layers, #bevel, .tool, #views, #cube, #toggle-drawn, #timing, #result')].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
       .map(r => ({ x: r.left - box.left, y: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top }));
     // the icons down the right side, which the labels stay beside
     const strip = Math.max(0, ...[...ctx.main.querySelectorAll('#right > *')].map(e => e.getBoundingClientRect()).filter(r => r.width).map(r => box.right - r.left));

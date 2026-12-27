@@ -10,9 +10,9 @@
 <script src="slider.js"></script>
 <script src="complete.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
-<aside>
+<aside id="side">
   <header>
-    <div id="project"><h1 id="title">code2CAD</h1><button id="open" aria-haspopup="menu" aria-expanded="false" title="Open another folder or a recent project"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 12V4a1 1 0 0 1 1-1h3.4l1.6 1.8h5.4a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z"/></svg>Open</button></div>
+    <div id="project"><h1 id="title">code2CAD</h1><button id="open" aria-haspopup="menu" aria-expanded="false" title="Open another folder or a recent project"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 12V4a1 1 0 0 1 1-1h3.4l1.6 1.8h5.4a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z"/></svg>Open</button><button type="button" id="toggle-side" aria-controls="side"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h9a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V4a1.5 1.5 0 0 1 1.5-1.5zM6 2.5v11"/></svg></button></div>
     <p id="status" role="status">Connecting…</p>
     <ul id="messages"></ul>
   </header>
@@ -39,12 +39,15 @@
   <div id="side-ask" class="side" hidden></div>
   <div id="side-tests" class="side" hidden></div>
   <footer>
-    <label class="check"><input type="checkbox" id="live" checked> Rebuild after each change</label>
-    <label class="check" title="Draws the model on the GPU from its LetCAD code while a slider moves or a number in the code changes, before the exact model is built"><input type="checkbox" id="instant" checked> Instant preview of sizes and numbers</label>
+    <div id="settings" role="group" aria-label="Settings" hidden>
+      <label class="check"><input type="checkbox" id="live" checked> Rebuild after each change</label>
+      <label class="check" title="Draws the model on the GPU from its LetCAD code while a slider moves or a number in the code changes, before the exact model is built"><input type="checkbox" id="instant" checked> Instant preview of sizes and numbers</label>
+    </div>
     <div class="buttons">
       <button id="build">Rebuild</button>
       <button id="save" title="Sizes are written to the code when you let go of them; this retries one that didn't save" hidden>Save to code</button>
       <button id="reset" title="Puts every size back to its value in the last commit">Reset</button>
+      <button type="button" id="open-settings" aria-expanded="false" aria-controls="settings" aria-label="Settings" data-tip="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M10.3 3h3.4l.5 2.7 1.9 1.1 2.6-.9 1.7 2.9-2.1 1.8v2.2l2.1 1.8-1.7 2.9-2.6-.9-1.9 1.1-.5 2.7h-3.4l-.5-2.7-1.9-1.1-2.6.9-1.7-2.9 2.1-1.8v-2.2L3.6 8.8l1.7-2.9 2.6.9 1.9-1.1z"/></svg></button>
     </div>
   </footer>
 </aside>
@@ -54,6 +57,7 @@
   <div id="loader" aria-hidden="true"><span></span><b>Loading model…</b><div class="bar"><i></i></div><ol></ol></div>
   <div id="left">
     <section id="layers" aria-label="Layers"><label id="see-through">Opacity <input type="range" id="opacity" min="0" max="1" step="0.01" value="1" title="Opacity of all parts, not of those for reference"></label></section>
+    <form id="bevel" aria-label="Chamfer" hidden><p role="status"></p><button type="button">Whole part</button><label><span>Size</span><input type="number" min="0" step="any" value="1" aria-label="Size in mm"> mm</label><label title="Gives the size a name and a slider, such as var chamfer = 1. Without it the number is written in the call"><span>Variable</span><input type="checkbox" checked></label><button type="submit" data-tip="Enter" aria-keyshortcuts="Enter">Apply</button><button type="button" data-cancel data-tip="Esc" aria-keyshortcuts="Escape">Cancel</button></form>
   </div>
   <div id="right">
     <div id="tools" role="toolbar" aria-label="Look inside" aria-orientation="vertical">
@@ -66,15 +70,14 @@
     <div id="influence" role="toolbar" aria-label="On the model" aria-orientation="vertical"><button type="button" id="influence-variables" aria-pressed="false" data-tip="Variables" aria-label="Variables"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5.3c1.7-1.6 2.8-.8 3.5 1.1l1.9 4.8c.7 1.8 1.9 2.3 4 .5M12.7 4.7c-1.9-.6-3.2.8-4.7 3.4s-2.8 4.4-4.7 3.7"/></svg></button><button type="button" id="influence-constants" aria-pressed="false" data-tip="Constants" aria-label="Constants"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.4 6.2c.6-1.5 1.4-2 2.7-2h8.5M6.2 4.2c0 3.7-.4 6.3-2 8.3M10.4 4.2v6c0 1.8.8 2.4 2.5 2"/></svg></button><p id="influence-note" role="status" hidden></p></div>
   </div>
   <div id="views"></div>
-  <form id="bevel" aria-label="Chamfer" hidden><p role="status"></p><button type="button">Whole part</button><label><input type="number" min="0" step="any" value="1" aria-label="Size in mm"> mm</label><label title="Gives the size a name and a slider, such as var chamfer = 1. Without it the number is written in the call"><input type="checkbox" checked> Variable</label><button type="submit">Apply</button><button type="button" data-cancel>Cancel</button></form>
   <form id="repeat" aria-label="Repeat a part" hidden><p role="status"></p><select name="kind" aria-label="Pattern"><option value="corners">Four corners</option><option value="row">Row</option><option value="around">Around the middle</option></select>
-    <span data-for="corners" title="Between the parts, from middle to middle: a number, or a formula with the assembly's sizes such as width - 10"><label>width <input type="text" name="width" autocomplete="off" spellcheck="false"></label><label>depth <input type="text" name="depth" autocomplete="off" spellcheck="false"></label></span><span data-for="row around"><label>count <input type="text" name="count" autocomplete="off" spellcheck="false" value="4"></label></span><span data-for="row" title="From the middle of one to the middle of the next"><label>every <input type="text" name="spacing" autocomplete="off" spellcheck="false"></label> mm<select name="axis" aria-label="Direction"><option value="x">left to right</option><option value="y">front to back</option></select></span><button type="submit">Apply</button><button type="button" data-cancel>Cancel</button></form>
+    <span data-for="corners" title="Between the parts, from middle to middle: a number, or a formula with the assembly's sizes such as width - 10"><label>width <input type="text" name="width" autocomplete="off" spellcheck="false"></label><label>depth <input type="text" name="depth" autocomplete="off" spellcheck="false"></label></span><span data-for="row around"><label>count <input type="text" name="count" autocomplete="off" spellcheck="false" value="4"></label></span><span data-for="row" title="From the middle of one to the middle of the next"><label>every <input type="text" name="spacing" autocomplete="off" spellcheck="false"></label> mm<select name="axis" aria-label="Direction"><option value="x">left to right</option><option value="y">front to back</option></select></span><button type="submit" data-tip="Enter" aria-keyshortcuts="Enter">Apply</button><button type="button" data-cancel data-tip="Esc" aria-keyshortcuts="Escape">Cancel</button></form>
   <form id="hole" aria-label="Hole or cutout" hidden><p role="status"></p>
     <div><select name="kind" aria-label="Shape"><option value="circle">Round hole</option><option value="screw">Screw hole</option><option value="usbc">USB-C</option><option value="slot">Slot</option><option value="rectangle">Rectangle</option></select><select name="screw" aria-label="Screw"><option value="2">M2</option><option value="2.5">M2.5</option><option value="3" selected>M3</option><option value="4">M4</option><option value="5">M5</option><option value="6">M6</option><option value="8">M8</option></select><label>Ø <input type="number" name="width" min="0" step="any" value="5" aria-label="Width in mm"></label><label>× <input type="number" name="height" min="0" step="any" value="3" aria-label="Height in mm"></label><label title="Turned a quarter"><input type="checkbox" name="upright"> Upright</label><label title="Gives the size a name and a slider, such as var hole = 5. Without it the number is written in the cut"><input type="checkbox" name="variable" checked> Variable</label></div>
     <div><label>x <input type="number" name="x" step="any" value="0"></label><label>y <input type="number" name="y" step="any" value="0"></label><label>from <select name="from" title="Where x and y are measured from: the place that stays when the part changes size"><option value="center">centre</option><option value="bottom">bottom</option><option value="top">top</option><option value="left">left</option><option value="right">right</option></select></label></div>
     <div><select name="depth" aria-label="Depth"><option value="wall">Through this wall</option><option value="all">Through everything</option><option value="mm">To a depth</option></select><label><input type="number" name="deep" min="0" step="any" value="3" aria-label="Depth in mm"> mm</label></div>
-    <div><button type="submit">Cut</button><button type="button" data-cancel>Cancel</button></div></form>
-  <div id="move" role="group" aria-label="Move a part" hidden><p role="status"></p><button type="button" data-cancel>Done</button></div>
+    <div><button type="submit" data-tip="Enter" aria-keyshortcuts="Enter">Cut</button><button type="button" data-cancel data-tip="Esc" aria-keyshortcuts="Escape">Cancel</button></div></form>
+  <div id="move" role="group" aria-label="Move a part" hidden><p role="status"></p><button type="button" data-cancel data-tip="Esc" aria-keyshortcuts="Escape">Done</button></div>
   <section id="result" aria-label="Test result" hidden></section>
   <section id="timing" aria-label="Build timing" hidden><header><b>Build timing</b><span></span><button aria-label="Close">×</button></header><div class="track"><div class="bar"></div></div><ol></ol></section>
   <section id="drawn" aria-label="2D sketch" hidden><div><header><select aria-label="Sketch"></select><b class="drawn-state" role="status"></b><button type="button" class="drawn-fit" title="Fit the sketch in the view">Fit</button></header><div class="drawn-list"></div><div class="drawn-picture"><svg role="img"></svg><p class="drawn-late" role="status" hidden></p><div class="drawn-offer" role="group" aria-label="Add a rule" hidden></div></div></div></section>

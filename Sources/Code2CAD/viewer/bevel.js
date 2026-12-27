@@ -303,7 +303,9 @@ export function beveling(ctx) {
       bar.setAttribute('aria-label', kinds[kind].name);
       apply.textContent = kinds[kind].name;
       whole.textContent = byFace() ? 'Closed inside' : 'Whole part';
+      byFace() ? delete whole.dataset.tip : whole.dataset.tip = 'Double-click';
       whole.title = byFace() ? 'No open side: the room inside can only be seen by cutting the view, and a printer may need to put supports in it' : '';
+      size.previousElementSibling.textContent = byFace() ? 'Wall' : 'Size';
       size.setAttribute('aria-label', byFace() ? 'Wall thickness in mm' : 'Size in mm');
       size.title = byFace() ? 'Wall thickness' : '';
     }
@@ -329,7 +331,7 @@ export function beveling(ctx) {
     if (mine === turn && part && (all || rule)) {
       kinds[kind].size = value;
       const problem = await ctx.apply({ owner: ctx.owner(part), step: kind, size: value, rule: all ? undefined : rule, limit: Number.isFinite(limit) ? limit : undefined, variable: variable.checked });
-      if (problem) tell(problem, true); else clear('Written in the code, the model follows once it is built');
+      if (problem) tell(problem, true); else clear();
     }
     busy = false;
     apply.disabled = !part;

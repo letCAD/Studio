@@ -620,14 +620,14 @@ const shaping = {
 };
 const bevel = beveling({
   ...shaping, knows: tool => shapeTools.includes(tool),
-  entered: () => { hole.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  entered: () => { closeTiming(); hole.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
   apply: asked => writeShape('/bevel', asked),
 });
 
 // holes and cutouts placed on a surface, written the same way (see hole.js)
 const hole = holing({
   ...shaping, knows: () => shapeTools.includes('hole'), side: bevel.side, face: bevel.face, ask: bevel.ask,
-  entered: () => { bevel.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  entered: () => { closeTiming(); bevel.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
   async look(owner) {
     const reply = await post('/hole', { owner }).catch(() => undefined);
     return !reply ? "The builder isn't running" : reply.ok ? reply.json() : reply.status === 409 ? reply.text() : 'Restart the viewer to cut holes';
@@ -639,7 +639,7 @@ const hole = holing({
 const mover = moving({
   ...shaping, controls, scene, knows: () => shapeTools.includes('move'),
   entered() {
-    bevel.stop(); hole.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select();
+    closeTiming(); bevel.stop(); hole.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select();
     if (isolated) isolate();
     if (Number($('explode').value)) { $('explode').value = 0; arrange(); }  // they are moved where they are put together
   },
@@ -658,7 +658,7 @@ const mover = moving({
 // a pattern of a part, from its menu (see copy.js)
 const repeat = repeating({
   redraw, pieces: () => pieces, look: part => askToCopy(part, { look: {} }), copy: (part, way) => copyPart(part, way),
-  entered: () => { bevel.stop(); hole.stop(); mover.stop(); tester.cancel(); picker.clear(); picker.say(''); },
+  entered: () => { closeTiming(); bevel.stop(); hole.stop(); mover.stop(); tester.cancel(); picker.clear(); picker.say(''); },
 });
 
 // tests of the parts: what holds one, what presses on it, and how far it bends (see test.js)
@@ -667,7 +667,7 @@ const tester = testing({
   arrange: () => arrange(), deselect: () => select(),
   // a material written in the code: one step of the undo history, and its line in the code
   wrote: edit => keepHistory([...history.undo, edit], []), look: edit => showCode(edit.file, edit.insert.at(-1)),
-  found: () => offer('tests'), show: () => showSide('tests'),
+  found: () => offer('tests'), show: () => { toggleSide(true); showSide('tests'); },
 });
 
 // a part or a change described in words, whose code a language model writes (see ask.js)
@@ -1638,7 +1638,7 @@ let cycle;  // the build under way or the last one; times are ms since 1970, the
 const timingColors = { compile: '#8b5cf6', shapes: '#3b82f6', mesh: '#14b8a6', references: '#a8a29e', checks: '#f97316', requirements: '#ec4899', other: '#71717a', load: '#22c55e', live: '#eab308' };
 function startCycle() {
   cycle = { start: Date.now(), marks: {} };
-  $('timing').hidden = false;
+  $('timing').hidden = !!document.querySelector(':is(#bevel, #hole, #move, #repeat):not([hidden])');  // their bars are in the same place
   drawTiming();
 }
 function timingState(building, error) {
@@ -1728,9 +1728,8 @@ function drawTiming() {
   }
   $('timing').querySelector('ol').replaceChildren(...rows);
 }
-$('timing').querySelector('header button').onclick = () => {
-  $('timing').hidden = true;
-};
+function closeTiming() { $('timing').hidden = true; }
+$('timing').querySelector('header button').onclick = closeTiming;
 
 let waiting = false; // a rebuild that could not reach the builder
 async function rebuild() {
@@ -2022,6 +2021,19 @@ function hideSketch() {
   $('instant-badge').hidden = true;
   redraw();
 }
+// both switches are behind an icon, until it is clicked again, or anything else is
+function openSettings(open) {
+  $('settings').hidden = !open;
+  $('open-settings').setAttribute('aria-expanded', open);
+}
+$('open-settings').onclick = () => openSettings($('settings').hidden);
+addEventListener('pointerdown', e => { if (!$('settings').contains(e.target) && !$('open-settings').contains(e.target)) openSettings(false); }, true);
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || $('settings').hidden) return;
+  e.stopImmediatePropagation();
+  openSettings(false);
+  $('open-settings').focus();
+}, true);
 $('instant').onchange = () => { if ($('instant').checked) sketch(); else { compared.clear(); hideSketch(); arrange(); } };
 
 $('build').onclick = rebuild;
@@ -2608,7 +2620,7 @@ function editNumber(number) {
 // a number of the code that isn't a size yet: a button under it to give it a name, there once the server says that it can have one
 function codeName(place, input, done) {
   const pop = Object.assign(document.createElement('div'), { id: 'code-slider', hidden: true });
-  const button = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Name it…', title: 'Gives this number a name, such as let rounding = 3' });
+  const button = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Create variable…', title: 'Gives this number a name and a slider, such as var rounding = 3' });
   pop.append(button);
   post('/name', place).then(async reply => { if (reply.ok && pop.isConnected) { pop.look = await reply.json(); pop.hidden = false; put(); } }).catch(() => {});
   pop.addEventListener('pointerdown', () => { pop.held = true; }, true);
@@ -2632,18 +2644,22 @@ async function nameNumber(place, look, at) {
   const reply = await post('/name', place).catch(() => undefined);  // as it is now, if another number was typed first
   if (reply?.ok) look = await reply.json();
   const input = element('input', { value: look.name, ariaLabel: 'Name', spellcheck: false, autocapitalize: 'off' });
-  const slider = element('input', { type: 'checkbox' }), problem = element('p', { className: 'bad', role: 'status', hidden: true });
+  const slider = element('input', { type: 'checkbox', checked: Number(place.old) !== 0 }), problem = element('p', { className: 'bad', role: 'status', hidden: true });
   const others = look.others.map(o => ({ place: o.place, box: element('input', { type: 'checkbox' }), text: o.text }));
-  const form = element('form', { id: 'name-it', ariaLabel: 'Name this number' },
-    element('div', {}, input, element('label', { title: 'Writes a var with a range instead of a let' }, slider, ' Slider'), element('button', { type: 'submit', textContent: 'Name it' })),
+  const create = element('button', { type: 'submit' });
+  const form = element('form', { id: 'name-it', ariaLabel: 'Create variable' },
+    element('div', {}, input, element('label', { title: 'A variable, with a slider. Without it, a constant: a let' }, slider, ' Slider'), create),
     ...(look.known.length ? [element('div', {}, element('span', { textContent: `Or is it ${look.owner}’s` }), ...look.known.map(name => element('button', { type: 'button', textContent: name, onclick() { input.value = name; known(); input.focus(); } })))] : []),
     ...(others.length ? [element('fieldset', {}, element('legend', { textContent: 'Is it the same size here?' }),
       ...others.map(o => element('label', {}, o.box, element('small', { textContent: o.place.line + 1 }), element('code', { textContent: o.text, title: o.text }))))] : []), problem);
-  const known = () => { slider.closest('label').hidden = look.known.includes(input.value.trim()); };
+  const known = () => {
+    const used = slider.closest('label').hidden = look.known.includes(input.value.trim());
+    create.textContent = used ? 'Use it' : slider.checked ? 'Create variable' : 'Create constant';
+  };
   const close = () => { form.remove(); removeEventListener('pointerdown', outside, true); };
   const outside = e => { if (!form.contains(e.target)) close(); };
   form.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-  input.oninput = known;
+  input.oninput = slider.onchange = known;
   let busy = false;
   form.onsubmit = async e => {
     e.preventDefault();
@@ -2837,6 +2853,19 @@ function toggleCode(on) {
 $('toggle-code').onclick = () => toggleCode(document.body.classList.contains('no-code'));
 toggleCode(localStorage.getItem('code') !== 'off');
 
+function toggleSide(on) {
+  document.body.classList.toggle('no-side', !on);
+  const button = $('toggle-side'), focused = document.activeElement === button;
+  if (on) $('project').append(button); else document.querySelector('main').prepend(button);
+  if (focused) button.focus();
+  button.title = on ? 'Hide left panel' : 'Show left panel';
+  button.setAttribute('aria-label', button.title);
+  button.setAttribute('aria-expanded', on);
+  localStorage.setItem('code2cad.side-panel', on ? 'on' : 'off');
+}
+$('toggle-side').onclick = () => toggleSide(document.body.classList.contains('no-side'));
+toggleSide(localStorage.getItem('code2cad.side-panel') !== 'off');
+
 // drag the code pane's edge: its width side by side, its height when stacked under the view
 const grip = $('code-grip'), stacked = () => matchMedia('(max-width: 1250px)').matches;
 const codeSize = (key, px) => document.body.style.setProperty(`--code-${key}`, px ? `${px}px` : null);
@@ -2850,7 +2879,7 @@ grip.onpointermove = move => {
   if (!grip.hasPointerCapture(move.pointerId)) return;
   const [key, px] = stacked()
     ? ['height', Math.min(Math.max(innerHeight - move.clientY, 120), innerHeight - 200)]
-    : ['width', Math.min(Math.max(innerWidth - move.clientX, 280), innerWidth - 340 - 320)];
+    : ['width', Math.min(Math.max(innerWidth - move.clientX, 280), innerWidth - $('side').offsetWidth - 320)];
   codeSize(key, Math.round(px));
   localStorage.setItem(`code2cad.code-${key}`, Math.round(px));
 };
@@ -3205,7 +3234,7 @@ function forget() {
   keepHistory([], []);  // undo belongs to the model's files
   cycle = undefined;
   buildSteps = [];
-  $('timing').querySelector('header button').click();
+  closeTiming();
   message([]);
   drawIsolation();
   filterSizes();
