@@ -151,6 +151,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private var listener: NWListener?
     private let patience: Date  // the port was this process's own before: it is waited for until then, not given up
     private var opening: URL?  // the model to switch to, once the port is free
+    private var closing = false  // for the start page, once the port is free
     private var openingTop: URL?  // where its folder tree starts, nil for its package
     private var given = ProcessInfo.processInfo.environment["CODE2CAD_TOP"].map { URL(fileURLWithPath: $0).standardizedFileURL }
     // the folder tree starts here: where c2c was opened, if this model is under it, else the package
@@ -308,7 +309,7 @@ final class Server<D: Design>: @unchecked Sendable {
                 openBrowser()
                 exit(0)
             case .failed(let error): print("FAILED: port \(port), \(error)"); exit(1)
-            case .cancelled: if let opening { switchTo(opening) }
+            case .cancelled: if let opening { switchTo(opening) } else if closing { toStartPage() }
             default: break
             }
         }
@@ -1793,6 +1794,14 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("not a model".utf8))
             }
             open(URL(fileURLWithPath: path), connection)
+        case ("POST", "/open/start"):
+            guard headers["content-type"] == "application/json", ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"] != nil else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            guard opening == nil else { return send(connection, 409, "text/plain", Data("another model is being opened".utf8)) }
+            closing = true
+            send(connection, 200, "application/json", Data("{}".utf8))
+            leave()
         case ("POST", "/open/choose"):
             guard headers["content-type"] == "application/json" else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
             DispatchQueue.global().async { [self] in
@@ -1800,7 +1809,7 @@ final class Server<D: Design>: @unchecked Sendable {
             }
         case ("GET", "/recent"):
             let current = project.folder.standardizedFileURL.path
-            send(connection, 200, "application/json", (try? JSONEncoder().encode(Recent.items().filter { $0.path != current })) ?? Data())
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(NewProject.recent(code2cad: code2cad).filter { $0.path != current })) ?? Data())
         case ("POST", "/reveal"):
             // a file or folder of the tree, selected in a window of the file manager
             let asked = (try? JSONDecoder().decode([String: String].self, from: body))?["path"].map { URL(fileURLWithPath: $0).standardizedFileURL }
@@ -2208,12 +2217,17 @@ extension Server {
     }
 
     private func open(_ model: URL, top newTop: URL?, _ connection: NWConnection) {
-        guard opening == nil else { return send(connection, 409, "text/plain", Data("another model is being opened".utf8)) }
+        guard opening == nil, !closing else { return send(connection, 409, "text/plain", Data("another model is being opened".utf8)) }
         let newTop = newTop ?? (isInside(model, top) ? top : nil)  // the tree stays when the model is in it
         let same = model.standardizedFileURL.path == project.folder.standardizedFileURL.path
         send(connection, 200, "application/json", (try? JSONEncoder().encode(Opened(name: model.lastPathComponent, same: same))) ?? Data())
         if same { given = newTop; return }  // only the tree changes
         (opening, openingTop) = (model, newTop)
+        leave()
+    }
+
+    // gives the port away, once the page has its answer
+    private func leave() {
         queue.asyncAfter(deadline: .now() + 0.2) { [self] in
             compiler?.terminate()
             stopLiveCompiler()
@@ -2222,6 +2236,14 @@ extension Server {
             asker.stop()
             listener?.cancel()
         }
+    }
+
+    // c2c's start page takes the port, for a new project or an example
+    fileprivate func toStartPage() -> Never {
+        let command = ProcessInfo.processInfo.environment["CODE2CAD_COMMAND"]!
+        become(command, ["view", "--choose", "\(port)", "--no-open", keepPort])
+        print("FAILED: could not start \(command)")
+        exit(1)
     }
 
     // c2c's start page takes the port, compiles the model and becomes its viewer

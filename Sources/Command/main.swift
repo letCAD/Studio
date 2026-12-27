@@ -1,8 +1,9 @@
 import Code2CADCore
 import Foundation
+import Thumbnails
 
 let usage = """
-    letcad [view] [project] [port] [--no-open]   shows the project in the browser; outside a project, a page to choose one
+    letcad [view] [project] [port] [--no-open]   shows the project in the browser; outside a project, a page to choose one, or start a new one
     letcad build [project] [folder] [--params file] [--draft]   writes 3MF, STL and STEP files to folder, project/out by default
     A project is a folder or file inside a Swift package with a Model struct. A package can hold several:
     each in its own target folder with its own code2cad.json, sharing the package's other targets.
@@ -27,6 +28,14 @@ if arguments == ["prepare"] { prepare() }
 if arguments == ["fetch-examples"] { fetchExamples() }
 if arguments.count == 2, arguments[0] == "make-examples" {
     do { try makeExamples(absolute(arguments[1])) } catch { print("FAILED: \(error)"); exit(1) }
+}
+// the picture of an example for the start page, from a build of it: `make example-pictures`
+if arguments.count == 4, arguments[0] == "picture" {
+    do {
+        guard let project = try Project.locate(absolute(arguments[1])), let picture = Thumbnail.png(of: project, builtIn: absolute(arguments[2])) else { throw ConfigError("No picture of \(arguments[1])") }
+        try picture.write(to: absolute(arguments[3]))
+        exit(0)
+    } catch { print("FAILED: \(error)"); exit(1) }
 }
 if arguments == ["rename"] { rename() }
 if arguments == ["add"] { add() }

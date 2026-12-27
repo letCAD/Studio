@@ -6,7 +6,7 @@ import Code2CADCore
 import Foundation
 
 public enum Thumbnail {
-    static let width = 160, height = 120  // pixels, shown at about a third of that
+    static let width = 320, height = 240  // pixels, shown at half of that at most
 
     // drawn one after the other, beside the server's queue and after the builds
     private static let queue = DispatchQueue(label: "code2cad.thumbnails", qos: .utility)

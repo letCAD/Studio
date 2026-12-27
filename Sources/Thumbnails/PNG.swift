@@ -1,20 +1,24 @@
+import Code2CADCore
 import Foundation
 
-// A PNG file of red, green, blue and alpha bytes. Not compressed: it is small and only read on this computer
+// A PNG file of red, green, blue and alpha bytes
 enum PNG {
     static func data(_ pixels: [UInt8], width: Int, height: Int) -> Data {
         var rows: [UInt8] = []
         rows.reserveCapacity(height * (width * 4 + 1))
         for y in 0..<height {
-            rows.append(0)  // the row as it is, no filter
-            rows += pixels[y * width * 4..<(y + 1) * width * 4]
+            rows.append(2)  // each row as what differs from the one above it, which packs better
+            for i in y * width * 4..<(y + 1) * width * 4 { rows.append(pixels[i] &- (y > 0 ? pixels[i - width * 4] : 0)) }
         }
-        // zlib's format, in stored blocks of up to 65535 bytes
-        var packed: [UInt8] = [0x78, 0x01]
-        for start in stride(from: 0, to: rows.count, by: 65535) {
-            let end = min(start + 65535, rows.count), count = UInt16(end - start)
-            packed += [end == rows.count ? 1 : 0, UInt8(count & 255), UInt8(count >> 8), UInt8(~count & 255), UInt8(~count >> 8)]
-            packed += rows[start..<end]
+        var packed: [UInt8] = [0x78, 0x01]  // zlib's format
+        if let small = ThreeMF.deflated(Data(rows)) {
+            packed += small
+        } else {  // in stored blocks of up to 65535 bytes
+            for start in stride(from: 0, to: rows.count, by: 65535) {
+                let end = min(start + 65535, rows.count), count = UInt16(end - start)
+                packed += [end == rows.count ? 1 : 0, UInt8(count & 255), UInt8(count >> 8), UInt8(~count & 255), UInt8(~count >> 8)]
+                packed += rows[start..<end]
+            }
         }
         var a: UInt32 = 1, b: UInt32 = 0
         for byte in rows { a = (a + UInt32(byte)) % 65521; b = (b + a) % 65521 }

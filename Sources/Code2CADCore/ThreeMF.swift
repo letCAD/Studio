@@ -157,7 +157,8 @@ public enum ThreeMF {
     }
 
     // nil when it doesn't get smaller
-    private static func deflated(_ data: Data) -> Data? {
+    // for the pictures too
+    public static func deflated(_ data: Data) -> Data? {
         guard data.count > 64 else { return nil }
         var out = Data(count: data.count)
         #if canImport(Compression)
