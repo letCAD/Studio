@@ -209,15 +209,23 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 main:not(.loading) #loader span, main:not(.loading) #loader li i::before { animation: none; }
 @keyframes turn { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { #loader > span { animation-duration: 4s; } #status.busy::before { animation: none; } }
-#left { position: absolute; top: 14px; left: 14px; bottom: 14px; width: min(304px, 52% - 18px); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
-#left > * { pointer-events: auto; }
-#tools { position: absolute; }
+#left { position: absolute; top: 14px; left: 14px; bottom: 14px; width: min(236px, 52% - 18px); pointer-events: none; }
+/* icons one under the other, above the sketch button and the cube: in a second column where that is too tall */
+#right { position: absolute; top: 14px; right: 14px; bottom: 172px; display: flex; flex-flow: column wrap-reverse; align-content: flex-start; gap: 8px; pointer-events: none; }
+:is(#left, #right) > * { pointer-events: auto; }
 #tools, #layers, #shapes, #influence { background: var(--panel); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); }
 /* side by side also in a narrow view, so that neither covers the other's buttons */
-#tools { top: 14px; right: 14px; width: min(292px, 48% - 18px); display: grid; gap: 12px; }
-#tools > label, #tools .row > label { display: flex; gap: 10px; align-items: center; font-size: 12.5px; font-weight: 500; color: light-dark(#3f3f46, #d4d4d8); }
-#tools input[type=range] { flex: 1; min-width: 60px; }
-.cut-kind { justify-content: space-between; font-size: 12.5px; font-weight: 500; color: light-dark(#3f3f46, #d4d4d8); }
+/* what a tool is set with, beside its icon */
+#set { position: absolute; z-index: 1; top: 0; right: calc(100% + 8px); display: grid; gap: 8px; }
+.tool { display: grid; gap: 10px; width: 200px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); backdrop-filter: blur(14px); box-shadow: var(--shadow); }
+.tool[hidden] { display: none; }
+.tool input { width: 100%; min-width: 0; margin: 0; }
+.tool .segmented { justify-self: center; }
+/* what an icon is, at once: beside it, or under the ways to cut */
+#right [data-tip] { position: relative; }
+#right [data-tip]:is(:hover, :focus-visible):not([aria-expanded=true])::after { content: attr(data-tip); position: absolute; z-index: 2; top: 50%; right: calc(100% + 11px); transform: translateY(-50%); width: max-content; max-width: 240px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); box-shadow: var(--shadow); color: var(--text); font-size: 12px; font-weight: 500; line-height: 1.4; text-align: left; white-space: pre-line; pointer-events: none; }
+#right .segmented [data-tip]:is(:hover, :focus-visible)::after { top: calc(100% + 8px); right: 50%; transform: translateX(50%); }
+#right > :is(:hover, :focus-within) { z-index: 1; }
 .segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--muted); }
 .segmented button { width: 38px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--dim); }
 .segmented button:hover { color: var(--text); background: none; }
@@ -225,19 +233,18 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 .segmented svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linejoin: round; }
 .segmented .slice { fill: var(--tint); fill-opacity: .55; stroke: light-dark(#a16207, #facc15); stroke-width: 1.2; }
 .segmented button[aria-checked=false] .slice { fill-opacity: .3; }
-#views { gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+#views { position: absolute; right: 134px; bottom: 14px; display: flex; gap: 6px; }
 #views:empty { display: none; }
 #cube { position: absolute; right: 10px; bottom: 10px; width: 116px; height: 116px; }
 #cube canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
 #home { position: absolute; left: -4px; top: 0; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 7px; background: var(--panel); }
 #home svg { width: 16px; height: 16px; }
 /* the constants and variables, on the model */
-#influence { position: relative; }
-#influence#influence svg { stroke-width: 1.5; stroke-linecap: round; }
+#influence#influence#influence svg { stroke-width: 1.5; stroke-linecap: round; }
 #influence [aria-busy=true] svg { animation: finding 1.2s ease-in-out infinite alternate; }
 @keyframes finding { to { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { #influence [aria-busy=true] svg { animation: none; opacity: .5; } }
-#influence-note { position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); width: max-content; max-width: 220px; margin: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow); font-size: 12px; color: var(--dim); pointer-events: none; }
+#influence-note { position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); width: max-content; max-width: 220px; margin: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow); font-size: 12px; color: var(--dim); pointer-events: none; }
 #influence-note[hidden], #names[hidden] { display: none; }
 #names { --side: light-dark(#1d4ed8, #7db3ff); position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 #names svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -368,26 +375,38 @@ main > .drawn-edit { z-index: 3; --side: light-dark(#1d4ed8, #7db3ff); }
 .drawn-offer .bad { color: var(--bad); }
 .drawn-picture .side.picked .stroke { stroke-width: 5; stroke: var(--tint); }
 @container drawn (max-width: 620px) { #drawn > div { grid-template: auto minmax(0, 3fr) minmax(0, 2fr) / minmax(0, 1fr); } #drawn header { grid-column: 1; } .drawn-list { grid-row: 3; border: 0; border-top: 1px solid var(--line); padding-bottom: 56px; } }
-#views button { flex: 1 1 auto; height: 28px; padding: 0 8px; }
+#views button { height: 28px; padding: 0 8px; }
 /* the same corner of the window with the code shown or hidden */
 #toggle-code { position: absolute; z-index: 1; top: 10px; right: 10px; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border-color: transparent; background: none; box-shadow: none; color: var(--dim); }
 #toggle-code:hover:enabled { color: var(--text); background: light-dark(#e4e4e7, #3f3f46); }
 #toggle-code svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
-.no-code #tools { right: 50px; }
+.no-code #right { top: 50px; }
 #code #files { margin-right: 50px; }
-#layers { position: relative; flex: 0 1 auto; min-height: 90px; width: 100%; display: grid; gap: 1px; overflow-y: auto; scrollbar-width: thin; }
-/* what is done to a part, under the list of them */
-:is(#shapes, #influence) { flex: none; display: grid; gap: 2px; padding: 3px; border-radius: 10px; }
-:is(#shapes, #influence) button { width: 32px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--dim); }
-:is(#shapes, #influence) button:hover { color: var(--text); background: var(--hover); }
-:is(#shapes, #influence) button[aria-pressed=true] { color: var(--text); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--tint); }
-:is(#shapes, #influence) svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linejoin: round; }
-:is(#shapes, #influence) .slice { fill: var(--tint); fill-opacity: .4; stroke: light-dark(#a16207, #facc15); stroke-width: 1.2; }
+#layers { position: relative; max-height: 50%; min-height: 90px; display: flex; flex-direction: column; }
+#rows { flex: 0 1 auto; min-height: 0; margin: 0 -8px; padding: 0 2px; overflow: hidden auto; scrollbar-width: thin; }
+#rows section { display: grid; gap: 1px; }
+/* what is done to a part, on the right */
+:is(#tools, #shapes, #influence) { position: relative; flex: none; display: grid; gap: 2px; padding: 3px; border-radius: 10px; }
+:is(#tools, #shapes, #influence) > button { width: 32px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--dim); }
+:is(#tools, #shapes, #influence) > button:hover { color: var(--text); background: var(--hover); }
+:is(#tools, #shapes, #influence) > button[aria-pressed=true] { color: var(--text); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--tint); }
+:is(#tools, #shapes, #influence) > button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linejoin: round; }
+:is(#tools, #shapes, #influence) > button .slice { fill: var(--tint); fill-opacity: .4; stroke: light-dark(#a16207, #facc15); stroke-width: 1.2; }
+:is(#tools, #shapes, #influence) > button[aria-expanded=true]:not([aria-pressed=true]) { color: var(--text); background: var(--hover); }
 #layers h2 { margin: 10px 0 4px; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
-#layers h2:first-child { margin-top: 0; }
+#layers > h2 { margin-top: 0; }
+#layers h2 button { display: flex; align-items: center; gap: 6px; width: 100%; height: auto; padding: 4px 6px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+#layers h2 button:hover { color: var(--text); background: var(--hover); }
+#layers h2 svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2; transition: transform .12s; }
+#layers h2 [aria-expanded=true] svg { transform: rotate(90deg); }
+#layers h2 small { margin-left: auto; font-size: 11px; }
+/* folded, it still lists what is hidden, see-through or selected */
+#rows .folded .layer:not(.off, .clear, .selected, :hover, :has(:focus-visible)) { display: none; }
 #add-part { position: absolute; top: 6px; right: 8px; width: 28px; height: 28px; padding: 0; border-color: transparent; background: none; box-shadow: none; color: var(--dim); font-size: 18px; line-height: 1; }
 #add-part:hover { color: var(--text); }
-.layer { display: grid; grid-template-columns: var(--hit) 16px 1fr var(--hit) clamp(44px, 26%, 72px); gap: 8px; align-items: center; margin: 0 -6px; padding: 2px 6px; border-radius: 6px; font-size: 12.5px; transition: background .12s; }
+.layer { position: relative; display: flex; gap: 6px; align-items: center; min-height: var(--hit); padding: 0 2px 0 6px; border-radius: 6px; font-size: 12.5px; transition: background .12s; }
+.layer > span { flex: 1; min-width: 0; margin-left: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer > :is(.alone, .eye, .see) { flex: none; }
 .layer:hover { background: var(--hover); }
 .layer[hidden] { display: none; }
 .layer.off :is(.swatch, span, input) { opacity: .4; }
@@ -408,10 +427,7 @@ main > .drawn-edit { z-index: 3; --side: light-dark(#1d4ed8, #7db3ff); }
 .size.unrelated, #sizes details.unrelated { display: none; }
 #isolated small { color: var(--dim); font-size: 11.5px; font-weight: 400; }
 .layer.selected { background: var(--accent-soft); font-weight: 600; }
-.layer input { width: 100%; min-width: 0; margin: 0; }
-.layer .material { grid-column: 3 / 6; justify-self: start; max-width: 100%; height: 24px; margin: -8px 0 0 -4px; padding: 0 2px; border: 0; background: none; box-shadow: none; color: var(--dim); font-size: 11.5px; font-weight: 400; }
-.layer .material:hover { color: var(--text); }
-.layer .material.unknown { opacity: .55; }
+.layer .see { width: 56px; min-width: 0; margin: 0; }
 .layer .eye { display: grid; place-items: center; width: var(--hit); height: var(--hit); padding: 0; border-color: transparent; background: none; box-shadow: none; color: var(--text); }
 .layer .eye:not(:hover, :focus-visible) { opacity: .7; }
 .layer.aside .eye { opacity: .3; }
@@ -419,6 +435,11 @@ main > .drawn-edit { z-index: 3; --side: light-dark(#1d4ed8, #7db3ff); }
 .layer .eye svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .layer .eye[aria-pressed=true] .slash { display: none; }
 .layer .eye[aria-pressed=false] { color: var(--dim); }
+/* only while the row is pointed at, or where it tells why a part can't be seen */
+@media (hover: hover) {
+  .layer:not(:hover, :has(:focus-visible, :active)) > :is(.layer:not(.off) > .eye, .layer:not(.clear) > .see, .alone:not([aria-pressed=true])) { opacity: 0; pointer-events: none; }
+  .layer:not(:hover, .off, .clear, :has(:focus-visible, :active, .alone[aria-pressed=true])) > :is(.eye, .see, .alone) { position: absolute; right: 0; }
+}
 .swatch { width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12); }
 .swatch { position: relative; flex: none; }
 .swatch.editable { cursor: pointer; }
@@ -444,7 +465,7 @@ main > .drawn-edit { z-index: 3; --side: light-dark(#1d4ed8, #7db3ff); }
 #before-after td { padding: 1px 4px; }
 #before-after td:not(.size-is, .volume-is) { color: var(--dim); }
 #before-after b { font-weight: 600; }
-#timing { position: absolute; z-index: 1; left: 62px; bottom: 14px; width: min(300px, calc(100% - 208px)); padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow); font-size: 12px; }
+#timing { position: absolute; z-index: 1; left: 14px; bottom: 14px; width: min(300px, calc(100% - 160px)); padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow); font-size: 12px; }
 #timing[hidden] { display: none; }
 #timing header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 0; border: 0; }
 #timing header b { font-weight: 600; font-size: 12.5px; }
@@ -483,6 +504,8 @@ main > .drawn-edit { z-index: 3; --side: light-dark(#1d4ed8, #7db3ff); }
 .menu-row button:focus-visible { border-color: var(--tint); }
 .menu hr { width: auto; margin: 4px 8px; border: 0; border-top: 1px solid var(--line); }
 .menu-row { height: 30px; padding-left: 9px; font-weight: 500; }
+.menu-row[hidden] { display: none; }
+.menu-row select { max-width: 120px; height: 24px; padding: 0 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: 12px; }
 .menu-row button { height: 24px; padding: 0 9px; border-color: var(--line); font-size: 12px; }
 .menu .delete, .menu .delete svg { color: var(--bad); stroke: var(--bad); }
 .menu .delete:hover { background: light-dark(#fef2f2, #2a1215); }
@@ -565,7 +588,7 @@ body.no-code { grid-template-columns: 340px 1fr; }
 .resizing main { pointer-events: none; }
 
 @media (max-width: 1250px) { body:not(.no-code) { grid-template-columns: 340px 1fr; grid-template-rows: 1fr var(--code-height, 42vh); } #code-grip { left: 0; right: 0; top: -4px; bottom: auto; width: auto; height: 8px; cursor: row-resize; } #code-grip::after { left: 0; right: 0; top: 3px; bottom: auto; width: auto; height: 2px; } aside { grid-row: 1 / 3; } .no-code aside { grid-row: auto; } #code { border-left: 0; border-top: 1px solid var(--line); } }
-@media (max-width: 800px) { body, body.no-code, body:not(.no-code) { grid-template-columns: 1fr; grid-template-rows: 55vh auto auto; height: auto; } aside { grid-row: auto; } main { order: -1; } aside { border: 0; } #code-grip { display: none; } #tools { width: 230px; } #left { width: 220px; } .layer { grid-template-columns: var(--hit) 16px 1fr var(--hit) 44px; } }
+@media (max-width: 800px) { body, body.no-code, body:not(.no-code) { grid-template-columns: 1fr; grid-template-rows: 55vh auto auto; height: auto; } aside { grid-row: auto; } main { order: -1; } aside { border: 0; } #code-grip { display: none; } #left { width: 220px; } }
 
 /* the page to choose a project */
 body.start { display: block; height: auto; min-height: 100vh; background: radial-gradient(ellipse at 50% 0%, var(--view-glow), var(--view) 60%); }
@@ -653,7 +676,7 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 #pick-note.bad { border-left-color: #dc2626; }
 #pick-note[hidden] { display: none; }
 .segmented button[aria-pressed=true] { background: var(--bg); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line); }
-:is(#bevel, #hole, #move, #repeat) { position: absolute; z-index: 2; bottom: 14px; left: 62px; right: 140px; margin: 0 auto; width: fit-content; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-left: 3px solid #f97316; border-radius: 10px; background: var(--panel); backdrop-filter: blur(12px); box-shadow: var(--shadow); font-size: 12.5px; }
+:is(#bevel, #hole, #move, #repeat) { position: absolute; z-index: 2; bottom: 14px; left: 14px; right: 140px; margin: 0 auto; width: fit-content; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-left: 3px solid #f97316; border-radius: 10px; background: var(--panel); backdrop-filter: blur(12px); box-shadow: var(--shadow); font-size: 12.5px; }
 :is(#bevel, #hole, #move, #repeat)[hidden] { display: none; }
 :is(#bevel, #hole, #move, #repeat) p { margin: 0 4px 0 0; max-width: 360px; overflow-wrap: anywhere; }
 :is(#bevel, #hole, #move, #repeat) p.bad { color: light-dark(#b91c1c, #f87171); }
@@ -751,7 +774,7 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 #side-tests .more[open] > h3 { margin-top: 14px; }
 #test-note { position: absolute; z-index: 2; top: 14px; left: 50%; transform: translateX(-50%); max-width: 420px; padding: 8px 16px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 12.5px; box-shadow: var(--shadow); pointer-events: none; }
 #test-note[hidden], #result[hidden] { display: none; }
-#result { position: absolute; z-index: 1; left: 62px; bottom: 14px; width: min(330px, calc(100% - 208px)); display: grid; gap: 9px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow); font-size: 12.5px; }
+#result { position: absolute; z-index: 1; left: 14px; bottom: 14px; width: min(330px, calc(100% - 160px)); display: grid; gap: 9px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow); font-size: 12.5px; }
 #result:not([hidden]) ~ #timing { display: none; }
 #result { max-height: calc(100% - 28px); overflow-y: auto; }
 #result header { position: sticky; top: -12px; z-index: 1; margin: -12px -14px 0; padding: 12px 14px 4px !important; background: var(--bg); display: flex; align-items: center; gap: 8px; padding: 0; border: 0; }

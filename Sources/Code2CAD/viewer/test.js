@@ -68,12 +68,10 @@ export function testing(ctx) {
       const edit = await reply.json();
       ctx.wrote(edit);
       if (file().materials[part]) { delete file().materials[part]; save(); }
-      materials();
       draw();
       return edit;
     }
     if (reply?.status === 404) { file().materials[part] = own; save(); } else problem = reply ? await reply.text() : "The builder isn't running";
-    materials();
     draw();
   }
 
@@ -92,20 +90,8 @@ export function testing(ctx) {
     return select;
   }
 
-  // in the list of parts, for each row that is one part
-  function materials() {
-    if (!page || !report) return;
-    for (const row of document.querySelectorAll('#layers .layer')) {
-      row.querySelector('.material')?.remove();
-      const parts = [...report.parts, ...report.references].filter(p => p.layer === row.dataset.label);
-      if (parts.length !== 1) continue;
-      const select = materialChoice(parts[0].name, edit => ctx.look(edit));
-      select.classList.add('material');
-      select.classList.toggle('unknown', !madeOf(parts[0].name));
-      select.title = 'What it is made of, for tests of how far it bends';
-      row.append(select);
-    }
-  }
+  // for the part's menu, once the server has said which there are
+  const madeOfChoice = part => page && report && inReport(part) ? materialChoice(part, edit => ctx.look(edit)) : undefined;
 
   // ---- simulation.json
 
@@ -116,7 +102,6 @@ export function testing(ctx) {
     installing = page.installing;
     saved = structuredClone(page.file);
     ctx.found();
-    materials();
     draw();
   }
 
@@ -846,7 +831,6 @@ export function testing(ctx) {
   function model(next) {
     report = next;
     chosen.clear();
-    materials();
     if (!page) load();
     if (drawing) { ctx.arrange(); drawCard(); }
     draw();
@@ -882,7 +866,7 @@ export function testing(ctx) {
 
   load();
   // a material chosen a moment ago may have been undone
-  const undone = () => { chosen.clear(); materials(); draw(); };
+  const undone = () => { chosen.clear(); draw(); };
 
   // parts have other names, and simulation.json with them: what isn't saved yet goes first
   const allSaved = () => saving;
@@ -891,5 +875,5 @@ export function testing(ctx) {
     return page && load();
   }
 
-  return { bent, shows, undone, allSaved, renamed, showing: () => !!drawing, picking: () => !!pick, click, cancel, add, model, state, reset, turned };
+  return { bent, shows, undone, madeOfChoice, allSaved, renamed, showing: () => !!drawing, picking: () => !!pick, click, cancel, add, model, state, reset, turned };
 }

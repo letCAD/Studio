@@ -310,6 +310,20 @@ function drawIsolation() {
 $('isolated').lastChild.onclick = () => isolate();
 
 
+// each opens what it is set with, beside it. The cut is there as long as its own is open
+const toolButton = name => document.querySelector(`#tools [data-tool=${name}]`);
+function openTool(name, open) {
+  toolButton(name).setAttribute('aria-expanded', open);
+  $(`${name}-tool`).hidden = !open;
+  if (name === 'cut') arrange();
+}
+for (const button of document.querySelectorAll('#tools [data-tool]')) button.onclick = () => openTool(button.dataset.tool, button.getAttribute('aria-expanded') !== 'true');
+// past all the icons, which are in more than one column in a low window
+new ResizeObserver(() => {
+  const strips = [...$('right').children].map(e => e.getBoundingClientRect());
+  $('set').style.right = `${strips[0].right - Math.min(...strips.map(r => r.left)) + 8}px`;
+}).observe($('right'));
+
 let flipped = false;
 function arrange() {
   if (isolated && pieces.length && !pieces.some(seen)) { isolated = undefined; drawIsolation(); post('/focus', { parts: null }); }
@@ -321,7 +335,8 @@ function arrange() {
     if (seen(p)) all.union(p.box.clone().translate(p.root.position));
   }
   if (!all.isEmpty()) bounds = all;
-  $('cut').disabled = !axis;
+  toolButton('explode').setAttribute('aria-pressed', spread > 0);
+  toolButton('cut').setAttribute('aria-pressed', !!axis);
   if (axis) {
     const at = THREE.MathUtils.lerp(bounds.min[axis], bounds.max[axis], Number($('cut').value));
     const sign = flipped ? 1 : -1;
@@ -367,7 +382,10 @@ function drawSelection() {
   }
   for (const g of groups) {
     g.row?.classList.toggle('selected', g === chosen?.group);
-    if (g.row) g.row.hidden = pieces.length > 0 && !pieces.some(p => p.group === g);
+    if (!g.row) continue;
+    g.row.hidden = pieces.length > 0 && !pieces.some(p => p.group === g);
+    // its slider stays in sight, unless the one for all parts says the same
+    g.row.classList.toggle('clear', g.printed ? g.slider.value !== $('opacity').value : g.clear > 0);
   }
   sizeNames?.selected();
   redraw();
@@ -740,6 +758,13 @@ function openMenu(name, e) {
   $('reference').lastChild.textContent = isReference ? 'Make this part' : 'Use as reference only';
   $('reference').title = isReference ? 'A part you make: exported, checked and tested' : 'Only shown, not made: the other parts are still checked against it';
   $('reference').classList.toggle('dashed', !isReference);
+  const made = tester.madeOfChoice(name), row = $('made-of');
+  row.querySelector('select')?.remove();
+  row.hidden = !made;
+  if (made) {
+    made.addEventListener('change', () => { menu.hidden = true; });
+    row.append(made);
+  }
   const piece = pieces.find(p => p.name === name);
   for (const b of menu.querySelectorAll('[data-mirror]')) {
     const { mirror: axis, title } = b.dataset;
@@ -957,7 +982,7 @@ function renamed({ parts, labels, files, type }) {
   }
   for (const g of groups) {
     const span = g.row?.querySelector('span');
-    if (span) span.textContent = labels[span.textContent] ?? span.textContent;
+    if (span) span.title = span.textContent = labels[span.textContent] ?? span.textContent;
   }
   tester.renamed(parts);
   drawFolders();
@@ -2842,6 +2867,7 @@ const eye = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10
 const fadeRow = $('see-through'); // kept at the foot of the layer card, which is redrawn
 const target = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle class="dot" cx="12" cy="12" r="1.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>';
 let drawnLayers;
+let unfolded; // whether the parts for reference are listed, once that was chosen
 // the layer list, title and camera buttons, kept when only sizes change
 function makeLayers(report) {
   const now = JSON.stringify([report.title, report.layers, report.views]);
@@ -2851,10 +2877,22 @@ function makeLayers(report) {
   const old = new Map(groups.map(g => [g.label, g]));
   groups = report.layers.map(l => ({ ...l, on: old.get(l.label)?.on ?? l.visible, clear: old.get(l.label)?.clear ?? 0 }));
   shownFile ??= groups.find(g => g.file)?.file;
-  $('layers').replaceChildren();
+  const rows = Object.assign(document.createElement('div'), { id: 'rows' });
   for (const printed of [true, false]) {
-    const list = groups.filter(g => g.printed === printed);
-    if (list.length) $('layers').append(Object.assign(document.createElement('h2'), { textContent: printed ? 'Parts' : 'Reference', title: printed ? '' : 'Only shown, not made: bought or existing parts, .ghost() in the code' }));
+    const list = groups.filter(g => g.printed === printed), section = document.createElement('section');
+    rows.append(section);
+    if (!printed && list.length) {
+      const title = document.createElement('h2'), fold = Object.assign(document.createElement('button'), { type: 'button', title: 'Only shown, not made: bought or existing parts, .ghost() in the code', innerHTML: `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7 5 3 8.5"/></svg>Reference<small>${list.length}</small>` });
+      const draw = () => {
+        const open = unfolded ?? groups.length <= 8;  // folded at first in a long list
+        fold.setAttribute('aria-expanded', open);
+        section.classList.toggle('folded', !open);
+      };
+      fold.onclick = () => { unfolded = fold.getAttribute('aria-expanded') !== 'true'; draw(); };
+      draw();
+      title.append(fold);
+      section.append(title);
+    }
     for (const g of list) {
       const row = Object.assign(document.createElement('div'), { className: 'layer' });
       const show = Object.assign(document.createElement('button'), { className: 'eye', innerHTML: eye });
@@ -2873,11 +2911,11 @@ function makeLayers(report) {
       g.picker.onchange = g.picker.onblur = () => { if (choosing) pickColor(g, g.picker.value, true); };
       swatch.append(g.picker);
       g.swatch = swatch;
-      g.slider = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 1, step: 0.01, value: 1 - g.clear, title: 'Opacity', ariaLabel: `${g.label}, opacity` });
+      g.slider = Object.assign(document.createElement('input'), { className: 'see', type: 'range', min: 0, max: 1, step: 0.01, value: 1 - g.clear, title: 'Opacity', ariaLabel: `${g.label}, opacity` });
       g.slider.oninput = () => { g.clear = 1 - Number(g.slider.value); drawSelection(); };
       g.alone = Object.assign(document.createElement('button'), { className: 'alone', innerHTML: target, ariaLabel: `Isolate ${g.label}` });
       g.alone.onclick = () => isolate({ layer: g.label });
-      const name = Object.assign(document.createElement('span'), { textContent: g.label });
+      const name = Object.assign(document.createElement('span'), { textContent: g.label, title: g.label });
       name.ondblclick = () => {
         const mine = pieces.filter(p => p.group === g), at = name.getBoundingClientRect();
         if (mine.length === 1) renamer.open(mine[0].name, at);
@@ -2896,13 +2934,13 @@ function makeLayers(report) {
         e.preventDefault();
         openMenu(mine[0].name, e);
       };
-      row.append(g.alone, swatch, name, show, g.slider);
+      row.append(swatch, name, g.slider, g.alone, show);
       g.row = row;
       row.dataset.label = g.label;
-      $('layers').append(row);
+      section.append(row);
     }
   }
-  $('layers').append(fadeRow, addButton);
+  $('layers').replaceChildren(Object.assign(document.createElement('h2'), { textContent: 'Parts' }), rows, fadeRow, addButton);
   drawIsolation();
   // views along an axis name a cube face, the first is the home button, the rest stay buttons
   cubeLabels = ['Right', 'Left', 'Top', 'Bottom', 'Front', 'Back'];
@@ -2930,10 +2968,10 @@ $('opacity').oninput = () => {
 $('explode').oninput = $('cut').oninput = $('axis').onchange = arrange;
 
 // the cut's segmented control keeps a value like the select it replaces
-let cutAxis = '';
-Object.defineProperty($('axis'), 'value', { get: () => cutAxis });
+let cutAxis = 'x';
+Object.defineProperty($('axis'), 'value', { get: () => $('cut-tool').hidden ? '' : cutAxis });
 for (const button of $('axis').querySelectorAll('button')) button.onclick = () => {
-  if (cutAxis && cutAxis === button.dataset.axis) flipped = !flipped;  // the chosen cut again shows the other side
+  if (cutAxis === button.dataset.axis) flipped = !flipped;  // the chosen cut again shows the other side
   cutAxis = button.dataset.axis;
   for (const b of $('axis').querySelectorAll('button')) b.setAttribute('aria-checked', b === button);
   $('axis').dispatchEvent(new Event('change'));
@@ -3137,12 +3175,13 @@ function forget() {
   found.clear();
   pointing = allSizes = false;
   groups = [];
-  drawnLayers = undefined;
+  drawnLayers = unfolded = undefined;
   $('layers').replaceChildren(fadeRow);
   $('opacity').value = 1;
   $('explode').value = 0;
   $('cut').value = 0.5;
-  $('axis').querySelector('[data-axis=""]').click();
+  $('axis').querySelector('[data-axis=x]').click();
+  for (const name of ['explode', 'cut']) openTool(name, false);
   flipped = false;
   homeView = new THREE.Vector3(1, -1.3, 0.8);
   inputs.clear();
