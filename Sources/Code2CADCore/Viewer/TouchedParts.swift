@@ -5,14 +5,16 @@ import Foundation
 public struct TouchedParts: Sendable {
     public var others: Set<String> = []  // have to be built
     public var moved: [String: Move] = [:]  // the same solid somewhere else
+    public var all: [String] = []  // every part of the model, in order
     public var names: Set<String> { others.union(moved.keys) }
 
-    public func of(_ some: Set<String>) -> TouchedParts { TouchedParts(others: others.intersection(some), moved: moved.filter { some.contains($0.key) }) }
+    public func of(_ some: Set<String>) -> TouchedParts { TouchedParts(others: others.intersection(some), moved: moved.filter { some.contains($0.key) }, all: all.filter(some.contains)) }
 
     // nil when that can't be told: the preview leaves a step out, or it's another set of parts
     public static func between(_ before: String, _ after: String) -> TouchedParts? {
-        guard let a = Preview(before), let b = Preview(after), a.names == b.names, a.issues == b.issues, !a.leavesOut else { return nil }
+        guard let a = Preview(before), let b = Preview(after), a.names == b.names, a.ghosts == b.ghosts, a.issues == b.issues, !a.leavesOut else { return nil }
         var touched = TouchedParts()
+        touched.all = a.names
         for (a, b) in zip(a.parts, b.parts) where a.opaque || a.tree != b.tree || a.place != b.place {
             if !a.opaque, a.tree == b.tree, let move = Move(from: a.place, to: b.place) { touched.moved[a.name] = move } else { touched.others.insert(a.name) }
         }
@@ -53,6 +55,7 @@ public struct TouchedParts: Sendable {
     private struct Preview {
         struct Part {
             let name: String
+            let ghost: Bool
             let opaque: Bool  // only the box around it is known
             let tree: Data  // of the solid before it's put in its place
             let place: [Double]
@@ -60,8 +63,18 @@ public struct TouchedParts: Sendable {
         let parts: [Part]
         let issues: [String]  // what it shows differently, with the size of a fillet it can't draw
         var names: [String] { parts.map(\.name) }
+        var ghosts: [Bool] { parts.map(\.ghost) }
         // a thread, or a step of the model's own: its sizes are nowhere in the preview
         var leavesOut: Bool { issues.contains { $0.contains("not in the instant preview") } }
+
+        // a solid used in several places has an id, another one in each program
+        private static func unnamed(_ node: [String: Any]) -> [String: Any] {
+            var node = node
+            if node["op"] as? String == "once" { node["id"] = nil }
+            for key in ["child", "a", "b"] { if let child = node[key] as? [String: Any] { node[key] = unnamed(child) } }
+            if let children = node["children"] as? [[String: Any]] { node["children"] = children.map(unnamed) }
+            return node
+        }
 
         init?(_ text: String) {
             guard let json = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
@@ -71,8 +84,8 @@ public struct TouchedParts: Sendable {
                 guard let name = part["name"] as? String, var node = part["node"] as? [String: Any] else { return nil }
                 var place: [Double] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
                 if node["op"] as? String == "place", let m = node["m"] as? [Double], let child = node["child"] as? [String: Any] { (place, node) = (m, child) }
-                guard let tree = try? JSONSerialization.data(withJSONObject: node, options: .sortedKeys) else { return nil }
-                all.append(Part(name: name, opaque: part["opaque"] as? Bool ?? true, tree: tree, place: place))
+                guard let tree = try? JSONSerialization.data(withJSONObject: Self.unnamed(node), options: .sortedKeys) else { return nil }
+                all.append(Part(name: name, ghost: part["ghost"] as? Bool ?? false, opaque: part["opaque"] as? Bool ?? true, tree: tree, place: place))
             }
             guard Set(all.map(\.name)).count == all.count else { return nil }
             (self.parts, self.issues) = (all, issues)

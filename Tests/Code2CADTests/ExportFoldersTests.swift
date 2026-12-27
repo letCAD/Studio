@@ -239,4 +239,57 @@ private struct Plate: Design {
         let changes = try #require(ChangedPart.find(first, next, by: 5))
         #expect(changes.map(\.name) == ["ball"] && changes[0].moves)
     }
+
+    // the draft takes the plate from the model before, and the exact model has both parts made for it
+    @Test func aDraftTakesThePartsThatAreTheSame() throws {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("code2cad-reused-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let config = try JSONDecoder().decode(Config.self, from: Data("{}".utf8)), folder = { (name: String) in out.appendingPathComponent(name) }
+        _ = try Code2CAD.build(Shelf(), config: config, into: folder("first"), draft: false, quick: true)
+        let next = Shelf(length: 14, height: 9), shapes = KeptShapes()
+        let touched = try #require(TouchedParts.between(Shelf().drawn, next.drawn))
+        #expect(touched.others == ["peg"] && Array(touched.moved.keys) == ["ball"])
+        let earlier = try #require(EarlierDraft(folder("first")))
+        let reused = try #require(ReusedParts(earlier, touched, drawing: 0))
+        let draft = try Code2CAD.build(next, config: config, into: folder("draft"), draft: true, shapes: shapes, reused: reused)
+        #expect(next.asked.built == [["peg"]])
+        #expect(draft.parts.map(\.name) == ["plate", "peg"] && draft.references.map(\.name) == ["ball"] && draft.focus == nil && draft.problems.isEmpty)
+        #expect(try files(folder("draft"))["stl/plate.stl"] == files(folder("first"))["stl/plate.stl"])
+
+        let exact = try Code2CAD.build(next, config: config, into: folder("exact"), draft: false, quick: true, shapes: shapes, reused: reused)
+        #expect(next.asked.built == [["peg"], ["ball", "plate"]])
+        let whole = try Code2CAD.build(Shelf(length: 14, height: 9), config: config, into: folder("whole"), draft: false, quick: true)
+        #expect(exact.parts.map(\.name) == whole.parts.map(\.name) && exact.parts.map(\.volume) == whole.parts.map(\.volume) && exact.problems == whole.problems)
+        let (made, expected) = (try files(folder("exact")), try files(folder("whole")))
+        for (file, data) in expected where file.hasSuffix(".stl") { #expect(made[file] == data, "\(file) is not the same") }
+        // where the ball is now, in the draft too
+        for (one, other) in zip(try mesh("draft", out), try mesh("whole", out)) { #expect(abs(one - other) < 0.1) }
+    }
+
+    private func mesh(_ name: String, _ out: URL) throws -> [Double] {
+        let size = try #require(STL.size([Data(contentsOf: out.appendingPathComponent("\(name)/stl/reference/ball.stl")), Data(contentsOf: out.appendingPathComponent("\(name)/stl/plate.stl"))]))
+        return [size.x, size.y, size.z]
+    }
+}
+
+private final class Built: @unchecked Sendable { var built: [[String]?] = [] }
+
+// three parts, that say in the preview what they are
+private struct Shelf: Design {
+    static var parameters: [Parameter<Shelf>] { [] }
+    static var hasOwnDraft: Bool { false }
+    var length = 10.0, height = 5.0
+    let asked = Built()
+
+    func preview(only: Set<String>?) -> String? { drawn }
+    var drawn: String {
+        #"{"issues":[],"parts":[{"name":"plate","opaque":false,"ghost":false,"node":{"op":"box"}},{"name":"peg","opaque":false,"ghost":false,"node":{"op":"cylinder","h":\#(length)}},{"name":"ball","opaque":false,"ghost":true,"node":{"op":"place","m":[1,0,0,0,0,1,0,0,0,0,1,\#(height)],"child":{"op":"sphere"}}}]}"#
+    }
+
+    func assemble(draft: Bool, only: Set<String>?) throws -> Assembly {
+        asked.built.append(only?.sorted())
+        let ball = try #require(Shape.sphere(radius: 3)?.translated(by: SIMD3(0, 0, height)))
+        let parts = [("plate", try #require(Shape.box(width: 40, height: 30, depth: 6))), ("peg", try #require(Shape.cylinder(radius: 2, height: length)))]
+        return Assembly(parts: parts.filter { only?.contains($0.0) ?? true }, references: only?.contains("ball") ?? true ? [("ball", ball)] : [], clashes: [], notes: [], info: [], anchors: nil)
+    }
 }

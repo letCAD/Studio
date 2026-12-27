@@ -454,19 +454,21 @@ private func parameter(_ mark: SizeMark, _ keyPath: String) -> String {
 }
 
 // what the viewer asks of the letCAD tree, `body` being how to reach it
-private func previewCode(_ body: String, _ scan: SizeScan) -> String {
+// drawn: how to reach it with the preview it already has, where the preview is only made once
+private func previewCode(_ body: String, _ scan: SizeScan, drawn: String? = nil) -> String {
+    let (json, parts) = (drawn.map { "\($0).json" } ?? "\(body).previewJSON()", drawn.map { "\($0).parts" } ?? body)
     let colors = scan.colors.filter { $0.isProperty(of: $0.owner) }.map { "\(literal($0.owner)): 0x\($0.value.dropFirst())" }
     let written = colors.isEmpty ? ":" : colors.joined(separator: ", ")
-    return "\n\n    public func preview(only: Set<String>?) -> String? { \(body).previewJSON() }"
+    return "\n\n    public func preview(only: Set<String>?) -> String? { \(json) }"
         + "\n\n    public func pick(_ request: String, only: Set<String>?) -> String? { LetCAD.Picking.answer(request) { \(body) } }"
         + "\n\n    public func paints(only: Set<String>?) -> [String: Code2CAD.PartPaint] {"
-        + "\n        Code2CAD.PartPaint.byPart(\(body).partColors().map { ($0.name, .init(rgb: $0.rgb, owner: $0.owner, file: $0.at?.file, line: $0.at?.line, column: $0.at?.column)) }, written: [\(written)])"
+        + "\n        Code2CAD.PartPaint.byPart(\(parts).partColors().map { ($0.name, .init(rgb: $0.rgb, owner: $0.owner, file: $0.at?.file, line: $0.at?.line, column: $0.at?.column)) }, written: [\(written)])"
         + "\n    }"
-        + "\n\n    public func materials(only: Set<String>?) -> [String: Code2CAD.PartMaterial] { Code2CAD.PartMaterial.byPart(\(body).partMaterials()) }"
+        + "\n\n    public func materials(only: Set<String>?) -> [String: Code2CAD.PartMaterial] { Code2CAD.PartMaterial.byPart(\(parts).partMaterials()) }"
 }
 
-private func runCode(_ model: String, _ place: Place, live: Bool) -> String {
-    "Code2CAD.run(\(model).self, \(place.arguments)\(live ? ", numbers: .init(tell: { (code2cadNumbers, code2cadMissed) = ($0, false) }, missed: { code2cadMissed })" : ""))"
+private func runCode(_ model: String, _ place: Place, live: Bool, drawn: Bool = false) -> String {
+    "Code2CAD.run(\(model).self, \(place.arguments)\(live ? ", numbers: .init(tell: { (code2cadNumbers, code2cadMissed) = ($0, false)\(drawn ? "; Code2CADDrawn.last = nil" : "") }, missed: { code2cadMissed })" : ""))"
 }
 
 // The runner's main.swift for a model of solids only. Its sizes are in a type made for them, with a struct for each of the
@@ -494,6 +496,11 @@ private func solidsMain(_ project: Project, _ root: String, _ config: Config, pl
 
     private func code2cadRoot() -> \(root) { \(root)() }
 
+    // the model as the instant preview draws it, once for all that is asked of it: a sketch of many teeth takes a second
+    enum Code2CADDrawn {
+        nonisolated(unsafe) static var last: (sizes: [Double], parts: LetCAD.Parts, json: String)?
+    }
+
     enum Code2CADSizes {
     \(types.joined(separator: "\n"))
     }
@@ -514,10 +521,18 @@ private func solidsMain(_ project: Project, _ root: String, _ config: Config, pl
             return code2cadRoot()
         }
 
-        func assemble(draft: Bool, only: Set<String>?) throws -> Code2CAD.Assembly { Code2CAD.Assembly(told(), title: \(literal(words(root))), draft: draft, only: only) }\(previewCode("told().assembled()", scan))
+        private func drawn() -> (parts: LetCAD.Parts, json: String) {
+            let parts = told().assembled()
+            if let last = Code2CADDrawn.last, last.sizes == code2cadSizes { return (last.parts, last.json) }
+            let json = parts.previewJSON()  // first: the parts keep what is drawn, and it has the sketches only then
+            Code2CADDrawn.last = (code2cadSizes, parts, json)
+            return (parts, json)
+        }
+
+        func assemble(draft: Bool, only: Set<String>?) throws -> Code2CAD.Assembly { Code2CAD.Assembly(told(), title: \(literal(words(root))), draft: draft, only: only) }\(previewCode("told().assembled()", scan, drawn: "drawn()"))
     }
 
-    \(place.wrap("code2cadSizes = []\n" + runCode("Code2CADModel", place, live: live)))
+    \(place.wrap("code2cadSizes = []\n" + runCode("Code2CADModel", place, live: live, drawn: true)))
 
     """
     return (main, problems)

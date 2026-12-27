@@ -51,6 +51,9 @@ public struct Assembly {
     public var references: [(String, Shape)]  // bought or existing, only shown
     public var clashes: [(String, Shape, Shape)]  // must not overlap, checked in exact builds
     public var notes, info: [String]
+    var saysOutside = false  // the info is only the size of all the printed parts
+    // the other parts were made before, with the notes and info that are the model's own
+    @TaskLocal static var isRest = false
     public var title: String? = nil  // when code2cad.json has none
     public var owners: [String: String]? = nil  // the struct each part is made by, for a layer of its own where code2cad.json has none
     public var anchors: [String: [Double]]?  // positions by axis, to line up parts that only moved when a size changes

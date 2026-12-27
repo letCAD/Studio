@@ -28,6 +28,19 @@ public enum STL {
     }
 
     // binary, with each triangle's normal worked out from its corners
+    // of the box around all of these files: width, depth and height
+    public static func size(_ files: [Data]) -> SIMD3<Double>? {
+        var lo = SIMD3<Float>(repeating: .infinity), hi = -lo
+        for file in files {
+            let p = read(file)
+            for i in stride(from: 0, to: p.count - 2, by: 3) {
+                let at = SIMD3(p[i], p[i + 1], p[i + 2])
+                (lo, hi) = (pointwiseMin(lo, at), pointwiseMax(hi, at))
+            }
+        }
+        return lo.x > hi.x ? nil : SIMD3(Double(hi.x - lo.x), Double(hi.y - lo.y), Double(hi.z - lo.z))
+    }
+
     public static func write(_ positions: [Float]) -> Data {
         let count = positions.count / 9
         var data = Data(count: 80)

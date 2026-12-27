@@ -1,5 +1,6 @@
 import Foundation
 import OCCTSwift
+import Code2CADCore
 
 // The solid's own edges, for the viewers to draw as thin lines over the shaded faces, as CAD apps do. They come from
 // OpenCascade rather than from the triangles, so a shallow edge is drawn too and a coarse mesh adds none of its own.
@@ -27,6 +28,20 @@ struct EdgeLines: Codable {
             let line = points.flatMap { [$0.x, $0.y, $0.z] }.map { ($0 * 1e4).rounded() / 1e4 }
             if continuity == 0 { sharp.append(line) } else { smooth.append(line) }
         }
+    }
+
+    func moved(_ move: TouchedParts.Move) -> EdgeLines {
+        func all(_ lines: [[Double]]) -> [[Double]] {
+            lines.map { line in
+                stride(from: 0, to: line.count - 2, by: 3).flatMap { i in
+                    let p = move(SIMD3(line[i], line[i + 1], line[i + 2]))
+                    return [p.x, p.y, p.z].map { ($0 * 1e4).rounded() / 1e4 }
+                }
+            }
+        }
+        var out = self
+        (out.sharp, out.smooth) = (all(sharp), all(smooth))
+        return out
     }
 
     func write(to file: URL) throws { try JSONEncoder().encode(self).write(to: file, options: .atomic) }
