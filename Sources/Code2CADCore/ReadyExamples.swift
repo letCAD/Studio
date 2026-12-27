@@ -1,7 +1,7 @@
 import Foundation
 
 // The examples, already compiled and built, so the first one opens at once instead of after a compile: one program
-// that has them all, and so OpenCascade once, with the code each was made from, its shapes and a picture. GitHub makes it
+// that has them all, and so OpenCascade once, with the code each was made from, its shapes, what each number changes and a picture. GitHub makes it
 // for each version of main, or `make publish-examples` on a computer, `letcad` downloads the one for the version it is, and anything it can't answer for is
 // compiled as any project is. Nothing depends on it being there
 public enum ReadyExamples {
@@ -13,6 +13,7 @@ public enum ReadyExamples {
         public let program: URL
         public let original: Project  // the code it was made from
         public var shapes: URL { original.root.appendingPathComponent("shapes") }  // as a viewer's build, without STEP files
+        public var changes: URL { original.root.appendingPathComponent("changes") }  // what each size and constant changes
         public var picture: URL { original.root.appendingPathComponent("picture.png") }
 
         // before what any runner is told

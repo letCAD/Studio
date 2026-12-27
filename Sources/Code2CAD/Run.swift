@@ -69,6 +69,10 @@ private func run<D: Design>(_ design: D.Type, _ place: Project, code2cad: URL, a
             }
             print(report.problems.isEmpty ? (draft ? "draft built, not checked" : "all checks passed") : "PROBLEMS: " + report.problems.joined(separator: "; "))
             exit(report.problems.isEmpty ? 0 : 1)
+        case "changes":
+            guard let ready else { throw BuildError("only an example that is ready to open has them") }
+            try ReadyChanges.make(ready, place, code2cad: code2cad, to: ready.changes)
+            exit(0)
         case "sketch":
             sketch(design, numbers)
         case "pick":
