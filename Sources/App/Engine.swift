@@ -151,10 +151,18 @@ final class Engine: ObservableObject {
         poller = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.poll()
-                try? await Task.sleep(nanoseconds: 400_000_000)
+                await self?.waitForNews()
             }
         }
         Task { await loadShapes() }
+    }
+
+    // until the next poll; while something is built the server answers as soon as it's done
+    private func waitForNews() async {
+        if let state, state.building != nil, let version = state.version,
+           let changed = URL(string: "/changed?version=\(version)&seconds=0.4", relativeTo: url),
+           let (_, response) = try? await URLSession.shared.data(from: changed), (response as? HTTPURLResponse)?.statusCode == 200 { return }
+        try? await Task.sleep(nanoseconds: 400_000_000)
     }
 
     private func poll() async {
