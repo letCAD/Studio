@@ -81,7 +81,7 @@ import Testing
     private func asking(_ port: UInt16) -> Asking {
         let provider = AskProvider(id: "other", name: "Test", address: "http://127.0.0.1:\(port)/v1", style: .chat, model: "test")
         let nowhere = URL(fileURLWithPath: "/nowhere")
-        return Asking(provider: provider, key: "secret", instructions: "", check: AskCheck(Project(root: nowhere, folder: nowhere, sources: nowhere, module: "x")), parts: false, named: nil, folder: "", scratch: nowhere)
+        return Asking(provider: provider, key: "secret", instructions: "", check: AskCheck(Project(root: nowhere, folder: nowhere, sources: nowhere, module: "x"), code2cad: nowhere), parts: false, named: nil, folder: "", scratch: nowhere)
     }
 
     @Test func aReplyIsReadAsItArrives() async throws {

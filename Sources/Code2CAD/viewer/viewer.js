@@ -3032,7 +3032,7 @@ async function switchTo(folder, file) {
   }
   const { name = folder.name, same } = await reply.json();  // a folder above models opens one of them
   if (same) { stay(); return drawFolders(); }  // the model shown, in a tree that starts at the folder
-  message([['note', 'The first time a project is opened takes a minute or two.']]);
+  message([['note', 'The first time a project is opened takes some seconds, or a few minutes after an update of Studio.']]);
   const error = await opened(modelFolder);
   if (error) {  // it doesn't compile: the start page has the port, so it is asked for the model that was open
     notice = `Can't open ${folder.name}: ${error}`;

@@ -1,0 +1,100 @@
+# Makes the examples ready to open: one program with all of them compiled, their shapes and pictures. For main it goes to
+# the release called "examples", where `letcad` looks for the one of its version, see ReadyExamples.swift
+name: Examples
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [.github/workflows/examples.yml, Package.resolved, Sources/Command/**, Sources/Code2CADCore/Harness.swift, Sources/Code2CADCore/ReadyExamples.swift, Sources/Code2CAD/Run.swift, Sources/Code2CAD/Server.swift]
+  workflow_dispatch:
+
+concurrency:
+  group: examples-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  make:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+          - { runner: ubuntu-24.04, container: "swift:6.4-jammy" }  # the oldest Linux Studio runs on, as a program needs one as new
+          - { runner: ubuntu-24.04-arm, container: "swift:6.4-jammy" }
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 60
+    steps:
+      # engraved text is written with Liberation Sans
+      - name: Tools
+        if: runner.os == 'Linux'
+        run: apt-get update && apt-get install -y curl fonts-liberation jq xz-utils
+
+      - uses: actions/checkout@v4
+
+      - name: Make
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          swift build --product c2c
+          .build/debug/c2c make-examples "$RUNNER_TEMP/made"
+          mkdir ready && mv "$RUNNER_TEMP"/made/*.tar.xz ready/
+          ls -l ready
+
+      - name: Open one that was never compiled here
+        shell: bash
+        run: |
+          rm -rf "$RUNNER_TEMP/made"  # where it was made, which other computers don't have
+          export STUDIO_EXAMPLES="file://$PWD/ready"
+          .build/debug/c2c fetch-examples | tee fetched.txt
+          grep -q 'are ready' fetched.txt
+          .build/debug/c2c view Examples/cube 8791 --no-open &
+          # until <seconds> <what the state has to be>
+          until_state() {
+            for _ in $(seq $(($1 * 10))); do
+              curl -fsS http://localhost:8791/state -o state.json 2>/dev/null && jq -e "$2" state.json >/dev/null && return
+              sleep 0.1
+            done
+            cat state.json; return 1
+          }
+          time until_state 15 '.current and .report.parts[0].name == "Cube" and (.report.info | join(" ") | contains("60.00"))'
+          test ! -e Examples/cube/.build/code2cad-harness/.build/debug/code2cad-runner-cube
+          sed -i.old 's/let side = 60/let side = 40/' Examples/cube/Sources/cube/Cube.swift
+          time until_state 15 '.current and .error == null and (.report.info | join(" ") | contains("40.00"))'
+          sed -i.old 's/.fillet(edgeRounding)/.fillet(edgeRounding).offset(x: 5)/' Examples/cube/Sources/cube/Cube.swift
+          time until_state 600 '.current and .error == null and .building == null and .report.draft == false'
+          kill %1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ready-${{ matrix.runner }}
+          path: ready
+          retention-days: 3
+
+  publish:
+    needs: make
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ready
+          merge-multiple: true
+
+      # a file for each system, kept for the last ten versions
+      - name: Publish
+        run: |
+          gh release view examples >/dev/null 2>&1 || gh release create examples --prerelease --title "Examples, ready to open" \
+            --notes "Studio downloads the one for its version by itself. There is nothing to install here."
+          gh release upload examples ready/* --clobber
+          gh api "repos/$GH_REPO/releases/tags/examples" --jq '.assets | sort_by(.created_at) | reverse | .[30:][].name' |
+            while read -r old; do gh release delete-asset examples "$old" --yes; done

@@ -1,15 +1,13 @@
 import Foundation
 
-// Whether new files of a model compile, without running anything of them: Swift only reads them, against the modules that the
-// model's own build left. That takes a second, so an answer can be put right before anyone sees it
+// Whether new files of a model compile, without running anything of them: Swift only reads them, against Studio's
+// library. That takes a second, so an answer can be put right before anyone sees it
 public struct AskCheck: Sendable {
-    let modules, bridge: URL  // letCAD's and OCCTSwift's
+    let library: StudioLibrary  // with letCAD's and OCCTSwift's modules
     let named: String?
 
-    public init(_ project: Project) {
-        let build = project.harness.appendingPathComponent(".build")
-        modules = build.appendingPathComponent("debug")
-        bridge = build.appendingPathComponent("checkouts/OCCTSwift/Sources/OCCTBridge/include/module.modulemap")
+    public init(_ project: Project, code2cad: URL) {
+        library = StudioLibrary(code2cad)
         named = (try? Config.load(project.folder))?.model
     }
 
@@ -37,6 +35,9 @@ public struct AskCheck: Sendable {
 
     private func compile(_ files: [String: String], in folder: URL) throws -> [String] {
         let disk = FileManager.default
+        // an example opened ready compiles it meanwhile when it isn't there, see ReadyExamples
+        let patience = Date() + 300
+        while !library.isBuilt, Date() < patience, !Task.isCancelled { Thread.sleep(forTimeInterval: 0.5) }
         defer { try? disk.removeItem(at: folder) }
         for (name, text) in files {
             let file = folder.appendingPathComponent(name)
@@ -49,8 +50,7 @@ public struct AskCheck: Sendable {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.currentDirectoryURL = folder
-        process.arguments = ["swiftc", "-typecheck", "-parse-as-library", "-swift-version", "6", "-module-name", "Asked", "-diagnostic-style", "llvm", "-suppress-warnings",
-                             "-I", modules.path, "-I", modules.appendingPathComponent("Modules").path, "-Xcc", "-fmodule-map-file=\(bridge.path)"] + files.keys.sorted()
+        process.arguments = ["swiftc", "-typecheck", "-parse-as-library", "-swift-version", "6", "-module-name", "Asked", "-diagnostic-style", "llvm", "-suppress-warnings"] + library.importing + files.keys.sorted()
         process.standardOutput = output
         process.standardError = output
         try process.run()
