@@ -2,7 +2,7 @@ import Foundation
 
 // The examples, already compiled and built, so the first one opens at once instead of after a compile: one program
 // that has them all, and so OpenCascade once, with the code each was made from, its shapes and a picture. GitHub makes it
-// for each version of main, `letcad` downloads the one for the version it is, and anything it can't answer for is
+// for each version of main, or `make publish-examples` on a computer, `letcad` downloads the one for the version it is, and anything it can't answer for is
 // compiled as any project is. Nothing depends on it being there
 public enum ReadyExamples {
     public static let program = "studio-examples"
@@ -94,7 +94,14 @@ public enum ReadyExamples {
         #endif
     }
 
-    private static var address: String { ProcessInfo.processInfo.environment["STUDIO_EXAMPLES"] ?? "https://github.com/letCAD/Studio/releases/download/examples" }
+    private static let repository = "letCAD/Studio"
+    // STUDIO_EXAMPLES has them elsewhere, for tests. While the repository is private, `gh` gets them for somebody signed in with access to it
+    private static func download(_ name: String, to file: URL) -> Bool {
+        let elsewhere = ProcessInfo.processInfo.environment["STUDIO_EXAMPLES"]
+        let address = elsewhere ?? "https://github.com/\(repository)/releases/download/examples"
+        return run("curl", ["-fsSL", "--retry", "2", "--connect-timeout", "15", "-o", file.path, "\(address)/\(name)"])
+            || (elsewhere == nil && run("gh", ["release", "download", "examples", "--repo", repository, "--pattern", name, "--output", file.path, "--clobber"]))
+    }
 
     public enum Fetched { case here, downloaded, none }
 
@@ -109,7 +116,7 @@ public enum ReadyExamples {
         let part = folder.appendingPathComponent(".\(version)-\(ProcessInfo.processInfo.processIdentifier)"), archive = part.appendingPathExtension("tar.xz")
         defer { for file in [part, archive] { try? files.removeItem(at: file) } }
         guard (try? files.createDirectory(at: part, withIntermediateDirectories: true)) != nil,
-              run("curl", ["-fsSL", "--retry", "2", "--connect-timeout", "15", "-o", archive.path, "\(address)/\(self.archive(version))"]),
+              download(self.archive(version), to: archive),
               run("tar", ["-xf", archive.path, "-C", part.path]), run(part.appendingPathComponent(program).path, [], expecting: 2),  // it says how it's used, so it runs on this computer
               (try? files.moveItem(at: part, to: place)) != nil else { return .none }
         let others = ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
