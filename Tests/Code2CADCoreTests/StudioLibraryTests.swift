@@ -25,6 +25,7 @@ import Testing
             #expect(try writeHarness(project, code2cad: studio) == [])
             let package = try String(contentsOf: project.harness.appendingPathComponent("Package.swift"), encoding: .utf8)
             #expect(!package.contains(".package("))
+            #expect(package.contains(studio.appendingPathComponent(".build/release/Modules").path))  // where Swift before 6.4 puts them
             #expect(package.contains("-lStudioLibrary") && package.contains(studio.appendingPathComponent(".build/release").path))
         }
     }

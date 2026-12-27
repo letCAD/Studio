@@ -17,8 +17,8 @@ public struct StudioLibrary: Sendable {
         #endif
         return maps.map { code2cad.appendingPathComponent("\($0)/module.modulemap") }
     }
-    // for Swift, to import them
-    var importing: [String] { ["-I", folder.path] + moduleMaps.flatMap { ["-Xcc", "-fmodule-map-file=\($0.path)"] } }
+    // for Swift, to import them: Swift 6.4 puts the modules in that folder, the ones before in its Modules folder
+    var importing: [String] { ["-I", folder.path, "-I", folder.appendingPathComponent("Modules").path] + moduleMaps.flatMap { ["-Xcc", "-fmodule-map-file=\($0.path)"] } }
     // what it was built with, and when that began. Another one is another library, which its programs are compiled for again
     private var mark: URL { code2cad.appendingPathComponent(".build/studio-library.txt") }
 

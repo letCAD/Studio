@@ -67,7 +67,7 @@ public enum ReadyExamples {
         return names.map { $0.prefix(10) }.joined(separator: "-")
     }
 
-    private static func git(_ arguments: [String], in folder: URL) -> String? {
+    public static func git(_ arguments: [String], in folder: URL) -> String? {
         let process = Process(), output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = ["git", "-C", folder.path] + arguments
