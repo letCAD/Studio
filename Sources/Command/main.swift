@@ -72,8 +72,13 @@ do {
     }
     guard let project else { throw ConfigError("No Swift package in or above \(given.map(absolute)?.path ?? here.path)") }
     if command == "view", let ready = ReadyExamples.example(for: project, code2cad: code2cad) { startRunner(project, ["view"] + arguments, ready: ready) }
-    print("Compiling \(project.module)…")
-    guard try compile(project, code2cad: code2cad) else { exit(1) }
+    switch CompiledCode.state(of: project, code2cad: code2cad) {
+    case .same: break
+    case .changed where command == "view": arguments.append(CompiledCode.changedFlag)  // the viewer compiles it, with the last model to look at
+    case .changed, .unknown:
+        print("Compiling \(project.module)…")
+        guard try compile(project, code2cad: code2cad) else { exit(1) }
+    }
 
     // the runner works in the project folder, so paths given here are made absolute first
     var rest = [command]

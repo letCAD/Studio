@@ -39,6 +39,17 @@ public struct StudioLibrary: Sendable {
     public var isBuilt: Bool {
         guard Self.letCADHome == nil, let since = modified(mark),  // a checkout of letCAD may have changed
               (try? String(contentsOf: mark, encoding: .utf8))?.split(separator: "\n").first.map(String.init) == madeWith else { return false }
+        return isOfThisCode(since)
+    }
+
+    // the library there, by what it was built with and when. nil while it has to be built again; without asking which Swift
+    // there is now, which takes a while: what it built still runs, and the next compile asks
+    var name: String? {
+        guard Self.letCADHome == nil, let since = modified(mark), isOfThisCode(since), let name = try? String(contentsOf: mark, encoding: .utf8) else { return nil }
+        return code2cad.path + "\n" + name
+    }
+
+    private func isOfThisCode(_ since: Date) -> Bool {
         let parts = ["Code2CAD", "Code2CADCore", "MeshFit", "Parallel", "Sockets", "Thumbnails", "Zlib"].map { code2cad.appendingPathComponent("Sources/\($0)") }
         let code = parts.flatMap { part in
             (FileManager.default.enumerator(at: part, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []).filter { !$0.path.contains("/viewer/") }

@@ -3,6 +3,7 @@ import Foundation
 
 // compiles the generated runner; without a log file the output goes to the terminal
 func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool {
+    let code = CompiledCode(project)  // before, as it may change meanwhile
     let problems = try writeHarness(project, code2cad: code2cad)
     if !problems.isEmpty {
         if let log { try problems.joined(separator: "\n").write(to: log, atomically: true, encoding: .utf8) } else { problems.forEach { print($0) } }
@@ -18,7 +19,9 @@ func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool 
     }
     try process.run()
     process.waitUntilExit()
-    return process.terminationStatus == 0
+    guard process.terminationStatus == 0 else { return false }
+    code?.keep(for: project, code2cad: code2cad)
+    return true
 }
 
 // builds what all projects share, so the first one opened doesn't wait for it: `make install` asks
