@@ -506,9 +506,9 @@ sizeNames = influence({
   model: () => [
     ...(shown.report?.values ?? []).map(v => {
       const n = inputs.get(v.key)?.number.value ?? v.value;
-      return { key: v.key, name: v.field, says: v.label, group: v.group, tint: layerOf(v.key)?.shown, value: v.toggle ? (Number(n) ? 'on' : 'off') : String(+Number(n).toFixed(3)) };
+      return { key: v.key, name: v.field, says: v.label, group: v.group, tint: layerOf(v.key)?.shown, built: v.toggle ? undefined : Number(v.value), value: v.toggle ? (Number(n) ? 'on' : 'off') : String(+Number(n).toFixed(3)) };
     }),
-    ...(shown.report?.constants ?? []).map(c => ({ key: c.key, name: c.field, group: c.group, value: String(+(pulled?.key === c.key ? pulled.value : writtenNow(c)).toFixed(6)), constant: c })),
+    ...(shown.report?.constants ?? []).map(c => ({ key: c.key, name: c.field, group: c.group, built: c.value, value: String(+(pulled?.key === c.key ? pulled.value : writtenNow(c)).toFixed(6)), constant: c })),
     // the requirements that drive the shape; the others are shown where they were measured, see drawRequirements
     ...needs.filter(r => !r.check).map(r => ({ key: `need:${r.key}`, name: r.label, group: r.group, value: mmText(r.value), constant: { ...r, field: r.key }, need: r })),
   ],

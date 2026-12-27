@@ -50,6 +50,68 @@ export function spots(shapes) {
   });
 }
 
+// The whole length a size stands for, through one of its places: a width from one side to the other, a radius from the middle
+// to the round surface, a height from where it starts. undefined when the surface doesn't go out as far as the size grows, or half of that
+// on both sides, as with an angle or a number of teeth. value: the size when the shapes were made.
+// { out, both, long, feet }: `both` when the two ends move, feet: [{ at, side, clear }], places to draw it from: a corner of the
+// surface, with the way that leads off the shape there, and how many mm further the shape goes that way, for a line past all of it
+export function span(shapes, { part, at, out, rate }, value) {
+  const both = Math.abs(Math.abs(rate) - 0.5) < 0.012;
+  if (!(value > 0) || !(both || Math.abs(Math.abs(rate) - 1) < 0.024)) return;
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit = a => { const long = Math.hypot(...a) || 1; return a.map(v => v / long); };
+  // two ways across it, one of them level
+  let u = Math.abs(out[2]) > 0.9 ? unit(cross([0, 1, 0], out)) : unit(cross([0, 0, 1], out)), v = cross(out, u);
+  const depth = dot(at, out), other = depth - Math.sign(rate) * value, near = 0.1 + 0.012 * value;
+  const surface = [], bends = [], corners = [];
+  let opposite = false;
+  for (const { name, positions: p, rates } of shapes) {
+    if (name !== part) continue;
+    for (let i = 0; i + 8 < p.length; i += 9) {
+      corners.push([p[i], p[i + 1], p[i + 2]]);
+      const has = rates?.[i / 9];
+      if (!(Math.abs(has - rate) < 0.03)) continue;
+      const a = [p[i], p[i + 1], p[i + 2]], b = [p[i + 3], p[i + 4], p[i + 5]], c = [p[i + 6], p[i + 7], p[i + 8]];
+      const n = unit(cross(b.map((x, k) => x - a[k]), c.map((x, k) => x - a[k]))), faces = dot(n, out), deep = (dot(a, out) + dot(b, out) + dot(c, out)) / 3;
+      if (faces > 0.99 && Math.abs(deep - depth) < near) surface.push({ n, corners: [a, b, c] });
+      else if (faces < -0.98 && Math.abs(deep - other) < near + 0.02 * value) opposite = true;
+      else if (faces > 0.7 && faces < 0.95 && Math.abs(deep - depth) < value) bends.push(unit(n.map((x, k) => x - faces * out[k])));
+    }
+  }
+  if (both && !opposite) return;
+  const feet = [], past = (at, side) => corners.reduce((most, c) => Math.max(most, dot(c, side)), -Infinity) - dot(at, side);
+  // beside the surface, and past the shape where it goes further
+  const add = (at, side) => {
+    feet.push({ at, side, clear: 0 });
+    const clear = past(at, side);
+    if (clear > 0.5 && clear < 1.5 * value) feet.push({ at, side, clear });
+  };
+  if (bends.length) {  // round: through its middle, at one end of it. A ball has no ends
+    if (bends.every(b => Math.abs(dot(b, bends[0])) > 0.99)) {
+      [u, v] = [bends[0], unit(cross(out, bends[0]))];
+      const flat = surface.filter(t => dot(t.n, out) > 0.9999).flatMap(t => t.corners).filter(c => Math.abs(dot(c, u) - dot(at, u)) < 0.3 * value);
+      if (flat.length) {
+        const [us, vs] = [u, v].map(w => flat.map(c => dot(c, w))), middle = (Math.min(...us) + Math.max(...us)) / 2;
+        for (const [end, side] of [[Math.min(...vs), -1], [Math.max(...vs), 1]]) {
+          const at = [0, 1, 2].map(k => out[k] * depth + u[k] * middle + v[k] * end);
+          add(at, v.map(x => x * side));
+          // a thick round is in the way of its own middle: in front of it, and behind
+          if (both && rate > 0) for (const way of [u, u.map(x => -x)]) feet.push({ at, side: way, clear: Math.max(value / 2, past(at, way)) });
+        }
+      }
+    }
+  } else {  // flat: at its corners
+    for (const [x, y] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const side = unit(u.map((_, k) => x * u[k] + y * v[k]));
+      let best, most = -Infinity;
+      for (const { corners } of surface) for (const c of corners) if (dot(c, side) > most) [best, most] = [c, dot(c, side)];
+      if (best) add(best, side);
+    }
+  }
+  if (!feet.length) feet.push({ at, side: [0, 0, 0], clear: 0 });
+  return { out, both, long: value, feet };
+}
+
 // whether one of the triangles is at this point, and faces the same way if that is given: a round surface's are a little off it
 export function covers(p, at, out) {
   const v = k => [p[k] - at[0], p[k + 1] - at[1], p[k + 2] - at[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -130,15 +192,15 @@ export function influence(ctx) {
     return item;
   }
 
-  // an arrow at the dot, along the way the surface goes: pulled, the size follows
+  // an arrow along the whole size, or a short one at the dot where that can't be drawn: pulled, the size follows
   function makeGrip(item) {
     const { grip } = item;
     grip.setAttribute('class', 'grip');
     grip.style.display = 'none';
-    for (const [name, d] of [['reach', 'M-24 0H24'], ['arrow', 'M-20 0H20M-20 0l6-5M-20 0l6 5M20 0l-6-5M20 0l-6 5']]) {
-      const path = svg('path');
+    item.paths = {};
+    for (const name of ['reach', 'ends', 'arrow', 'heads']) {
+      const path = item.paths[name] = svg('path');
       path.setAttribute('class', name);
-      path.setAttribute('d', d);
       grip.append(path);
     }
     grip.onpointerenter = () => item.label.onpointerenter();
@@ -146,8 +208,12 @@ export function influence(ctx) {
     grip.onpointerdown = e => {
       if (e.button || !item.spot?.rate) return;
       e.preventDefault();
-      const start = world(item.spot), { rate } = item.spot, tip = world({ ...item.spot, at: item.spot.at.map((v, k) => v + item.spot.out[k]) });
-      const out = tip.sub(start).normalize();
+      const whole = item.whole, start = whole ? whole.tip.clone() : world(item.spot), out = wayOf(item.spot, item.spot.out);
+      let { rate } = item.spot;
+      if (whole) {  // by the end that was taken: with both moving, the other one goes the other way
+        const away = p => { const [x, y] = onScreen(p), r = ctx.canvas.getBoundingClientRect(); return Math.hypot(e.clientX - r.left - x, e.clientY - r.top - y); };
+        if (item.span.both && away(whole.start) < away(whole.tip)) { start.copy(whole.start); rate = -rate; }
+      }
       // how far out along the surface's way the pointer is
       const along = e => {
         const r = ctx.canvas.getBoundingClientRect(), ray = new THREE.Raycaster();
@@ -172,7 +238,6 @@ export function influence(ctx) {
         const next = Math.min(pull.max, Math.max(pull.min, +(Math.round(wanted / step) * step).toFixed(6)));
         if (next === value) return;
         value = next;
-        item.shift = (value - pull.from) * rate;
         pull.to(value);
         ctx.redraw();
       };
@@ -181,7 +246,6 @@ export function influence(ctx) {
         removeEventListener('keydown', key, true);
         layer.classList.remove('pulling');
         item.pulling = false;
-        if (!keep) item.shift = 0;
         item.label.onpointerleave();
         pull.end(keep);
         ctx.redraw();
@@ -195,11 +259,105 @@ export function influence(ctx) {
   }
   // the way of a surface on the screen, a pixel long, and how much of it the eye sees: 0 when it comes straight at it
   function across(item) {
-    const { width, height } = ctx.canvas.getBoundingClientRect(), a = world(item.spot), b = world({ ...item.spot, at: item.spot.at.map((v, k) => v + item.spot.out[k]) });
-    if (!a || !b) return [0, 0, 0];
-    const sideways = b.clone().sub(a).cross(a.clone().sub(ctx.camera.position).normalize()).length();
-    const [p, q] = [a, b].map(v => v.clone().project(ctx.camera)), dx = (q.x - p.x) / 2 * width, dy = -(q.y - p.y) / 2 * height, long = Math.hypot(dx, dy) || 1;
+    const a = world(item.spot), way = a && wayOf(item.spot, item.spot.out);
+    if (!a) return [0, 0, 0];
+    const sideways = way.clone().cross(a.clone().sub(ctx.camera.position).normalize()).length();
+    const p = onScreen(a), q = onScreen(a.add(way)), dx = q[0] - p[0], dy = q[1] - p[1], long = Math.hypot(dx, dy) || 1;
     return [dx / long, dy / long, sideways];
+  }
+  const onScreen = p => { const { width, height } = ctx.canvas.getBoundingClientRect(), v = p.clone().project(ctx.camera); return [(v.x + 1) / 2 * width, (1 - v.y) / 2 * height]; };
+  // a way of a part, in the scene
+  const wayOf = (s, way) => world({ part: s.part, at: way }).sub(world({ part: s.part, at: [0, 0, 0] }));
+  // one pixel there, in mm
+  const pixel = at => 2 * ctx.camera.position.distanceTo(at) * Math.tan(THREE.MathUtils.degToRad(ctx.camera.fov / 2)) / (ctx.canvas.clientHeight || 1);
+  // how far the surface has gone since it was found there, with the size as it is now
+  const gone = (item, s) => s.rate && Number.isFinite(s.from) && Number.isFinite(+item.value) ? (item.value - s.from) * s.rate : 0;
+
+  // the whole size in the scene, from `start` to `tip`, a little beside the shape: further off for one that has another in its place
+  function lay(item, s, span, foot, row = 0) {
+    if (!ctx.root(s.part)) return;
+    const out = wayOf(s, span.out), side = wayOf(s, foot.side), shift = gone(item, s);
+    const long = span.long + shift / s.rate, back = out.clone().multiplyScalar(-Math.sign(s.rate) * long);
+    const corner = world({ part: s.part, at: foot.at }).addScaledVector(out, shift), px = pixel(corner), off = side.lengthSq() ? foot.clear + (18 + 20 * row) * px : 0;
+    const tip = corner.clone().addScaledVector(side, off);
+    return { tip, start: tip.clone().add(back), corner, back, side, off, px };
+  }
+  const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const shortest = 44;  // pixels: a size smaller than that on the screen has the short arrow
+  function drawWhole(item) {
+    const { tip, start, corner, back, side, off, px } = item.whole, { paths } = item;
+    const text = p => onScreen(p).map(v => v.toFixed(1)).join(' '), line = (a, b) => `M${text(a)}L${text(b)}`;
+    // the heads are cones seen from the camera: shorter as they turn towards it
+    const way = back.clone().normalize(), wide = way.clone().cross(tip.clone().sub(ctx.camera.position)).normalize().multiplyScalar(4.5 * px);
+    const head = (end, way) => { const base = end.clone().addScaledVector(way, 13 * px); return `M${text(end)}L${text(base.clone().add(wide))}L${text(base.sub(wide))}Z`; };
+    const inward = 10 * px;  // the line stops within the heads, or its end would be blunt
+    paths.arrow.setAttribute('d', line(tip.clone().addScaledVector(way, inward), start.clone().addScaledVector(way, -inward)));
+    paths.heads.setAttribute('d', head(tip, way) + head(start, way.clone().negate()));
+    paths.ends.setAttribute('d', off ? [corner, corner.clone().add(back)].map(c => line(c.clone().addScaledVector(side, 3 * px), c.clone().addScaledVector(side, off + 6 * px))).join('') : '');
+    paths.reach.setAttribute('d', line(tip, start));
+    item.grip.removeAttribute('transform');
+  }
+  function drawShort(item, at, x, y) {
+    const { paths } = item;
+    paths.reach.setAttribute('d', 'M-24 0H24');
+    paths.arrow.setAttribute('d', 'M-20 0H20M-20 0l6-5M-20 0l6 5M20 0l-6-5M20 0l-6 5');
+    paths.heads.setAttribute('d', '');
+    paths.ends.setAttribute('d', '');
+    item.grip.setAttribute('transform', `translate(${at[0].toFixed(1)} ${at[1].toFixed(1)}) rotate(${(Math.atan2(y, x) * 180 / Math.PI).toFixed(1)})`);
+  }
+
+  // where the whole size is seen best: { s, span, foot }, long on the screen, not behind the shape, and beside it sooner than over it
+  async function measure(item, breathe) {
+    const { width, height } = ctx.canvas.getBoundingClientRect(), size = ctx.size(), middle = onScreen(size.getCenter(new THREE.Vector3())), all = [], had = new Set();
+    for (const s of item.spots ?? []) {
+      if (!s.rate) continue;
+      if (!('span' in s)) {
+        if (!await breathe()) return;
+        s.span = span(item.shapes, s, s.from);
+      }
+      if (!s.span) continue;
+      for (const foot of s.span.feet) {
+        const key = values => values.map(v => v.toFixed?.(1) ?? v).join(), id = key([s.part, foot.clear > 0, ...foot.side, ...s.out]), place = key([id, ...foot.at]);
+        if (had.has(place)) continue;
+        had.add(place);
+        const laid = lay(item, s, s.span, foot);
+        if (!laid) continue;
+        const [a, b] = [onScreen(laid.tip), onScreen(laid.start)], long = far(a, b);
+        if (long < shortest || [a, b].some(([x, y]) => x < 8 || x > width - 8 || y < 8 || y > height - 8)) continue;
+        const beside = Math.min(1, far([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], middle) / (height / 2));
+        // the one it has stays while it is about as good
+        const same = item.best?.id === id;
+        all.push({ id, s, span: s.span, foot, laid, score: long * (1 + 0.6 * beside) * (!laid.off ? 0.4 : foot.clear ? 0.7 : 1) * (same ? 1.5 : 1) });
+      }
+    }
+    let best;
+    for (const one of all.sort((a, b) => b.score - a.score).slice(0, 24)) {
+      if (best && best.score >= one.score) break;
+      let seen = 0;
+      for (const t of [0.03, 0.35, 0.65, 0.97]) {
+        if (!await breathe()) return;
+        if (ctx.sees(one.laid.tip.clone().lerp(one.laid.start, t))) seen++;
+      }
+      one.score *= 0.1 + 0.9 * seen / 4;
+      if (seen > 1 && !(best?.score >= one.score)) best = one;
+    }
+    return best;
+  }
+  // sizes along the same line go beside each other
+  function rows(chosen) {
+    const lines = [];
+    for (const c of chosen) {
+      if (!c.best) continue;
+      const { s, span, foot } = c.best;
+      for (c.best.row = 0; ; c.best.row++) {
+        const laid = lay(c.item, s, span, foot, c.best.row), a = onScreen(laid.tip), b = onScreen(laid.start), long = far(a, b) || 1, way = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+        const along = p => (p[0] - a[0]) * way[0] + (p[1] - a[1]) * way[1], beside = p => Math.abs((p[0] - a[0]) * way[1] - (p[1] - a[1]) * way[0]);
+        const taken = lines.some(([p, q]) => beside(p) < 12 && beside(q) < 12 && Math.max(along(p), along(q)) > 4 && Math.min(along(p), along(q)) < long - 4);
+        if (taken && c.best.row < 4 && foot.side.some(v => v)) continue;
+        lines.push([a, b]);
+        break;
+      }
+    }
   }
 
   // one after the other, the server builds the next ones meanwhile
@@ -223,7 +381,7 @@ export function influence(ctx) {
           continue;
         }
         refused = 0;
-        Object.assign(next, { found: true, error: result.error, shapes: result.parts ?? [], fresh: true });
+        Object.assign(next, { found: true, error: result.error, shapes: result.parts ?? [], from: ctx.model().find(m => m.key === next.key)?.built });
         // choosing looks through all that was found: not after each when they come at once, as an example's do
         if (asked(next)) { if (performance.now() - chose > 400) choose(); else late = true; }
         wanted?.();
@@ -239,8 +397,7 @@ export function influence(ctx) {
     late = false;
     const known = [...items.values()].filter(i => i.shapes && asked(i));
     const all = spots(known.map(i => i.shapes.filter(s => !part || s.name === part)));
-    known.forEach((item, i) => { item.spots = all[i]; });
-    for (const item of known) if (item.fresh) { item.fresh = false; item.shift = 0; }
+    known.forEach((item, i) => { item.spots = all[i].map(s => ({ ...s, from: item.from })); });
     see();
     ctx.redraw();
     chose = performance.now();
@@ -269,6 +426,12 @@ export function influence(ctx) {
       if (!still()) return;
       const { width, height } = ctx.canvas.getBoundingClientRect(), chosen = [];
       let since = performance.now();
+      const breathe = async () => {
+        if (performance.now() - since <= 5) return true;
+        await wait(0);
+        since = performance.now();
+        return still();
+      };
       for (const item of [...items.values()].filter(asked)) {
         // clear of the edges, where the labels go when the model fills the view, sooner than anywhere on the screen
         const inView = (s, edge) => {
@@ -280,16 +443,15 @@ export function influence(ctx) {
         const order = [...middle.filter(s => s === item.spot), ...middle.filter(s => s !== item.spot), ...edges];
         let seen;
         for (const s of order) {
-          if (performance.now() - since > 5) {
-            await wait(0);
-            if (!still()) return;
-            since = performance.now();
-          }
+          if (!await breathe()) return;
           if (ctx.sees(world(s).add(new THREE.Vector3(...s.out).multiplyScalar(0.05)))) { seen = s; break; }
         }
-        chosen.push([item, seen ?? order[0] ?? all.find(s => world(s)), !seen]);
+        const best = ctx.pulls(item.key) ? await measure(item, breathe) : undefined;
+        if (!still()) return;
+        chosen.push({ item, best, spot: best?.s ?? seen ?? order[0] ?? all.find(s => world(s)), behind: !best && !seen });
       }
-      for (const [item, spot, behind] of chosen) Object.assign(item, { spot, behind });
+      rows(chosen);
+      for (const { item, best, spot, behind } of chosen) Object.assign(item, { best, span: best?.span, spot, behind });
       // a wall is measured from one side to the other, and either can be the one in sight
       for (const m of marks) {
         const seen = m.points.find(p => ctx.sees(p));
@@ -305,9 +467,8 @@ export function influence(ctx) {
     const view = [...ctx.camera.matrixWorldInverse.elements, ...ctx.camera.projectionMatrix.elements, ...[...items.values()].flatMap(i => i.spots?.[0] && world(i.spots[0])?.toArray() || [])].map(v => v.toFixed(3)).join();
     if (view !== looked) { looked = view; see(); }
     const { width, height } = ctx.canvas.getBoundingClientRect(), box = ctx.main.getBoundingClientRect();
-    const onScreen = p => { const v = p.clone().project(ctx.camera); return [(v.x + 1) / 2 * width, (1 - v.y) / 2 * height]; };
     const size = ctx.size(), corners = [0, 1, 2, 3, 4, 5, 6, 7].map(i => onScreen(new THREE.Vector3(i & 1 ? size.max.x : size.min.x, i & 2 ? size.max.y : size.min.y, i & 4 ? size.max.z : size.min.z)));
-    const [left, right] = [Math.min(...corners.map(c => c[0])), Math.max(...corners.map(c => c[0]))];
+    let [left, right] = [Math.min(...corners.map(c => c[0])), Math.max(...corners.map(c => c[0]))];
     const shown = [];
     for (const mark of marks) {
       const at = onScreen(mark.at), on = ctx.together() && at[0] > -20 && at[0] < width + 20 && at[1] > -20 && at[1] < height + 20;
@@ -318,15 +479,26 @@ export function influence(ctx) {
       shown.push({ item: mark, at });
     }
     for (const item of items.values()) {
-      // while it is pulled, and until it is built, where the surface has gone
-      const p = asked(item) && item.spot && world(item.shift ? { ...item.spot, at: item.spot.at.map((v, k) => v + item.spot.out[k] * item.shift) } : item.spot), at = p && onScreen(p);
+      // where the surface has gone, until it is built with the size as it is now
+      const shift = item.spot && gone(item, item.spot), p = asked(item) && item.spot && world({ ...item.spot, at: item.spot.at.map((v, k) => v + item.spot.out[k] * shift) });
+      let at = p && onScreen(p);
+      // the whole size, with its name's line to the middle of it
+      item.whole = p && item.best ? lay(item, item.spot, item.best.span, item.best.foot, item.best.row) : undefined;
+      if (item.whole) {
+        const a = onScreen(item.whole.tip), b = onScreen(item.whole.start), middle = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        if ((far(a, b) < shortest && !item.pulling) || middle[0] < 0 || middle[0] > width || middle[1] < 0 || middle[1] > height) item.whole = undefined;
+        else {
+          at = middle;
+          [left, right] = [Math.min(left, a[0] + 16, b[0] + 16), Math.max(right, a[0] - 16, b[0] - 16)];  // the names go beside the arrows too
+        }
+      }
       const on = !!at && at[0] > -20 && at[0] < width + 20 && at[1] > -20 && at[1] < height + 20;
       item.label.hidden = !on;
       item.line.style.display = item.dot.style.display = on ? '' : 'none';
       const [x, y, sideways] = on && item.spot.rate && !item.behind && ctx.pulls(item.key) ? across(item) : [0, 0, 0];
-      const grips = sideways > 0.2 || item.pulling;
+      const grips = on && !!item.whole || sideways > 0.2 || item.pulling;
       item.grip.style.display = grips ? '' : 'none';
-      if (grips) item.grip.setAttribute('transform', `translate(${at[0].toFixed(1)} ${at[1].toFixed(1)}) rotate(${(Math.atan2(y, x) * 180 / Math.PI).toFixed(1)})`);
+      if (grips) { if (item.whole) drawWhole(item); else drawShort(item, at, x, y); }
       if (!on) continue;
       item.width ??= item.label.offsetWidth;
       shown.push({ item, at });

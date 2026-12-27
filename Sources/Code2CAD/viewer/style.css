@@ -287,7 +287,10 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 #names .grip path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 #names .grip .reach { stroke: transparent; stroke-width: 20; }
 #names .grip .arrow { stroke: var(--side); stroke-width: 2.5; paint-order: stroke; filter: drop-shadow(0 0 1px var(--bg)) drop-shadow(0 0 1px var(--bg)); }
-#names .grip:is(.on, :hover) .arrow { stroke: #e5177b; }
+#names .grip .heads { fill: var(--side); filter: drop-shadow(0 0 1px var(--bg)) drop-shadow(0 0 1px var(--bg)); }
+#names .grip .ends { stroke: var(--side); stroke-width: 1; opacity: .7; pointer-events: none; }
+#names .grip:is(.on, :hover) :is(.arrow, .ends) { stroke: #e5177b; }
+#names .grip:is(.on, :hover) .heads { fill: #e5177b; }
 #names[data-on] .grip:not(.on) { opacity: .25; }
 #names.pulling .grip { cursor: grabbing; }
 #made { position: absolute; z-index: 2; bottom: 14px; left: 14px; max-width: calc(100% - 170px); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px; border: 1px solid var(--line); border-left: 3px solid #e5177b; border-radius: 10px; background: var(--panel); backdrop-filter: blur(12px); box-shadow: var(--shadow); font-size: 12.5px; }
