@@ -4,7 +4,7 @@ class Code2cad < Formula
   license "MIT"
   head "https://github.com/letCAD/Studio.git", branch: "main"
 
-  depends_on xcode: ["16.3", :build]
+  depends_on xcode: ["26.0", :build]
   depends_on :macos
 
   def install
@@ -22,7 +22,7 @@ class Code2cad < Formula
 
   def caveats
     <<~EOS
-      letcad compiles the project you open, so it needs Swift 6.1 or later (Xcode 16.3 or its command line tools).
+      letcad compiles the project you open, so it needs Swift 6.2 or later (Xcode 26 or its command line tools).
     EOS
   end
 

@@ -47,10 +47,42 @@ func makeExamples(_ folder: URL) throws -> Never {
         try picture.write(to: root.appendingPathComponent("picture.png"))
         try tell(program.path, [project.module, project.root.path, code2cad.path, "changes"], in: project.folder)  // the longest step
     }
+    try addLicences(to: whole, checkouts: package.appendingPathComponent(".build/checkouts"))
     let archive = folder.appendingPathComponent(ReadyExamples.archive(version))
     try tell("tar", ["-cJf", archive.path, "-C", whole.path, "."])
     print(archive.path)
     exit(0)
+}
+
+// OpenCascade and the others are in the program, and their licences ask for their text and source to go with it
+private func addLicences(to whole: URL, checkouts: URL) throws {
+    let folder = whole.appendingPathComponent("licences"), occtswift = checkouts.appendingPathComponent("OCCTSwift")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for (name, file) in [
+        ("letCAD Studio.txt", code2cad.appendingPathComponent("LICENSE")),
+        ("letCAD.txt", checkouts.appendingPathComponent("letCAD/LICENSE")),
+        ("LGPL 2.1, OCCTSwift and Open CASCADE.txt", occtswift.appendingPathComponent("LICENSE")),
+        ("Open CASCADE exception.md", occtswift.appendingPathComponent("OCCT_LGPL_EXCEPTION.md")),
+        ("RapidJSON.txt", code2cad.appendingPathComponent("docs/licences/RapidJSON.txt")),
+    ] { try FileManager.default.copyItem(at: file, to: folder.appendingPathComponent(name)) }
+    func revision(_ folder: URL) throws -> String {
+        guard let found = ReadyExamples.git(["rev-parse", "HEAD"], in: folder) else { throw ConfigError("No git revision of \(folder.path)") }
+        return found
+    }
+    try """
+    The program studio-examples makes use of Open CASCADE Technology and OCCTSwift. Both are under the GNU LGPL 2.1, Open
+    CASCADE with an exception, and their copyright stays with their authors. letCAD Studio and letCAD are under the MIT licence,
+    and so is RapidJSON, which Open CASCADE has in it.
+
+    What it was made from:
+    - Open CASCADE Technology 8.0.2, with its patches: OCCT-V8_0_2-source.tar.gz in https://github.com/letCAD/OCCTSwift/releases/tag/kernel-8.0.2-c2
+    - OCCTSwift: https://github.com/letCAD/OCCTSwift/tree/\(revision(occtswift))
+    - letCAD: https://github.com/letCAD/letCAD/tree/\(revision(checkouts.appendingPathComponent("letCAD")))
+    - letCAD Studio: https://github.com/letCAD/Studio/tree/\(revision(code2cad))
+
+    To make it again, also with a changed Open CASCADE or OCCTSwift, run `letcad make-examples <folder>` in a clone of Studio.
+
+    """.write(to: folder.appendingPathComponent("README.txt"), atomically: true, encoding: .utf8)
 }
 
 private func tell(_ program: String, _ arguments: [String], in folder: URL? = nil) throws {
