@@ -336,7 +336,7 @@ export function influence(ctx) {
       item.width ??= item.label.offsetWidth;
       shown.push({ item, at });
     }
-    // while one is pointed at they all stay where they are, or it could go from under the pointer: the hint takes room, and sizes are still found
+    // while one is pointed at they all stay where they are, or it could go from under the pointer: sizes are still being found
     const seenFrom = [...ctx.camera.matrixWorldInverse.elements, ...ctx.camera.projectionMatrix.elements].map(v => v.toFixed(3)).concat(width, height).join();
     if ('on' in layer.dataset && seenFrom === laid) {
       for (const { item, at } of shown) {
@@ -347,7 +347,7 @@ export function influence(ctx) {
     laid = seenFrom;
     for (const item of [...items.values(), ...marks]) item.put = undefined;
     const step = 28;
-    const panels = [...ctx.main.querySelectorAll('#layers, #tools, #cube, #toggle-drawn, #timing, #result, #hint')].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
+    const panels = [...ctx.main.querySelectorAll('#layers, #tools, #cube, #toggle-drawn, #timing, #result')].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
       .map(r => ({ x: r.left - box.left, y: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top }));
     // the icons down the left side, which the labels stay beside
     const strip = Math.max(0, ...[...ctx.main.querySelectorAll('#shapes, #influence')].map(e => e.getBoundingClientRect()).filter(r => r.width).map(r => r.right - box.left));
@@ -439,7 +439,6 @@ export function influence(ctx) {
       see();
       ctx.redraw();
     },
-    pointed: () => [...items.values()].find(i => i.label.classList.contains('on') && !i.label.hidden)?.label,  // the label pointed at
     constants: () => on.constants,
     // the sizes that change the surface at a point of a part, told again as they are found: tell({ items, edges, left }).
     // `edges` move only what is round it, found at `rim`, points on its edges. Without a part it stops

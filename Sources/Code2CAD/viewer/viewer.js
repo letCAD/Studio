@@ -413,7 +413,6 @@ async function findChanges() {
   drawMarks();
   if (!id || found.has(id) || !shown.changes && (building === 'code' || building === 'draft')) return;
   const mine = asking = {};
-  drawHint();
   const result = await compareModels(size).catch(() => undefined);
   if (result) found.set(id, result);
   if (found.size > 400) found.delete(found.keys().next().value);
@@ -452,24 +451,6 @@ function drawMarks() {
   pointing = parts.length > 0;
   for (const m of marks) m.clippingPlanes = $('axis').value ? [plane] : null;
   drawSelection();
-  drawHint();
-}
-
-function drawHint() {
-  const result = found.get(asked);
-  const label = [...shown.report?.values ?? [], ...shown.report?.constants ?? []].find(v => v.key === size)?.label;
-  $('hint').hidden = !label;
-  if (!label) return;
-  const labels = [...new Set((result?.parts ?? []).map(c => pieces.find(p => p.name === c.name)?.group.label).filter(Boolean))];
-  $('hint').replaceChildren(Object.assign(document.createElement('strong'), { textContent: label }),
-    !result ? 'Finding what it changes…' : result.error ?? (!labels.length ? "Doesn't change the shape right now"
-      : `${result.parts[0].moves ? 'Moves' : 'Changes'}: ${labels.join(', ')}`));
-  // above the name pointed at on the model, where it would cover it
-  $('hint').style.bottom = '';
-  const name = sizeNames?.pointed()?.getBoundingClientRect(), box = $('hint').getBoundingClientRect();
-  if (name && name.left < box.right && name.right > box.left && name.top < box.bottom && name.bottom > box.top) {
-    $('hint').style.bottom = `${document.querySelector('main').getBoundingClientRect().bottom - name.top + 8}px`;
-  }
 }
 
 // the constants and variables on the model, each where it changes it (see influence.js)
@@ -1718,11 +1699,9 @@ function drawTiming() {
     }
   }
   $('timing').querySelector('ol').replaceChildren(...rows);
-  document.querySelector('main').style.setProperty('--timing-height', `${$('timing').offsetHeight + 14}px`);
 }
 $('timing').querySelector('header button').onclick = () => {
   $('timing').hidden = true;
-  document.querySelector('main').style.removeProperty('--timing-height');
 };
 
 let waiting = false; // a rebuild that could not reach the builder
