@@ -1699,11 +1699,9 @@ function drawTiming() {
     }
   }
   $('timing').querySelector('ol').replaceChildren(...rows);
-  document.querySelector('main').style.setProperty('--timing-height', `${$('timing').offsetHeight + 14}px`);
 }
 $('timing').querySelector('header button').onclick = () => {
   $('timing').hidden = true;
-  document.querySelector('main').style.removeProperty('--timing-height');
 };
 
 let waiting = false; // a rebuild that could not reach the builder
