@@ -1101,13 +1101,13 @@ const inField = e => e.target.closest('#code, textarea, select, [contenteditable
 // a button clicked with the mouse doesn't keep the focus while a shape tool is on, or Enter would press it again instead of applying
 addEventListener('click', e => { if (e.detail && (bevel.on() || hole.on())) e.target.closest('main button')?.blur(); });
 // the same as a click on their buttons
-const shapeKeys = { c: 'chamfer', f: 'fillet', h: 'hollow' };
+const shapeKeys = { c: '[data-bevel=chamfer]', f: '[data-bevel=fillet]', h: '[data-bevel=hollow]', m: '[data-move]' };
 addEventListener('keydown', e => {
   const tool = shapeKeys[e.key.toLowerCase()];
   if (!tool || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || editing || inField(e)) return;
   if (!pieces.length || document.querySelector('dialog[open], .menu:not([hidden])')) return;
   e.preventDefault();
-  document.querySelector(`[data-bevel=${tool}]`).click();
+  document.querySelector(tool).click();
 });
 addEventListener('keydown', e => {
   if (!['Delete', 'Backspace'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || !selected || editing) return;
