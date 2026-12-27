@@ -27,6 +27,18 @@ private struct TwoBoxes: Design {
         FileManager.default.fileExists(atPath: out.appendingPathComponent(file).path)
     }
 
+    // so git sees no change when there is none
+    @Test func thePrebuiltModelIsTheSameEachTime() throws {
+        let (out, first) = try built(draft: false), (again, second) = try built(draft: false)
+        defer { for folder in [out, again] { try? FileManager.default.removeItem(at: folder) } }
+        #expect(first.id != second.id)
+        #expect(try first.prebuilt() == second.prebuilt())
+        #expect(first.shownFiles.sorted() == ["edges/base.json", "edges/lid.json", "edges/reference/board.json", "stl/base.stl", "stl/lid.stl", "stl/reference/board.stl"])
+        for file in first.shownFiles { #expect(try Data(contentsOf: out.appendingPathComponent(file)) == Data(contentsOf: again.appendingPathComponent(file)), "\(file)") }
+        let read = try JSONDecoder().decode(Code2CAD.Report.self, from: first.prebuilt())
+        #expect(read.parts.map(\.name) == ["lid", "base"] && !read.draft)
+    }
+
     @Test func stlAndStepGoInTheirOwnFolders() throws {
         let (out, report) = try built(draft: false)
         defer { try? FileManager.default.removeItem(at: out) }

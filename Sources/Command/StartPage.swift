@@ -29,6 +29,7 @@ final class StartPage: @unchecked Sendable {
     private var opening: Project?  // being compiled
     private var ready: ReadyExamples.Example?  // that one needs no compile
     private var changed = false  // nor does that one yet: its viewer does it, with the last model to look at
+    private var uncompiled: URL?  // nor that one, which has a prebuilt folder to look at
     private var error: String?
     private var top: URL?  // the folder opened, whose models are offered
     private let first: String?
@@ -78,7 +79,7 @@ final class StartPage: @unchecked Sendable {
             case .failed(let error): print("FAILED: port \(port), \(error)"); exit(1)
             case .cancelled:  // the port is free now
                 if let top, isInside(opening!.folder, top) { setenv("CODE2CAD_TOP", top.path, 1) } else { unsetenv("CODE2CAD_TOP") }
-                startRunner(opening!, ["view", "\(port)", "--no-open", keepPort] + (changed ? [CompiledCode.changedFlag] : []), ready: ready)
+                startRunner(opening!, ["view", "\(port)", "--no-open", keepPort] + (changed ? [CompiledCode.changedFlag] : []), ready: ready, viewer: uncompiled)
             default: break
             }
         }
@@ -139,7 +140,12 @@ final class StartPage: @unchecked Sendable {
                     changed = true
                     listener?.cancel()
                 }
-            case .unknown: break
+            case .unknown:
+                guard let found = Prebuilt.viewer(for: project, code2cad: code2cad) else { break }
+                return queue.async { [self] in
+                    uncompiled = found
+                    listener?.cancel()
+                }
             }
             let done = (try? compile(project, code2cad: code2cad, log: log)) ?? false
             let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""

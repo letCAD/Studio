@@ -4,7 +4,8 @@ import Thumbnails
 
 let usage = """
     letcad [view] [project] [port] [--no-open]   shows the project in the browser; outside a project, a page to choose one, or start a new one
-    letcad build [project] [folder] [--params file] [--draft]   writes 3MF, STL and STEP files to folder, project/out by default
+    letcad build [project] [folder] [--params file] [--draft] [--prebuilt]   writes 3MF, STL and STEP files to folder, project/out by default.
+        --prebuilt also keeps its shapes in project/prebuilt, to commit: the model is there at once when somebody opens it first
     A project is a folder or file inside a Swift package with a Model struct. A package can hold several:
     each in its own target folder with its own code2cad.json, sharing the package's other targets.
     """
@@ -85,6 +86,7 @@ do {
     case .same: break
     case .changed where command == "view": arguments.append(CompiledCode.changedFlag)  // the viewer compiles it, with the last model to look at
     case .changed, .unknown:
+        if command == "view", let viewer = Prebuilt.viewer(for: project, code2cad: code2cad) { startRunner(project, ["view"] + arguments, viewer: viewer) }
         print("Compiling \(project.module)…")
         guard try compile(project, code2cad: code2cad) else { exit(1) }
     }

@@ -27,9 +27,11 @@ import Testing
             try #require(CompiledCode(project)).keep(for: project, code2cad: studio)
             #expect(name(CompiledCode.state(of: project, code2cad: studio)) == "same")
             // what is built or hidden isn't its code
-            let out = project.root.appendingPathComponent("out")
-            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-            try "{}".write(to: out.appendingPathComponent("report.json"), atomically: true, encoding: .utf8)
+            for name in ["out", "prebuilt"] {
+                let built = project.root.appendingPathComponent(name)
+                try FileManager.default.createDirectory(at: built, withIntermediateDirectories: true)
+                try "{}".write(to: built.appendingPathComponent("report.json"), atomically: true, encoding: .utf8)
+            }
             #expect(name(CompiledCode.state(of: project, code2cad: studio)) == "same")
         }
     }

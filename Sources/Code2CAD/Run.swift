@@ -11,7 +11,7 @@ public func run<D: Design>(_ design: D.Type, project: String, folder: String, so
     run(design, place, code2cad: URL(fileURLWithPath: code2cad), arguments: Array(CommandLine.arguments.dropFirst()), ready: nil, numbers)
 }
 
-private func run<D: Design>(_ design: D.Type, _ place: Project, code2cad: URL, arguments given: [String], ready: ReadyExamples.Example?, _ numbers: ToldNumbers?) -> Never {
+func run<D: Design>(_ design: D.Type, _ place: Project, code2cad: URL, arguments given: [String], ready: ReadyExamples.Example?, _ numbers: ToldNumbers? = nil, compiled: Bool = true) -> Never {
     let launched = Date()
     var arguments = given
     func take(_ flag: String) -> Bool {
@@ -37,6 +37,7 @@ private func run<D: Design>(_ design: D.Type, _ place: Project, code2cad: URL, a
             guard let numbers else { throw BuildError("this program can't be told numbers") }
             numbers.tell(Dictionary(told.map { (Int($0.key) ?? -1, $0.value) }, uniquingKeysWith: { a, _ in a }))
         }
+        let prebuilt = take(Prebuilt.flag)
         let open = !take("--no-open")
         let keeps = take(keepPort)
         let last = take(CompiledCode.changedFlag) ? CompiledCode.last(of: place) : nil
@@ -45,12 +46,14 @@ private func run<D: Design>(_ design: D.Type, _ place: Project, code2cad: URL, a
             let asked = arguments.dropFirst().first.flatMap(UInt16.init) ?? 8787
             let port = keeps ? asked : viewerPort(for: place, from: asked)
             if port != asked { print("Port \(asked) shows another model, this one is on \(port)") }
-            try Server<D>(project: place, code2cad: code2cad, ready: ready, last: last, open: open, port: port, keeps: keeps).run()
+            try Server<D>(project: place, code2cad: code2cad, ready: ready, last: last, compiled: compiled, open: open, port: port, keeps: keeps).run()
         case "build":
             Messenger.setDefaultTraceLevel(.warning)
             let out = URL(fileURLWithPath: arguments.dropFirst().first ?? "out")
             let standard = try defaults.map { try D(overrides: $0, checked: false) } ?? D()
             let model = try file.map { try D(overrides: $0, on: standard) } ?? standard
+            let whole = !draft && only == nil && file == nil && defaults == nil  // the model as its code has it
+            if prebuilt, !whole { throw BuildError("\(Prebuilt.flag) keeps the exact model with the sizes in its code, so without --draft or --params") }
             let texts = place.texts(), scan = scanSizes(texts)
             let config = try Config.load(place.folder), shapes = later == nil ? nil : KeptShapes()
             var reused: ReusedParts?
@@ -78,6 +81,11 @@ private func run<D: Design>(_ design: D.Type, _ place: Project, code2cad: URL, a
             if draft, let later {
                 try FileManager.default.createDirectory(at: later, withIntermediateDirectories: true)  // tells the server the draft is done
                 report = try made(into: later, draft: false, quick: true, only: only, launched: Date())
+            }
+            // kept up to date once it's there, by what is run anyway before a commit
+            if prebuilt || (whole && !quick && Prebuilt.exists(for: place) && out.standardizedFileURL.path == place.folder.appendingPathComponent("out").path) {
+                try Prebuilt.write(report.shownFiles, report: report.prebuilt(), from: out, to: Prebuilt.folder(of: place))
+                print("prebuilt: \(Prebuilt.folder(of: place).path)")
             }
             for part in report.parts { print("\(part.name): \(mm(part.volume)) cm3") }
             for line in report.info { print(line) }

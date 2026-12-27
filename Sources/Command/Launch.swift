@@ -31,8 +31,8 @@ func prepare() -> Never {
 }
 
 // becomes the runner, which keeps this process and its terminal
-// ready: the program that has it already, when it's an example
-func startRunner(_ project: Project, _ arguments: [String], ready: ReadyExamples.Example? = nil) -> Never {
+// ready: the program that has it already, when it's an example. viewer: the one that shows its prebuilt folder, until it's compiled
+func startRunner(_ project: Project, _ arguments: [String], ready: ReadyExamples.Example? = nil, viewer: URL? = nil) -> Never {
     Recent.add(project.folder)
     FileManager.default.changeCurrentDirectoryPath(project.folder.path)
     // the viewer's Open comes back to this command
@@ -44,8 +44,9 @@ func startRunner(_ project: Project, _ arguments: [String], ready: ReadyExamples
     setenv("CODE2CAD_REFERENCES", "1", 1)  // nor `reference`
     setenv("CODE2CAD_MOVES", "1", 1)  // nor `move`
     setenv("CODE2CAD_COPIES", "1", 1)  // nor `copy`
-    let program = ready?.program ?? project.runner
-    become(program.path, (ready?.arguments(for: project, code2cad: code2cad) ?? []) + arguments)
+    let program = ready?.program ?? viewer ?? project.runner
+    let told = ready?.arguments(for: project, code2cad: code2cad) ?? (viewer == nil ? [] : Prebuilt.arguments(for: project, code2cad: code2cad))
+    become(program.path, told + arguments)
     print("FAILED: could not start \(program.path)")
     exit(1)
 }

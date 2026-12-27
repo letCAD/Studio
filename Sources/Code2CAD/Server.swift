@@ -97,6 +97,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private var waiting = false  // the next build needs the code that is being compiled
     private let ready: ReadyExamples.Example?  // this server is the program that has every example, and this one's code
     private let last: CompiledCode?  // what this program was made from, when the code has changed since
+    private let hasProgram: Bool  // false until the first compile of a model that is shown from its prebuilt folder
     private var own: Bool  // the model's own program is compiled, which an example opened ready does without at first
     private var compiled = SizeCode([:])  // what the program was made from
     private var latest = SizeCode([:])
@@ -159,9 +160,10 @@ final class Server<D: Design>: @unchecked Sendable {
         given.flatMap { isInside(project.folder, $0) ? $0 : nil } ?? root
     }
 
-    init(project: Project, code2cad: URL, ready: ReadyExamples.Example?, last: CompiledCode?, open: Bool, port: UInt16, keeps: Bool) {
+    init(project: Project, code2cad: URL, ready: ReadyExamples.Example?, last: CompiledCode?, compiled hasProgram: Bool, open: Bool, port: UInt16, keeps: Bool) {
         self.open = open
         self.last = last
+        self.hasProgram = hasProgram
         (self.ready, own) = (ready, ready == nil)
         changes = ready.flatMap { ReadyChanges(in: $0.changes) }
         viewer = code2cad.appendingPathComponent("Sources/Code2CAD/viewer")
@@ -284,18 +286,18 @@ final class Server<D: Design>: @unchecked Sendable {
                     live = previewBody(ready.original) == nil ? nil : try? liveSource(ready.original, for: project, code2cad: code2cad)
                     waiting = !latest.differsOnlyInSizes(from: compiled) && toldNumbers() == nil
                 } else {
-                    compiled = last.map { SizeCode($0.texts) } ?? latest
-                    waiting = last != nil
-                    keepProgram()
+                    compiled = hasProgram ? last.map { SizeCode($0.texts) } ?? latest : SizeCode([:])
+                    waiting = last != nil || !hasProgram
+                    if hasProgram { keepProgram() }
                 }
                 showLast()
                 refresh()
-                if last != nil { shownCurrent = false }
+                if last != nil || !hasProgram { shownCurrent = false }
                 if shown == nil || !shownCurrent || code.values.contains(where: { $0 > shown!.date }) {
                     shownCurrent = false
                     rebuild(values)
                 }
-                if ready == nil, last == nil { compileLive() } else { compile(ahead: !waiting) }  // so a change of the code finds everything but itself compiled
+                if ready == nil, last == nil, hasProgram { compileLive() } else { compile(ahead: !waiting) }  // so a change of the code finds everything but itself compiled
                 watchCode()
                 removeOthers()
             case .failed(.posix(.EADDRINUSE)) where Date() < patience, .waiting(.posix(.EADDRINUSE)) where Date() < patience:
@@ -337,6 +339,9 @@ final class Server<D: Design>: @unchecked Sendable {
             break
         }
         if found == nil, !waiting, let ready, let report = report(in: ready.shapes) { found = (ready.shapes, report, .distantPast) }  // until it's built here, with its STEP files
+        // what was built last on another computer
+        let prebuilt = Prebuilt.folder(of: project)
+        if found == nil, let report = report(in: prebuilt) { found = (prebuilt, report, modified(prebuilt.appendingPathComponent("report.json")) ?? .distantPast) }
         let kept = build.appendingPathComponent("last-\(project.module)-\(port)")
         try? files.removeItem(at: kept)
         if let found { try? files.copyItem(at: found.folder, to: kept) }  // another viewer may still show it
@@ -370,7 +375,7 @@ final class Server<D: Design>: @unchecked Sendable {
         while let file = found?.nextObject() as? URL {
             let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey])
             if values?.isDirectory == true {
-                if file.lastPathComponent == "out" { found?.skipDescendants() }
+                if builtFolders.contains(file.lastPathComponent) { found?.skipDescendants() }
             } else if let changed = values?.contentModificationDate, changed > date {
                 return true
             }
@@ -998,7 +1003,7 @@ final class Server<D: Design>: @unchecked Sendable {
         let all = FileManager.default.enumerator(at: project.folder, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey], options: [.skipsHiddenFiles])
         while let file = all?.nextObject() as? URL {
             let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
-            if file.lastPathComponent == "out" { all?.skipDescendants() }
+            if builtFolders.contains(file.lastPathComponent) { all?.skipDescendants() }
             if values?.isRegularFile == true, file.pathExtension != "swift", !["code2cad.json", "simulation.json"].contains(file.lastPathComponent) { files[file.path] = values?.contentModificationDate }
         }
         let encoder = JSONEncoder()
