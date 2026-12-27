@@ -14,13 +14,16 @@ final class StartPage: @unchecked Sendable {
         let top: Folder?  // the folder opened, when it holds several models
         let opening: String?
         let error: String?
+        let examples: [NewProject.Example]
+        let saved: String  // where new projects and copies of the examples go
+        let name: String  // a free one for a new project
     }
 
     private let queue = DispatchQueue(label: "code2cad.start")
     private let code2cad: URL
     private let port: UInt16
     private let open: Bool
-    private let viewer: URL
+    private let viewer, examples: URL
     private var listener: NWListener?
     private let patience: Date  // the port was this process's own before: it is waited for until then, not given up
     private var opening: Project?  // being compiled
@@ -28,11 +31,14 @@ final class StartPage: @unchecked Sendable {
     private var error: String?
     private var top: URL?  // the folder opened, whose models are offered
     private let first: String?
+    private lazy var recent = NewProject.recent(code2cad: code2cad)
 
     init(code2cad: URL, port: UInt16, open: Bool, from: URL? = nil, first: String? = nil, keeps: Bool = false) {
         patience = keeps ? Date() + 10 : .distantPast
         (self.code2cad, self.port, self.open, self.first) = (code2cad, port, open, first)
-        top = from?.standardizedFileURL
+        examples = code2cad.appendingPathComponent("Examples").standardizedFileURL
+        // Studio's own examples have their pictures, which open as copies. The app's icon asks for that folder
+        top = from.map(\.standardizedFileURL).flatMap { [examples] in $0.path == examples.path ? nil : $0 }
         viewer = code2cad.appendingPathComponent("Sources/Code2CAD/viewer").standardizedFileURL
     }
 
@@ -80,13 +86,20 @@ final class StartPage: @unchecked Sendable {
     }
 
     private func state() -> State {
-        State(recent: Recent.items(), top: top.flatMap { modelTree($0) }, opening: opening?.module, error: error)
+        State(recent: recent, top: top.flatMap { modelTree($0) }, opening: opening?.folder.lastPathComponent, error: error,
+              examples: NewProject.examples(in: examples), saved: NewProject.short(NewProject.folder), name: NewProject.freeName())
     }
 
     private func pick(_ connection: NWConnection) {
         DispatchQueue.global().async { [self] in
             send(connection, 200, "application/json", (try? JSONEncoder().encode(chooseFolder())) ?? Data())
         }
+    }
+
+    // a project made on this click, a copy of an example or a new one, and opened
+    private func start(_ connection: NWConnection, making: () throws -> URL) {
+        guard opening == nil else { return send(connection, 409, "text/plain", Data("Already opening a project".utf8)) }
+        do { start(try making().path, connection) } catch { send(connection, 422, "text/plain", Data("\((error as? NewProject.Problem)?.description ?? error.localizedDescription)".utf8)) }
     }
 
     // connection is nil for the model given on the command line, whose page asks /launch
@@ -109,7 +122,7 @@ final class StartPage: @unchecked Sendable {
         if let above = top, !isInside(project.folder, above) { top = nil }
         opening = project
         error = nil
-        reply(200, "application/json", (try? JSONEncoder().encode(["name": project.module])) ?? Data())
+        reply(200, "application/json", (try? JSONEncoder().encode(["name": project.folder.lastPathComponent])) ?? Data())
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("c2c-\(UUID().uuidString).txt")
         DispatchQueue.global().async { [self] in
             if let found = ReadyExamples.example(for: project, code2cad: code2cad) {
@@ -172,15 +185,25 @@ final class StartPage: @unchecked Sendable {
             }
             if opening == nil, let from = asked["top"] { top = URL(fileURLWithPath: from).standardizedFileURL }  // the viewer goes back to what it showed
             start(given, connection)
+        case ("POST", "/launch/example") where json:
+            let asked = (try? JSONDecoder().decode([String: String].self, from: body))?["name"]
+            guard let name = NewProject.examples(in: examples).first(where: { $0.name == asked })?.name else {
+                return send(connection, 404, "text/plain", Data("There is no such example".utf8))
+            }
+            start(connection) { try NewProject.copy(of: examples.appendingPathComponent(name)) }
+        case ("POST", "/launch/new") where json:
+            let name = (try? JSONDecoder().decode([String: String].self, from: body))?["name"] ?? ""
+            start(connection) { try NewProject.create(name) }
         case ("GET", "/thumbnail"):
             Thumbnail.answer(request[1], under: top) { [self] png in
                 send(connection, png == nil ? 404 : 200, png == nil ? "text/plain" : "image/png", png ?? Data("no picture".utf8))
             }
         case ("GET", _):
             let name = path == "/" ? "open.html" : String(path.dropFirst())
-            let types = ["html": "text/html", "js": "text/javascript", "css": "text/css"]
+            let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "png": "image/png"]
             let file = viewer.appendingPathComponent(name).standardizedFileURL
-            guard ["open.html", "open.js", "tree.js", "style.css"].contains(name), let type = types[file.pathExtension], let data = try? Data(contentsOf: file) else {
+            let known = ["open.html", "open.js", "tree.js", "style.css"].contains(name) || NewProject.examples(in: examples).contains { name == "examples/\($0.name).png" }
+            guard known, let type = types[file.pathExtension], let data = try? Data(contentsOf: file) else {
                 return send(connection, 404, "text/plain", Data("not found".utf8))
             }
             send(connection, 200, type, data)

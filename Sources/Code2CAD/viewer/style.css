@@ -149,9 +149,9 @@ details[open] > summary::before { transform: rotate(90deg); }
 #lets li span { font-variant-numeric: tabular-nums; }
 
 /* controls */
-input[type=number], select, button, #path { font: inherit; font-size: 12.5px; color: inherit; background: var(--bg); border: 1px solid var(--input); border-radius: 6px; padding: 0 10px; height: 30px; transition: background .15s, border-color .15s, box-shadow .15s; }
+input[type=number], select, button, :is(#path, #name) { font: inherit; font-size: 12.5px; color: inherit; background: var(--bg); border: 1px solid var(--input); border-radius: 6px; padding: 0 10px; height: 30px; transition: background .15s, border-color .15s, box-shadow .15s; }
 input[type=number] { width: 100%; padding: 0 8px; height: 28px; text-align: right; font-variant-numeric: tabular-nums; box-shadow: 0 1px 2px rgb(0 0 0 / .04); }
-input[type=number]:focus, select:focus, #path:focus { outline: none; border-color: var(--tint); box-shadow: 0 0 0 3px var(--ring); }
+input[type=number]:focus, select:focus, :is(#path, #name):focus { outline: none; border-color: var(--tint); box-shadow: 0 0 0 3px var(--ring); }
 select { padding-right: 28px; appearance: none; cursor: pointer; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 8px center / 14px no-repeat; }
 button { cursor: pointer; font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .04); white-space: nowrap; }
 button:hover:enabled { background: var(--hover); }
@@ -617,18 +617,28 @@ body.no-code { grid-template-columns: 340px 1fr; }
 
 /* the page to choose a project */
 body.start { display: block; height: auto; min-height: 100vh; background: radial-gradient(ellipse at 50% 0%, var(--view-glow), var(--view) 60%); }
-#start { width: min(560px, calc(100% - 32px)); margin: 12vh auto; padding: 28px; display: grid; gap: 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
-#start h1 { font-size: 20px; letter-spacing: -.02em; }
-#start h2 { font-size: 11px; margin: 8px 0 6px; color: var(--dim); font-weight: 500; text-transform: uppercase; letter-spacing: .06em; }
+#start { width: min(880px, calc(100% - 40px)); margin: 0 auto; padding: 7vh 0 120px; display: grid; gap: 18px; background: none; }
+#start header { padding: 0; border: 0; display: flex; align-items: center; gap: 8px; }
+#start h1 { font-size: 22px; letter-spacing: -.02em; margin: 0 auto 0 0; white-space: nowrap; }
+#start h2 { font-size: 13px; margin: 14px 0 8px; font-weight: 600; }
+#start h2 small { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--dim); }
+#start :is(header, form) button { height: 34px; padding: 0 14px; display: inline-flex; align-items: center; gap: 7px; }
+#start header svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#start form { gap: 8px; }
+#start form[hidden] { display: none; }
+#start form input { flex: 0 1 260px; min-width: 0; height: 34px; }
 .dim { color: var(--dim); margin: 0; }
-#start .primary { justify-self: start; height: 34px; padding: 0 16px; }
-#by-path { flex-wrap: nowrap; }
-#path { flex: 1; min-width: 0; }
 #problem { margin: 0; white-space: pre-wrap; }
-#recent ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-#recent button { width: 100%; height: auto; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; text-align: left; padding: 9px 12px; }
-#recent button span:not(.thumbnail) { font-size: 12px; font-weight: 400; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#opening { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: center; }
+.tiles { list-style: none; margin: 0 -8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
+.tiles button { width: 100%; height: 100%; display: grid; align-content: start; justify-items: center; gap: 4px; padding: 8px; border-color: transparent; box-shadow: none; background: none; border-radius: 12px; font-weight: 500; }
+.tiles button:hover, .tiles [aria-busy] { background: var(--hover); }
+.tiles .thumbnail.icon { width: 100%; height: auto; aspect-ratio: 4 / 3; background: none; }
+.tiles .thumbnail svg { width: 36px; height: 36px; opacity: .35; }
+.tiles .name, .tiles small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tiles small { font-size: 11px; font-weight: 400; color: var(--dim); }
+@media (max-width: 480px) { .tiles { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); } }
+/* over the page, so that it's seen wherever the click was */
+#opening { position: fixed; left: 50%; bottom: 24px; translate: -50% 0; width: max-content; max-width: calc(100% - 32px); display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; align-items: center; padding: 14px 18px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
 #opening[hidden] { display: none; }
 #opening span { grid-row: span 2; width: 24px; height: 24px; border: 2.5px solid var(--line); border-top-color: var(--tint); border-radius: 50%; animation: turn .7s linear infinite; }
 #opening b { font-weight: 500; }
@@ -659,7 +669,7 @@ body.start { display: block; height: auto; min-height: 100vh; background: radial
 .thumbnail svg { width: 16px; height: 16px; opacity: .6; }
 .thumbnail img { width: 100%; height: 100%; }
 .thumbnail.drawn svg { display: none; }
-:is(#recent, #open-recent) .thumbnail { grid-row: span 2; align-self: center; }
+#open-recent .thumbnail { grid-row: span 2; align-self: center; }
 .tree .thumbnail { margin: 2px 10px 2px 2px; }
 .icon.swift { color: #f05138; }
 .icon.json { color: #ca8a04; }

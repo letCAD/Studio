@@ -3181,6 +3181,23 @@ if (!isMac) {
   $('reveal').querySelector('span').textContent = 'Show in the file manager';
   $('open-folder').setAttribute('aria-keyshortcuts', 'Control+O');
 }
+// a new project or an example is chosen on the start page, which takes the viewer's place
+$('open-start').onclick = async () => {
+  showOpenMenu(false);
+  if (switching || unsaved().length && !confirm('Sizes not saved to code will be lost. Leave this model?')) return;
+  switching = true;
+  notice = '';
+  clearTimeout(writeTimer);
+  freeze(true);
+  await steps;
+  for (const name of [...drafts.keys()]) if (!(await saveDraft(name))) return stay();
+  if (!(await post('/open/start', {}).catch(() => undefined))?.ok) {
+    notice = 'Restart the viewer to go to the start page';
+    return stay();
+  }
+  while (!(await fetch('/launch').catch(() => undefined))?.ok) await new Promise(r => setTimeout(r, 200));
+  location.reload();
+};
 let askingFolder = false;
 async function chooseFolder() {
   showOpenMenu(false);

@@ -6,7 +6,7 @@ APP = .build/code2CAD.app
 APPLICATIONS ?= $(HOME)/Applications
 LAUNCHER = $(APPLICATIONS)/letCAD Studio.app
 
-.PHONY: install publish-examples uninstall launcher app simulation-tools gmsh-tool calculix-tool
+.PHONY: install publish-examples example-pictures uninstall launcher app simulation-tools gmsh-tool calculix-tool
 
 install:
 	swift build --configuration release --product c2c
@@ -28,6 +28,15 @@ publish-examples:
 	gh release view examples --repo letCAD/Studio >/dev/null 2>&1 || gh release create examples --repo letCAD/Studio --prerelease --title "Examples, ready to open" --notes "Studio downloads the one for its version by itself. There is nothing to install here."
 	gh release upload examples "$$(ls -t $(READY)/*.tar.xz | head -n 1)" --clobber --repo letCAD/Studio
 	.build/release/c2c fetch-examples
+
+# the examples' pictures on the start page, after one is added or looks different: all, or one with EXAMPLE=cube
+example-pictures:
+	mkdir -p Sources/Code2CAD/viewer/examples
+	set -e; for example in $(or $(EXAMPLE),$(notdir $(wildcard Examples/*))); do \
+	  .build/release/c2c build Examples/$$example .build/picture-of-$$example --draft; \
+	  .build/release/c2c picture Examples/$$example .build/picture-of-$$example Sources/Code2CAD/viewer/examples/$$example.png; \
+	  rm -rf .build/picture-of-$$example; \
+	done
 
 uninstall:
 	rm -f "$(PREFIX)/bin/c2c" "$(PREFIX)/bin/letcad"
