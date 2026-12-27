@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 
-// ctx: { main, redraw, post, sizes(), line(file, line), look(file, line), saved(), names }
+// ctx: { main, redraw, post, sizes(), line(file, line), look(file, line), inside(part), showInside(part), saved(), names }
 export function madeBy(ctx) {
   const card = Object.assign(document.createElement('div'), { id: 'made', hidden: true });
   card.setAttribute('role', 'status');
@@ -44,6 +44,11 @@ export function madeBy(ctx) {
     const sizes = element('div', { className: 'made-sizes' });
     card.replaceChildren(code, sizes, element('button', { type: 'button', className: 'made-close', textContent: '×', ariaLabel: 'Close', onclick: clear }));
     card.hidden = false;
+    ctx.inside(piece.name).then(found => {
+      if (mine !== turn || !found) return;
+      code.after(element('button', { type: 'button', className: 'made-line made-inside', title: "Show the part's own code, from letCAD", onclick: () => ctx.showInside(piece.name) },
+        element('span', { textContent: 'Made in letCAD by' }), element('code', { textContent: found.name })));
+    });
     const chipOf = item => {
       const chip = element('button', { type: 'button', title: 'Point at it to see all it changes, click to change it', onclick: () => ctx.names().open(item, () => chip.getBoundingClientRect()) },
         element('b', { textContent: item.name }), ` = ${item.value}`);

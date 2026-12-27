@@ -1110,6 +1110,12 @@ final class Server<D: Design>: @unchecked Sendable {
         return names.compactMap { try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) }
     }
 
+    private func partsLibrary() -> [(file: String, text: String)] {
+        let folder = letCAD.deletingLastPathComponent().appendingPathComponent("Parts")
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".swift") }.sorted()
+        return names.compactMap { name in (try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)).map { (name, $0) } }
+    }
+
     // the names that colour a file's code: LetCAD's, its parts library's, and the model's other files'
     private func colorNames(besides file: String) -> SwiftColors.Names {
         let others = code.keys.filter { $0 != file && $0.hasSuffix(".swift") }.compactMap { try? String(contentsOf: sources.appendingPathComponent($0), encoding: .utf8) }
@@ -1789,6 +1795,12 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 404, "text/plain", Data("not found".utf8))
             }
             send(connection, 200, "text/plain; charset=utf-8", Data(text.utf8))
+        case ("GET", "/inside"):
+            // the code of a part that comes from letCAD's Parts library, shown read-only beside the model's own
+            let part = URLComponents(string: request[1])?.queryItems?.first { $0.name == "part" }?.value ?? ""
+            let owner = shownReport().flatMap { report in (report.parts + report.references).first { $0.name == part }?.owner }
+            let found = LibraryCode.find(part, owner: owner, model: texts().filter { $0.key.hasSuffix(".swift") }.sorted { $0.key < $1.key }.map(\.value), library: partsLibrary())
+            send(connection, 200, "application/json", found.flatMap { try? JSONEncoder().encode($0) } ?? Data("null".utf8))
         case ("GET", "/thumbnail"):
             Thumbnail.answer(request[1], under: top) { [self] png in
                 send(connection, png == nil ? 404 : 200, png == nil ? "text/plain" : "image/png", png ?? Data("no picture".utf8))

@@ -459,6 +459,34 @@ function select(name) {
   selected = name;
   pointAt();
   drawSelection();
+  offerInside(name);
+}
+
+// ---- the code of a part that comes from letCAD's Parts library, such as HexNut's: read-only, in a tab beside the model's own files
+
+let insideOf;  // { part, code: a promise of { key, line, text, name }, or nothing for a part of the model's own code }
+function inside(part) {
+  if (insideOf?.part !== part) {
+    insideOf = { part, code: fetch('/inside?part=' + encodeURIComponent(part)).then(r => r.ok ? r.json() : null).catch(() => null)
+      .then(found => found && { ...found, key: 'letCAD:' + found.file }) };
+  }
+  return insideOf.code;
+}
+async function offerInside(part) {
+  if (!part) insideOf = undefined;  // asked again the next time, the code may have changed
+  const found = part && await inside(part);
+  if (part !== selected) return;
+  for (const [key, other] of others) if (other.inside && (found ? key !== found.key : part || key !== shownFile)) others.delete(key);
+  if (found) others.set(found.key, { text: found.text, label: found.name, note: 'letCAD, read-only', inside: true, open: () => lookInside(found) });
+  drawCode();
+}
+const lookInside = found => showCode(found.key, found.text.split('\n')[found.line].trim(), found.line);
+async function showInside(part) {
+  await offerInside(part);
+  const found = await inside(part);
+  if (!found || selected !== part) return;
+  toggleCode(true);
+  lookInside(found);
 }
 
 // ---- what a size changes
@@ -662,6 +690,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { drawn.unpick(); pic
 const maker = madeBy({
   main: document.querySelector('main'), redraw, post: (...a) => post(...a), sizes: () => current(), names: () => sizeNames,
   line: (file, n) => drafts.has(file) ? undefined : code.get(file)?.split('\n')[n - 1],
+  inside, showInside,
   look(file, n) { const text = code.get(file)?.split('\n')[n - 1]; if (text !== undefined) { toggleCode(true); showCode(file, text.trim(), n - 1); } },
 });
 
@@ -793,10 +822,15 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (menu) return openMenu(piece.name, e);
   if (e.button !== 0) return;
   // the line that made the surface, or the part where that can't be told
-  maker.click(piece, hitAt(e).hit).then(found => { if (!found && selected === piece.name && piece.group.file) showCode(piece.group.file, piece.group.find); });
+  maker.click(piece, hitAt(e).hit).then(found => { if (!found && selected === piece.name) showPart(piece.name, piece.group); });
 });
 
 // ---- export
+
+// a part's struct, in the model or in the library
+function showPart(name, group) {
+  if (group.file) showCode(group.file, group.find); else showInside(name);
+}
 
 let exportName; // part the menu is open for
 let shown = {}; // state of the model on screen
@@ -2398,11 +2432,11 @@ function drawCode(scroll) {
   if (editing) { drawLater = true; return; }
   if (!code.has(shownFile) && !others.has(shownFile)) shownFile = [...code.keys()][0];
   const tabs = [...code.keys()].map(name => [name, name.replace('.swift', '')]);
-  if (others.has(shownFile)) tabs.push([shownFile, `${others.get(shownFile).label} (${others.get(shownFile).note ?? 'read-only'})`]);
+  for (const [key, other] of others) if (key === shownFile || other.inside) tabs.push([key, `${other.label} (${other.note ?? 'read-only'})`]);
   // the same buttons stay while the files do, so a click isn't lost to a redraw between press and release
-  if ([...$('files').children].map(b => b.dataset.file).join('\n') !== tabs.map(t => t[0]).join('\n')) {
+  if ([...$('files').children].map(b => b.dataset.file + b.textContent).join('\n') !== tabs.map(t => t.join('')).join('\n')) {
     $('files').replaceChildren(...tabs.map(([name, label]) => {
-      const button = Object.assign(document.createElement('button'), { textContent: label, onclick: () => showCode(name) });
+      const button = Object.assign(document.createElement('button'), { textContent: label, onclick: () => (others.get(name)?.open ?? showCode)(name) });
       button.dataset.file = name;
       return button;
     }));
@@ -3087,7 +3121,7 @@ function makeLayers(report) {
         const mine = pieces.filter(p => p.group === g);
         if (mine.length !== 1) return;
         select(mine[0].name);
-        if (g.file) showCode(g.file, g.find);
+        showPart(mine[0].name, g);
       };
       row.oncontextmenu = e => {
         const mine = pieces.filter(p => p.group === g);

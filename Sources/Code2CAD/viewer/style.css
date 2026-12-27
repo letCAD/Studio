@@ -299,6 +299,7 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 #made .made-line span { color: var(--dim); font-size: 12px; font-weight: 400; }
 #made .made-line code { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #made .made-line:hover code { text-decoration: underline; }
+#made .made-inside { grid-column: 1 / -1; }
 #made .made-close { grid-area: 1 / 2; box-shadow: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; }
 #made .made-sizes { grid-column: 1 / -1; display: grid; gap: 6px; padding: 0 4px; color: var(--dim); }
 #made .made-sizes p { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0; }
