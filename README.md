@@ -88,7 +88,7 @@ The first time takes some seconds, while it compiles. `cube` is the smallest mod
 
 <a href="docs/stack.html"><img src="docs/stack.png" width="360" alt="The letCAD Studio stack: your Swift model, letCAD, then OCCTSwift and OpenCascade for the exact solid beside distance functions raymarched on the GPU for the instant preview, then Studio, drawn by three.js in the browser and SceneKit in the Mac app"></a>
 
-Your model is written with [letCAD](https://github.com/letCAD/letCAD), then goes two ways: through OCCTSwift and Open CASCADE for the exact solid, its checks and its exports, and as distance functions drawn on the GPU for the [instant preview](docs/Guide.md#instant-preview). Studio shows the preview at once and the exact solid when it is ready, in the browser or the Mac app.
+Your model is written with [letCAD](https://github.com/letCAD/letCAD), then goes two ways: through OCCTSwift and Open CASCADE for the exact solid, its checks and its exports, and as distance functions drawn on the GPU for the [instant preview](docs/Guide.md#instant-preview). Studio shows the preview at once and the exact solid when it is ready, in the browser or the Mac app. What runs when you change something, and what runs at the same time, is drawn in the [guide](docs/Guide.md#how-it-works).
 
 ## Credits
 

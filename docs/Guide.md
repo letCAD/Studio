@@ -418,6 +418,8 @@ That second copy builds the exact model too. When a save changes only numbers, a
 
 ## How it works
 
+<a href="what-happens.html"><img src="what-happens.png" alt="What happens in letCAD Studio: moving a slider or changing a number in the code starts the instant preview, the draft and the exact model at once while the code compiles in the background; any other change waits for the compile. Then the steps of the preview, the model, the compile and the pink areas that show what a size changes"></a>
+
 `letcad` writes a small package in your project's `.build/code2cad-harness`. It compiles your files (except `main.swift`) together with a generated runner that reads the marked sizes, so your types don't need to be `public` and your package never imports code2CAD.
 
 OpenCascade, letCAD and the viewer are compiled once for all projects, into one library in Studio's own `.build` folder, by `make install` (`letcad prepare` does it by hand). So a project compiles in seconds and its `.build` takes about 25 MB. After a change of Studio, or of Swift, the next project opened compiles the library again, which takes a few minutes. Projects opened with a Studio from before this keep OpenCascade in their `.build/code2cad-harness`, which can be deleted.
