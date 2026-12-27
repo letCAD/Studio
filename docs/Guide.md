@@ -82,7 +82,7 @@ letcad build enclosure --prebuilt
 and commit the `prebuilt` folder that appears in the model's folder, or don't: it's yours to choose, and nothing needs it. Whoever opens the project first then sees the model right away and can turn it, while their computer compiles the code. Sliders, exports and tests work once that is done, and the model built there takes its place.
 
 - **What's in it**: the triangles and edge lines of each part, and what the page says about them. No STEP or 3MF, which are the large ones, and no program, so it works on any Mac or Linux, in any folder.
-- **Keeping it up to date**: once the folder is there, every `letcad build` of the model into `out` updates it. Only files of parts that changed are written, so a build that changes nothing leaves git clean. Changing the model in the viewer doesn't touch it.
+- **Keeping it up to date**: once the folder is there, every `letcad build` of the model into `out` updates it. Only files of parts that changed are written, so a build that changes nothing leaves git clean. A Mac and a Linux computer make slightly different files of the same model, so commit them from one kind. Changing the model in the viewer doesn't touch it.
 - **When it's out of date**, the older model is shown while the code compiles, then the right one. Nothing else is made from it.
 - **A model that takes minutes to check**: `letcad build enclosure --prebuilt --quick` checks for clashes on the triangles, as the viewer does. Then a line or two in `report.json` can differ between builds of the same model, where two points are equally near.
 - Delete the folder to stop.
