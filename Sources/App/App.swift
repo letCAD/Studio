@@ -1,0 +1,109 @@
+import AppKit
+import Code2CADCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+// code2CAD for the Mac: the same models as `c2c` in the browser, shown with SwiftUI and SceneKit.
+// Each window runs c2c's viewer server for its model and reads it as the browser page does, so both stay in step.
+@main
+struct Code2CADApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
+    var body: some Scene {
+        Window("Welcome to code2CAD", id: "welcome") {
+            WelcomeView()
+        }
+        .windowResizability(.contentSize)
+        .commands { AppCommands() }
+
+        WindowGroup("Model", for: URL.self) { $folder in
+            if let folder {
+                ProjectWindow(folder: folder)
+            }
+        }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // `swift run` starts it as a plain process: make it a real app, with a Dock icon and menus
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        Running.stopAll()
+    }
+}
+
+// the window in front's model, for the menus
+struct WorkspaceKey: FocusedValueKey {
+    typealias Value = Workspace
+}
+
+extension FocusedValues {
+    var workspace: Workspace? {
+        get { self[WorkspaceKey.self] }
+        set { self[WorkspaceKey.self] = newValue }
+    }
+}
+
+struct AppCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+    @FocusedValue(\.workspace) private var workspace
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New from Template…") { openWindow(id: "welcome") }
+                .keyboardShortcut("n")
+            Button("Open…") { if let url = Panels.chooseModel() { openWindow(value: url) } }
+                .keyboardShortcut("o")
+            Menu("Open Recent") {
+                ForEach(Recent.list(), id: \.self) { url in
+                    Button(url.lastPathComponent) { openWindow(value: url) }
+                }
+            }
+        }
+        CommandGroup(replacing: .saveItem) {
+            Button("Save") { workspace?.save() }
+                .keyboardShortcut("s")
+                .disabled(workspace?.unsaved != true)
+            Button("Revert File") { workspace?.revert() }
+                .disabled(workspace?.unsaved != true)
+        }
+        CommandGroup(replacing: .importExport) {
+            Button("Export 3MF, STL and STEP…") { workspace?.exportAll() }
+                .keyboardShortcut("e")
+                .disabled(workspace?.engine?.report == nil)
+        }
+        CommandMenu("Model") {
+            Button("Rebuild") { workspace?.rebuild() }
+                .keyboardShortcut("r")
+            Button("Fit the Model") { workspace?.resetCamera() }
+                .keyboardShortcut("0")
+            Button(workspace?.showCode == false ? "Show Code" : "Hide Code") { workspace?.showCode.toggle() }
+                .keyboardShortcut("0", modifiers: [.command, .option])
+            Divider()
+            Button("Open in Browser") { workspace?.openInBrowser() }
+                .keyboardShortcut("b", modifiers: [.command, .shift])
+            Button("Open in Xcode") { workspace?.openInXcode() }
+                .keyboardShortcut("x", modifiers: [.command, .shift])
+            Button("Show in Finder") { workspace?.showInFinder() }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+        }
+    }
+}
+
+enum Panels {
+    // a model's folder, a folder holding several, or a Swift file in one
+    @MainActor
+    static func chooseModel() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [.swiftSource, .folder]
+        panel.message = "Choose a project folder"
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+}

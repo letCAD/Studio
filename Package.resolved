@@ -1,13 +1,31 @@
 {
-  "originHash" : "a285767c22cfbda29feccfe98f80acd6c67c228f45518eeb25fdc57ac6d51942",
+  "originHash" : "fe14cf88126863c0c12da7e657cf55bbf1efc4d3e59ed489406681365ddd4330",
   "pins" : [
+    {
+      "identity" : "letcad",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/letCAD/letCAD.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "4af5df50b4744c90763eeed251b6b590b17d26c8"
+      }
+    },
     {
       "identity" : "occtswift",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/SecondMouseAU/OCCTSwift.git",
+      "location" : "https://github.com/letCAD/OCCTSwift.git",
       "state" : {
-        "revision" : "84b6c83bceed90f5f29a388b8756d7b5f369acd5",
-        "version" : "4.0.2"
+        "revision" : "386095cd58a689fb263fe4055135221f41baa15d",
+        "version" : "4.0.2-letcad.2"
+      }
+    },
+    {
+      "identity" : "swift-syntax",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-syntax.git",
+      "state" : {
+        "revision" : "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf",
+        "version" : "604.0.0"
       }
     }
   ],

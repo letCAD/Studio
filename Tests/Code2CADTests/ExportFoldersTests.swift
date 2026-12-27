@@ -1,0 +1,166 @@
+import Foundation
+import Testing
+import OCCTSwift
+import Code2CADCore
+@testable import Code2CAD
+
+// two printed boxes apart and a bought one, built as `c2c build` does
+private struct TwoBoxes: Design {
+    static var parameters: [Parameter<TwoBoxes>] { [] }
+    var painted: [String: PartPaint] = [:]  // as letCAD gives them
+    func paints(only: Set<String>?) -> [String: PartPaint] { painted }
+    func assemble(draft: Bool, only: Set<String>?) throws -> Assembly {
+        func box(_ x: Double) throws -> Shape { try #require(Shape.box(origin: SIMD3(x, 0, 0), width: 10, height: 6, depth: 4)) }
+        return Assembly(parts: [("lid", try box(0)), ("base", try box(30))], references: [("board", try box(60))],
+                        clashes: [], notes: [], info: [], anchors: nil)
+    }
+}
+
+@Suite struct ExportFolderTests {
+    private func built(draft: Bool, config json: String = "{}", colors: [ColorMark] = [], only: Set<String>? = nil) throws -> (URL, Code2CAD.Report) {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("code2cad-export-\(UUID().uuidString)")
+        let config = try JSONDecoder().decode(Config.self, from: Data(json.utf8))
+        return (out, try build(TwoBoxes(), config: config, colors: colors, into: out, draft: draft, only: only))
+    }
+
+    private func exists(_ out: URL, _ file: String) -> Bool {
+        FileManager.default.fileExists(atPath: out.appendingPathComponent(file).path)
+    }
+
+    @Test func stlAndStepGoInTheirOwnFolders() throws {
+        let (out, report) = try built(draft: false)
+        defer { try? FileManager.default.removeItem(at: out) }
+        #expect(report.parts.map(\.file) == ["stl/lid.stl", "stl/base.stl"])
+        #expect(report.references.map(\.file) == ["stl/reference/board.stl"])
+        for file in ["stl/lid.stl", "stl/base.stl", "step/lid.step", "step/base.step", "stl/reference/board.stl", "step/reference/board.step", "3mf/lid.3mf", "3mf/base.3mf", "plate.3mf", "assembly.step", "report.json"] {
+            #expect(exists(out, file), "\(file) is missing")
+        }
+        for file in ["lid.stl", "lid.step", "reference"] { #expect(!exists(out, file), "\(file) is in the old place") }
+    }
+
+    @Test func aDraftWritesNoStepFolder() throws {
+        let (out, _) = try built(draft: true)
+        defer { try? FileManager.default.removeItem(at: out) }
+        #expect(exists(out, "stl/lid.stl"))
+        #expect(!exists(out, "step"))
+        #expect(!exists(out, "assembly.step"))
+        #expect(!exists(out, "3mf"))
+        #expect(!exists(out, "plate.3mf"))
+    }
+
+    // the plate has what is printed, in the viewer's colours: the lid's from the code, the base's from code2cad.json
+    @Test func thePlateHoldsThePrintedPartsNamedAndColoured() throws {
+        let json = ##"{"title": "Two boxes", "layers": [{"label": "Case", "color": "#ff0000", "parts": ["lid", "base"]}], "parts": [{"match": "base", "color": "#00ff00"}]}"##
+        let lid = ColorMark(key: "Lid.color", owner: "Lid", field: "color", file: "Model.swift", value: "#0000ff", parts: ["lid"], line: 0, column: 0)
+        let (out, report) = try built(draft: false, config: json, colors: [lid])
+        defer { try? FileManager.default.removeItem(at: out) }
+        #expect(report.partColors([lid]) == ["lid": 0x0000ff, "base": 0x00ff00, "board": 0xd9c65a])
+        func model(_ file: String) throws -> String {
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+            process.arguments = ["-p", out.appendingPathComponent(file).path, "3D/3dmodel.model"]
+            process.standardOutput = pipe
+            try process.run()
+            return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        }
+        func all(_ text: String, _ find: Regex<(Substring, Substring)>) -> [String] { text.matches(of: find).map { String($0.1) } }
+        let plate = try model("plate.3mf")
+        #expect(all(plate, /<object [^>]*name="([^"]*)"/) == ["lid", "base"])
+        #expect(all(plate, /displaycolor="([^"]*)"/) == ["#0000FF", "#00FF00"])
+        #expect(plate.matches(of: #/<vertex /#).count == 16 && plate.matches(of: #/<triangle /#).count == 24)
+        #expect(all(try model("3mf/base.3mf"), /displaycolor="([^"]*)"/) == ["#00FF00"])
+    }
+
+    // the lid takes the colour marked in the code, the base code2cad.json's, the board its layer's
+    @Test func theAssemblyStepHoldsEveryPartNamedAndColoured() throws {
+        let json = #"""
+        {"title": "Two boxes", "layers": [{"label": "Case", "color": "#ff0000", "parts": ["lid", "base"]}], "parts": [{"match": "base", "color": "#00ff00"}]}
+        """#
+        let lid = ColorMark(key: "Lid.color", owner: "Lid", field: "color", file: "Model.swift", value: "#0000ff", parts: ["lid"], line: 0, column: 0)
+        let (out, report) = try built(draft: false, config: json, colors: [lid])
+        defer { try? FileManager.default.removeItem(at: out) }
+        #expect(report.problems.isEmpty, "\(report.problems)")
+        let file = out.appendingPathComponent("assembly.step")
+        #expect(exists(out, "assembly.step"))
+        #expect(exists(out, "step/lid.step"), "the part STEPs are still written")
+
+        let doc = try Document.loadSTEP(from: file)
+        #expect(doc.lengthUnit?.name == "mm", "not in millimetres: \(String(describing: doc.lengthUnit))")
+        let roots = doc.rootNodes
+        #expect(roots.count == 1, "one assembly, not loose parts")
+        let root = try #require(roots.first)
+        #expect(root.name == "Two boxes")
+        #expect(root.isAssembly)
+        #expect(root.children.map(\.name) == ["lid", "base", "reference"])
+        let reference = try #require(root.children.last)
+        #expect(reference.referredNode?.children.map(\.name) ?? reference.children.map(\.name) == ["board"])
+
+        // the colour sits on the part, which each instance refers to
+        func rgb(_ node: AssemblyNode) -> Int? {
+            guard let c = (node.color ?? node.referredNode?.color)?.sRGB else { return nil }
+            return [c.red, c.green, c.blue].reduce(0) { $0 << 8 | Int(($1 * 255).rounded()) }
+        }
+        let byName = Dictionary(root.children.map { ($0.name ?? "", $0) }, uniquingKeysWith: { a, _ in a })
+        #expect(byName["lid"].flatMap(rgb) == 0x0000ff)
+        #expect(byName["base"].flatMap(rgb) == 0x00ff00)
+        let board = try #require((reference.referredNode ?? reference).children.first)
+        #expect(rgb(board) == 0xd9c65a)  // not printed, the layer code2CAD makes for bought parts
+
+        // shapes where the model has them: the base 30 mm along
+        let bounds = try #require(byName["base"]?.shape?.bounds)
+        #expect(abs(bounds.min.x - 30) < 1e-3 && abs(bounds.max.x - 40) < 1e-3)
+    }
+
+    // the names CAD lists, as written in each file: twice, since OpenCascade counted up over the files of one run
+    @Test func stepProductsHaveTheNameOfTheirPart() throws {
+        for _ in 0..<2 {
+            let (out, _) = try built(draft: false, config: #"{"title": "Two boxes"}"#)
+            defer { try? FileManager.default.removeItem(at: out) }
+            func names(_ file: String, _ entity: Regex<(Substring, Substring)>) throws -> [String] {
+                try String(contentsOf: out.appendingPathComponent(file), encoding: .utf8).matches(of: entity).map { String($0.1) }
+            }
+            let product = /= PRODUCT\('([^']*)'/, instance = /NEXT_ASSEMBLY_USAGE_OCCURRENCE\('[^']*','([^']*)'/
+            #expect(try names("step/lid.step", product) == ["lid"])
+            #expect(try names("step/base.step", product) == ["base"])
+            #expect(try names("step/reference/board.step", product) == ["board"])
+            #expect(try names("assembly.step", product) == ["Two boxes", "lid", "base", "reference", "board"])
+            #expect(try names("assembly.step", instance).sorted() == ["base", "board", "lid", "reference"])
+            let lid = try Shape.loadSTEP(fromPath: out.appendingPathComponent("step/lid.step").path)
+            #expect(lid.solidCount == 1 && abs((lid.volume ?? 0) - 240) < 1e-6)
+        }
+    }
+
+    // a solid's own colour is over code2cad.json's, under a `code2cad: color` that names the part, and follows its line in the code
+    @Test func theAssemblyStepHasTheColoursOfTheSolids() throws {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("code2cad-export-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let config = try JSONDecoder().decode(Config.self, from: Data(##"{"parts": [{"match": "*", "color": "#00ff00"}]}"##.utf8))
+        let marks = [ColorMark(key: "Lid.color", owner: "Lid", field: "color", file: "Model.swift", value: "#0000ff", parts: [], line: 0, column: 0),
+                     ColorMark(key: "Any.board", owner: "Any", field: "board", file: "Model.swift", value: "#ff00ff", parts: ["board"], line: 1, column: 0)]
+        let model = TwoBoxes(painted: ["lid": PartPaint(rgb: 0xffffff, owner: "Lid"), "base": PartPaint(rgb: 0xff0000), "board": PartPaint(rgb: 0xffff00)])
+        let report = try build(model, config: config, colors: marks, into: out, draft: false)
+        #expect(report.parts.map(\.color) == [0xffffff, 0xff0000])
+        let doc = try Document.loadSTEP(from: out.appendingPathComponent("assembly.step"))
+        let root = try #require(doc.rootNodes.first)
+        let reference = try #require(root.children.last)
+        let nodes = root.children.dropLast() + ((reference.referredNode ?? reference).children)
+        let rgb = nodes.map { node in ((node.color ?? node.referredNode?.color)?.sRGB).map { [$0.red, $0.green, $0.blue].reduce(0) { $0 << 8 | Int(($1 * 255).rounded()) } } }
+        #expect(rgb == [0x0000ff, 0xff0000, 0xff00ff])
+        // what other CAD apps read is the colour itself, 0x808080 as 0.502
+        let grey = AssemblyItem(name: "grey", shape: try #require(Shape.box(origin: .zero, width: 1, height: 1, depth: 1)), color: 0x808080)
+        try writeAssemblySTEP(title: "Grey", parts: [grey], references: [], to: out.appendingPathComponent("grey.step"))
+        let written = try String(contentsOf: out.appendingPathComponent("grey.step"), encoding: .utf8)
+        let red = try #require(written.firstMatch(of: /COLOUR_RGB\('',([0-9.]+)/)).1
+        #expect(abs((Double(red) ?? 0) - 128.0 / 255) < 1e-3)
+        withExtendedLifetime(doc) {}  // its nodes don't keep it
+    }
+
+    @Test func aFocusedBuildWritesNoAssembly() throws {
+        let (out, _) = try built(draft: false, only: ["lid"])
+        defer { try? FileManager.default.removeItem(at: out) }
+        #expect(exists(out, "step/lid.step"))
+        #expect(exists(out, "3mf/lid.3mf"))
+        #expect(!exists(out, "assembly.step"))
+        #expect(!exists(out, "plate.3mf"))
+    }
+}

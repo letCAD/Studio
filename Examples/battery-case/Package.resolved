@@ -1,0 +1,24 @@
+{
+  "originHash" : "ec5737a6306482a035b282616d0a2d730b44489a91830a052e10390ae11167c8",
+  "pins" : [
+    {
+      "identity" : "letcad",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/letCAD/letCAD.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "4af5df50b4744c90763eeed251b6b590b17d26c8"
+      }
+    },
+    {
+      "identity" : "occtswift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/letCAD/OCCTSwift.git",
+      "state" : {
+        "revision" : "386095cd58a689fb263fe4055135221f41baa15d",
+        "version" : "4.0.2-letcad.2"
+      }
+    }
+  ],
+  "version" : 3
+}

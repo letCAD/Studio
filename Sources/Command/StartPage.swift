@@ -1,12 +1,16 @@
 import Code2CADCore
 import Foundation
+import Thumbnails
+#if canImport(Network)
 import Network
+#else
+import Sockets
+#endif
 
 // the page shown when c2c is started outside a project: pick one, compile it, then become its viewer on the same port
 final class StartPage: @unchecked Sendable {
     private struct State: Codable {
-        struct Item: Codable { let name, path: String }
-        let recent: [Item]
+        let recent: [Recent.Item]
         let top: Folder?  // the folder opened, when it holds several models
         let opening: String?
         let error: String?
@@ -18,18 +22,26 @@ final class StartPage: @unchecked Sendable {
     private let open: Bool
     private let viewer: URL
     private var listener: NWListener?
+    private let patience: Date  // the port was this process's own before: it is waited for until then, not given up
     private var opening: Project?  // being compiled
+    private var ready: ReadyExamples.Example?  // that one needs no compile
     private var error: String?
     private var top: URL?  // the folder opened, whose models are offered
     private let first: String?
 
-    init(code2cad: URL, port: UInt16, open: Bool, from: URL? = nil, first: String? = nil) {
+    init(code2cad: URL, port: UInt16, open: Bool, from: URL? = nil, first: String? = nil, keeps: Bool = false) {
+        patience = keeps ? Date() + 10 : .distantPast
         (self.code2cad, self.port, self.open, self.first) = (code2cad, port, open, first)
         top = from?.standardizedFileURL
         viewer = code2cad.appendingPathComponent("Sources/Code2CAD/viewer").standardizedFileURL
     }
 
     func run() throws -> Never {
+        try listen()
+        dispatchMain()
+    }
+
+    private func listen() throws {
         let options = NWParameters.tcp
         options.allowLocalEndpointReuse = true
         options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
@@ -42,46 +54,38 @@ final class StartPage: @unchecked Sendable {
             switch state {
             case .ready:
                 print("Choose a project: http://localhost:\(port)  (Ctrl+C to stop)")
-                fflush(stdout)
-                if open { run("/usr/bin/open", ["http://localhost:\(port)"]) }
+                fflush(nil)
+                if open { Desktop.browse("http://localhost:\(port)") }
                 if let first { start(first, nil) }
+                // for the next one opened, if the install couldn't, or Studio was updated without it
+                DispatchQueue.global(qos: .utility).async { [code2cad] in ReadyExamples.fetch(code2cad: code2cad) }
+            case .failed(.posix(.EADDRINUSE)) where Date() < patience, .waiting(.posix(.EADDRINUSE)) where Date() < patience:
+                self.listener?.stateUpdateHandler = nil
+                self.listener?.cancel()
+                queue.asyncAfter(deadline: .now() + 0.2) { [self] in
+                    do { try listen() } catch { print("FAILED: port \(port), \(error)"); exit(1) }
+                }
             case .failed(.posix(.EADDRINUSE)), .waiting(.posix(.EADDRINUSE)):
-                print("Port \(port) is in use, try c2c \(port + 1)")
+                print("Port \(port) is in use, try letcad \(port + 1)")
                 exit(1)
             case .failed(let error): print("FAILED: port \(port), \(error)"); exit(1)
             case .cancelled:  // the port is free now
-                if let top, opening!.folder.standardizedFileURL.path.hasPrefix(top.path + "/") { setenv("CODE2CAD_TOP", top.path, 1) } else { unsetenv("CODE2CAD_TOP") }
-                startRunner(opening!, ["view", "\(port)", "--no-open"])
+                if let top, isInside(opening!.folder, top) { setenv("CODE2CAD_TOP", top.path, 1) } else { unsetenv("CODE2CAD_TOP") }
+                startRunner(opening!, ["view", "\(port)", "--no-open", keepPort], ready: ready)
             default: break
             }
         }
         self.listener = listener
         listener.start(queue: queue)
-        dispatchMain()
-    }
-
-    @discardableResult
-    private func run(_ tool: String, _ arguments: [String]) -> String? {
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: tool)
-        process.arguments = arguments
-        process.standardOutput = pipe
-        guard (try? process.run()) != nil else { return nil }
-        let output = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return process.terminationStatus == 0 ? String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) : nil
     }
 
     private func state() -> State {
-        State(recent: Recent.list().map { .init(name: $0.lastPathComponent, path: $0.path) }, top: top.flatMap { modelTree($0) }, opening: opening?.module, error: error)
+        State(recent: Recent.items(), top: top.flatMap { modelTree($0) }, opening: opening?.module, error: error)
     }
 
-    // the Mac's own folder picker, in front of the browser
     private func pick(_ connection: NWConnection) {
         DispatchQueue.global().async { [self] in
-            let path = run("/usr/bin/osascript", ["-e", "activate", "-e", "POSIX path of (choose folder with prompt \"Choose a project folder\")"])
-            send(connection, 200, "application/json", (try? JSONEncoder().encode(["path": path])) ?? Data())
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(chooseFolder())) ?? Data())
         }
     }
 
@@ -90,33 +94,30 @@ final class StartPage: @unchecked Sendable {
         let reply = { (status: Int, type: String, data: Data) in if let connection { self.send(connection, status, type, data) } }
         guard opening == nil else { return reply(409, "text/plain", Data("Already opening a project".utf8)) }
         let given = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL
-        // a folder above several models: the one used last opens, the viewer's tree shows the others
-        var target = given
-        if !isModel(given), (try? Project.locate(given)) == nil, let tree = modelTree(given) {
-            let paths = models(in: tree).map(\.path)
-            let recent = Recent.list().map(\.standardizedFileURL.path).first { paths.contains($0) }
-            if let pick = recent ?? paths.first {
-                top = given
-                target = URL(fileURLWithPath: pick)
-            }
-        }
         let project: Project
         do {
-            guard let found = try Project.locate(target) else {
+            guard let found = try modelToOpen(given) else {
                 error = "No Swift package with a model in or above \(given.path)"
                 return reply(422, "text/plain", Data(error!.utf8))
             }
-            project = found
+            project = found.project
+            if let above = found.top { top = above }
         } catch {
             self.error = "\(error)"
             return reply(422, "text/plain", Data("\(error)".utf8))
         }
-        if top == nil || !project.folder.standardizedFileURL.path.hasPrefix(top!.path + "/") { top = nil }
+        if let above = top, !isInside(project.folder, above) { top = nil }
         opening = project
         error = nil
         reply(200, "application/json", (try? JSONEncoder().encode(["name": project.module])) ?? Data())
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("c2c-\(UUID().uuidString).txt")
         DispatchQueue.global().async { [self] in
+            if let found = ReadyExamples.example(for: project, code2cad: code2cad) {
+                return queue.async { [self] in
+                    ready = found
+                    listener?.cancel()
+                }
+            }
             let done = (try? compile(project, code2cad: code2cad, log: log)) ?? false
             let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
             try? FileManager.default.removeItem(at: log)
@@ -166,10 +167,15 @@ final class StartPage: @unchecked Sendable {
         case ("POST", "/launch/pick") where json:
             pick(connection)
         case ("POST", "/launch/open") where json:
-            guard let given = try? JSONDecoder().decode([String: String].self, from: body)["path"] else {
+            guard let asked = try? JSONDecoder().decode([String: String].self, from: body), let given = asked["path"] else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
+            if opening == nil, let from = asked["top"] { top = URL(fileURLWithPath: from).standardizedFileURL }  // the viewer goes back to what it showed
             start(given, connection)
+        case ("GET", "/thumbnail"):
+            Thumbnail.answer(request[1], under: top) { [self] png in
+                send(connection, png == nil ? 404 : 200, png == nil ? "text/plain" : "image/png", png ?? Data("no picture".utf8))
+            }
         case ("GET", _):
             let name = path == "/" ? "open.html" : String(path.dropFirst())
             let types = ["html": "text/html", "js": "text/javascript", "css": "text/css"]

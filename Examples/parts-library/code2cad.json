@@ -1,0 +1,18 @@
+{
+  "title": "Parts library",
+  "model": "PartsLibrary",
+  "parts": [
+    { "match": "* screw", "color": "#8d939e" },
+    { "match": "* nut", "color": "#d9a441" },
+    { "match": "washer", "color": "#d9a441" },
+    { "match": "heat-set insert", "color": "#d9a441" },
+    { "match": "holes", "color": "#5b8ec4" },
+    { "match": "connector panel", "color": "#5b8ec4" },
+    { "match": "JST *", "color": "#e9e4d4" },
+    { "match": "USB-C *", "color": "#e9e4d4" },
+    { "match": "bearing seat", "color": "#5b8ec4" },
+    { "match": "bearing *", "color": "#b9c3cc" },
+    { "match": "linear bearing *", "color": "#8fb3a3" },
+    { "match": "extrusion *", "color": "#c8ccd2" }
+  ]
+}

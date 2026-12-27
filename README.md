@@ -1,208 +1,106 @@
-# code2CAD
+<div align="center">
 
-A live viewer for parametric CAD written in plain Swift with [OCCTSwift](https://github.com/SecondMouseAU/OCCTSwift) (OpenCascade). Your project doesn't depend on code2CAD: you open its folder, the way an editor opens a file.
+<img src="docs/icon.svg" width="112" alt="letCAD icon">
 
-- A slider for every size you mark, a draft in a few seconds, then the exact model
-- Colours marked in the code too, changed with a colour picker without a rebuild
-- The code next to the model: click a part to see its code, click a number to change it (⌘Z undoes), "Save to code" writes slider values into your Swift files
-- Saving a Swift file rebuilds the model, with the first compile error shown on the page
-- Pink marks on what a size changes, layers with transparency, a section cut, an exploded view, STL export
-- Checks: each part is one valid, watertight solid, and the pairs you list don't overlap
+# letCAD Studio
 
-macOS 13 or later, Swift 6.2.
+**Write parts in Swift, drag sliders, watch the solid change.** The live viewer and Mac app for [letCAD](https://github.com/letCAD/letCAD).
 
-## Install
+[![CI](https://github.com/letCAD/Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/letCAD/Studio/actions/workflows/ci.yml)
+![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
+![macOS 13+](https://img.shields.io/badge/macOS-13%2B-1c1d22?logo=apple&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-x86__64%20%7C%20arm64-1c1d22?logo=linux&logoColor=white)
+![Export STEP, STL and 3MF](https://img.shields.io/badge/export-STEP%20%7C%20STL%20%7C%203MF-f2b400)
+[![MIT](https://img.shields.io/badge/licence-MIT-4c9a5b)](LICENSE)
 
-With Homebrew:
+<img src="docs/screenshot.png" width="900" alt="A screw-top bottle in letCAD Studio: sliders on the left, the model in the middle, its Swift code on the right">
 
-```bash
-brew tap s4cha/code2cad https://github.com/s4cha/code2CAD
-brew install --HEAD code2cad
-```
+</div>
 
-Or from a clone, without Homebrew:
-
-```bash
-git clone https://github.com/s4cha/code2CAD.git
-cd code2CAD
-make install
-```
-
-`make install` links `c2c` into `~/.local/bin` (`make install PREFIX=/usr/local` for another place) and keeps using the clone, so `git pull` and `make install` again to update, and keep the folder where it is. `make uninstall` removes the link.
-
-Either way you get the `c2c` command. It needs Swift 6.2 or later (Xcode 26 or its command line tools), because it compiles the project you open.
-
-## Use
-
-```bash
-c2c
-```
-
-opens your browser at http://localhost:8787. Inside a project it shows the project. Anywhere else it shows a page to choose one: a folder picker, your recent projects, or a path to paste. Any folder or file inside a project works. The first time a project is opened takes a minute or two, to compile OpenCascade.
-
-- `c2c [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
-- `c2c build [project] [folder] [--params file] [--draft]`: writes the STL and STEP files to `project/out` and runs the checks, without the viewer
-
-Try it on the examples: `c2c Examples/box`, or `c2c Examples/lsh20` for one written with Shapes. Without installing, run `swift run c2c Examples/box` in this folder.
-
-## What your project needs
-
-A Swift package that depends on OCCTSwift, with:
-
-**A model type**, `Model` by default, holding every size, with a `build(draft:)` that returns the parts:
+A comment turns a size into a slider:
 
 ```swift
-struct Model {
-    var body = Body()
-}
+struct Cover: Solid {
+    var hole = 12     // 12, 15, 20, 25 Hole diameter
+    var height = 2.1  // 0.8...3
 
-struct Assembly {
-    var parts: [(name: String, shape: Shape)] = []  // made, exported and checked
-    var references: [(name: String, shape: Shape)] = []  // bought, only shown
-    var clashes: [(name: String, a: Shape, b: Shape)] = []  // must not overlap
-    var notes: [String] = []
-    var info: [String] = []
-}
-
-extension Model {
-    // a draft is for the quick preview, leave slow details out
-    func build(draft: Bool) throws -> Assembly {
-        var a = Assembly()
-        a.parts.append(("body", try body.shape()))
-        return a
+    var body: some Solid {
+        Cylinder(d: hole + 7, h: height)
+            .fillet(0.6, edges: .top)
+            .adding { Cylinder(d: hole - 0.2, h: 4).offset(z: -4) }
     }
 }
 ```
 
-**Optionally, focused builds.** In the viewer, isolate a part or layer and press **Build only this**: while you change sizes, only what's shown is built, and the checks are skipped until you show everything again. To make that faster, give `build` an `only:` and leave out what isn't asked for; without it the whole model is built and the rest dropped:
+A `var` that is `true` or `false` is a switch, without a comment.
+
+That file is a whole model. Several parts go together in an `Assembly`, written the same way:
 
 ```swift
-func build(draft: Bool, only: Set<String>? = nil) throws -> Assembly {
-    var a = Assembly()
-    if only?.contains("body") ?? true { a.parts.append(("body", try body.shape())) }
-    if only == nil { /* clashes and measurements, which need every part */ }
-    return a
-}
-```
-
-**A comment above each size the viewer can change.** The struct must be reachable from the model through `var name = Type()`:
-
-```swift
-struct Body {
-    // code2cad: 10...100 Body: Width
-    var width: Double = 40
-    // code2cad: toggle Body: Rounded corners
-    var rounded: Double = 1
-    // code2cad: 3, 4, 5, 6, 8 Body: Screw size
-    var screw: Double = 4
-}
-```
-
-That's `// code2cad: <min>...<max> <Group>: <Label>`, `toggle` instead of a range for a 0 or 1 checkbox, or a list of numbers separated by commas when only those values make sense, such as standard screw sizes or sheet thicknesses. A list shows as buttons side by side, or as a menu when it has more than six values, and `c2c build --params` refuses a value that isn't in it. Without `Group:`, the struct name is the group.
-
-**Optionally, colours in the code**, marked the same way:
-
-```swift
-struct Lid {
-    // code2cad: color lid, lid_*
-    var color = "#e8994a"
-}
-```
-
-That's `// code2cad: color <parts>`, followed by a `var` or `let` with a `"#rrggbb"` string. It colours the parts named (`*` matches anything). Without part names, it colours the layer whose `code` in `code2cad.json` points at its struct. The colour is read from the text, so changing it repaints the model without compiling or building, and clicking a layer's swatch in the viewer opens a colour picker that saves to this line (⌘Z undoes). A part gets its colour in the code first, then its colour in `code2cad.json`, then its layer's colour in the code, then in `code2cad.json`. It has to be a literal, so it can't depend on a size.
-
-**Optionally a `code2cad.json`** next to `Package.swift`, for what isn't geometry:
-
-```json
-{
-  "title": "My thing",
-  "model": "Model",
-  "groups": ["Body", "Lid"],
-  "anchors": { "z": ["body.height"] },
-  "views": [{ "label": "Front", "from": [0, -1, 0.001] }],
-  "layers": [
-    { "label": "Body", "color": "#5b8ec4", "code": ["Body.swift", "struct Body"], "parts": ["body"] },
-    { "label": "Screws", "color": "#8d939e", "printed": false, "visible": false, "parts": ["screw_*"] }
-  ],
-  "parts": [{ "match": "lid", "explode": [0, 0, 30], "color": "#e8994a" }]
-}
-```
-
-`groups` orders the sliders, `anchors` lists, per axis, model properties that are positions, so the pink marks can tell a part that only moved along with one from a part that changed shape, `parts` sets the exploded-view offset and colour of matching parts (`*` matches anything, the first match wins).
-
-### Several models in one package
-
-A package can hold several models that share code. Give each its own folder and target, with its own `code2cad.json`, and put what they share in a library target:
-
-```swift
-targets: [
-    .target(name: "Shared", dependencies: [occt], path: "shared"),
-    .executableTarget(name: "Lid", dependencies: ["Shared", occt], path: "lid", exclude: ["code2cad.json", "out"]),
-    .executableTarget(name: "Base", dependencies: ["Shared", occt], path: "base", exclude: ["code2cad.json", "out"]),
-]
-```
-
-`c2c` in `lid/` opens the lid, `c2c base` from the package opens the base. `c2c` in the package, or in any folder above it, opens the model used last there. The viewer's sidebar starts with a file tree of the package: a model's own file opens in the code pane, any other code file (a shared library, `Package.swift`) opens read-only, and a file or folder of another model switches to that model in the same tab. The folder with the `code2cad.json` is the model's: its `out/` and the paths its code reads are there. All the models compile in one generated package, so OpenCascade compiles once, and two can be open at once on different ports. What the library exports must be `public`. The viewer only watches the model's own folder, so after changing a library, save one of the model's files to recompile.
-
-`Examples/box/Sources/box/Geometry.swift` has helpers worth copying. OpenCascade can report success after a cut or join that did nothing, so its `cut` and `join` check the volume, `round` and `fillet` fall back to smaller radii, and `tube` sweeps a round wire along points.
-
-## Shapes: the model written like SwiftUI
-
-The package also has `Shapes`, a small declarative layer over OCCTSwift, in its own library so it can move to its own repository later. It uses OCCTSwift only, never code2CAD. Solids are structs with a `body`, and they stack the way views do:
-
-```swift
-import Shapes
-
-struct Battery: Solid {
-    var body: some Solid {
-        Stack(.up) {
-            Cylinder(⌀33.3, h: 59.4)
-            Cylinder(⌀8, h: 2.1)  // starts where the first one ends
+struct CubeInBox: Assembly {
+    var body: some Assembly {
+        Container {
+            Cube()
         }
     }
 }
-
-Box(60, 40, 25)
-    .rounded(3, edges: .vertical)
-    .hollow(wall: 2, open: .top)
-    .cut(on: .front, from: .bottom) {
-        Slot(9, 3.5).at(y: 6)  // a USB-C port, through the front wall only
-    }
 ```
 
-- **Building blocks** `Box`, `Cylinder`, `Cone` and `Sphere` are centred on the Z axis and stand on z = 0 (the sphere is centred on the origin). `⌀33.3` is a diameter, `d:` and `r:` work too.
-- **`Stack(.up)`**, `.down`, `.left`, `.right`, `.front`, `.back`, with `spacing:`, places each solid against the one before, so positions follow the sizes. `Group` joins solids where they are. `if` and `for` work inside both.
-- **Modifiers** `.offset(x:y:z:)`, `.rotated(_:around:)`, `.mirrored(_:)`, `.adding { }`, `.subtracting { }`, `.intersecting { }`.
-- **Edges by rule**: `.rounded(2)`, `.rounded(2, edges: .vertical)`, `.top`, `.front` (edges in that side of the bounding box), `.horizontal`, `.parallel(to: .x)`, `[.top, .bottom]` for either, `.top.excluding(.front)`, `.vertical.and(.front)`, or your own test.
-- **Sides**: `.hollow(wall:open:)` is OpenCascade's shelling. `.cut(on:from:depth:)` cuts `Rectangle`, `Circle` and `Slot` profiles through one side, drawn as you look at it, through the hollow's wall by default.
-- **Roles**: `.part("cup")` names a part that is made, `.ghost("battery")` one that is only shown.
-- **Geometry doesn't throw.** A step OpenCascade refuses is left out and reported in `issues`; a rounding that is too big is tried smaller first. Pass them to `notes` and the viewer shows them.
-- **Both ways to OCCTSwift**: a raw `Shape` goes anywhere a solid does, `.applying { $0.something() }` runs any OCCTSwift operation, and `solid.shape` or `solid.build()` gives plain `Shape`s back.
+- **Code and sliders, both ways.** Let go of a slider and the new number is in your Swift file. Change the number in the code and the slider and the model follow.
+- **Instant preview.** The model follows while you drag or type, then the exact solid replaces it.
+- **Click a part, see its code.**
+- **Click an edge, get the rule.** ⌥-click writes the `edges:` that a rounding or chamfer needs.
+- **Checked every time.** Watertight solids, clashes, clearances, and your own requirements such as the thinnest wall.
+- **See how far it bends.** Press or pinch a part in the browser viewer and see how much it gives, with the parts that hold it up, using Gmsh and CalculiX. See [Tests](docs/Guide.md#tests).
+- **Ask for a part in words.** An AI model of your choice writes the letCAD code with your own API key, and you see it before it runs. See [Ask](docs/Guide.md#ask).
+- **Ready to print.** 3MF, STL and STEP for each part, one 3MF plate with all of them named and coloured for your slicer, and one STEP assembly for other CAD apps.
+- **Not locked in.** Your model is a plain Swift package in git. `letcad build` exports and checks it in CI too.
 
-`build()` gives the parts by name, ready for the `Assembly`:
+## Install
 
-```swift
-let built = Group {
-    cup.body(enclosure).part("cup")
-    enclosure.battery.ghost("battery")
-}.build()
-a.parts = built.printed
-a.references = built.ghosts
-a.notes += built.issues
+```bash
+curl -fsSL https://raw.githubusercontent.com/letCAD/Studio/main/install.sh | sh
 ```
 
-`Examples/lsh20` is a round case for a D cell written this way: `c2c Examples/lsh20`. A project of your own depends on this repository for it, `.package(url: "https://github.com/s4cha/code2CAD.git", branch: "main")` and `.product(name: "Shapes", package: "code2CAD")`, and c2c compiles it with the model.
+This downloads Studio and its examples to `~/letCAD-Studio`, builds the `letcad` command there and links it into `~/.local/bin`, and puts the letCAD Studio app in the Applications folder of your home folder, or among your applications on Linux. The first build takes a few minutes. [The script](install.sh) doesn't use sudo; run it again to update.
+
+- **Mac**: it needs Xcode 26, or its command line tools, which the script asks to install on a Mac without them.
+- **Linux**: it needs [Swift 6.3](https://www.swift.org/install/linux/) or later, on Ubuntu 22.04, Debian 12 or newer. Everything but the Mac app is there, in your browser.
+
+Keep the folder: the command and the app run from it. `make app` in it also builds a native Mac app, which shows the model without the browser, in `.build/code2CAD.app`. For other ways to install, see the [guide](docs/Guide.md#install).
+
+## Try it
+
+Open **letCAD Studio** and choose an example, or in a new terminal window:
+
+```bash
+letcad ~/letCAD-Studio/Examples/cube
+```
+
+The first time takes some seconds, while it compiles. `cube` is the smallest model to start from, `cube-in-box` the smallest with two parts, `bottle` shows most of what letCAD can do, and the Mac app's ⌘N copies any example as a new project.
+
+## Learn more
+
+- [Guide](docs/Guide.md): the viewer, the Mac app, what a project needs, clearances, requirements and `code2cad.json`
+- [letCAD reference](https://github.com/letCAD/letCAD/blob/main/docs/Reference.md): shapes, modifiers and standard parts
 
 ## Stack
 
-<a href="docs/stack.html"><img src="docs/stack.png" alt="code2CAD stack: your Swift model, the Shapes DSL, then OCCTSwift and OpenCascade for the exact model or an SDF tree and GPU raymarch for the instant preview, then the code2CAD viewer on three.js" width="360"></a>
+<a href="docs/stack.html"><img src="docs/stack.png" width="360" alt="The letCAD Studio stack: your Swift model, letCAD, then OCCTSwift and OpenCascade for the exact solid beside distance functions raymarched on the GPU for the instant preview, then Studio, drawn by three.js in the browser and SceneKit in the Mac app"></a>
 
-Your Swift model is built with [Shapes](#shapes-the-model-written-like-swiftui), then goes two ways: [OCCTSwift](https://github.com/SecondMouseAU/OCCTSwift) and [OpenCascade](https://github.com/Open-Cascade-SAS/OCCT) for the exact mesh and STEP, and an SDF tree raymarched on the GPU for a live preview while you drag (in progress). The viewer shows both, on [three.js](https://github.com/mrdoob/three.js). The full diagram with links is [docs/stack.html](docs/stack.html).
+Your model is written with [letCAD](https://github.com/letCAD/letCAD), then goes two ways: through OCCTSwift and Open CASCADE for the exact solid, its checks and its exports, and as distance functions drawn on the GPU for the [instant preview](docs/Guide.md#instant-preview). Studio shows the preview at once and the exact solid when it is ready, in the browser or the Mac app.
 
-## How it works
+## Credits
 
-`c2c` writes a small package in your project's `.build/code2cad-harness`. It compiles your files (except `main.swift`) together with a generated runner that reads the marked sizes, so your types don't need to be `public` and your package never imports code2CAD.
+letCAD Studio stands on open-source projects:
+
+- **Open CASCADE Technology**, the geometry kernel: [website](https://occt3d.com), [repository](https://github.com/Open-Cascade-SAS/OCCT).
+- **OCCTSwift** by SecondMouseAU, which brings it to Swift: [website](https://secondmouseau.github.io/OCCTSwift/), [repository](https://github.com/SecondMouseAU/OCCTSwift). Studio uses a [frozen copy](https://github.com/letCAD/OCCTSwift) of it.
+- **three.js**, which draws the model in the browser: [website](https://threejs.org), [repository](https://github.com/mrdoob/three.js).
+- **SwiftSyntax** by the Swift project, which changes your code safely: [repository](https://github.com/swiftlang/swift-syntax).
+- **Gmsh** by Christophe Geuzaine and Jean-François Remacle, and **CalculiX** by Guido Dhondt and Klaus Wittig, which work out how far a part bends: [Gmsh](https://gmsh.info), [CalculiX](https://www.calculix.de).
+- **Inigo Quilez**, whose [distance functions](https://iquilezles.org/articles/distfunctions) help draw the instant preview.
 
 ## Licence
 
-MIT. The viewer includes a copy of three.js (MIT, see `Sources/Code2CAD/viewer/vendor/LICENSE`). OCCTSwift and OpenCascade are LGPL 2.1 with an exception, see their repositories.
+Studio is MIT. It includes three.js ([MIT](Sources/Code2CAD/viewer/vendor/LICENSE)) and formulas by Inigo Quilez ([MIT](Sources/Code2CAD/viewer/vendor/LICENSE-distance-functions)). OCCTSwift and Open CASCADE are LGPL 2.1 with an exception, and SwiftSyntax is Apache 2.0. Gmsh and CalculiX are GPL 2 or later: they aren't included, and Studio runs them as separate programs if you install them.

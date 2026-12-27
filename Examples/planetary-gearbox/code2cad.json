@@ -1,0 +1,27 @@
+{
+  "layers": [
+    { "label": "Planets", "color": "#4f8fc0", "parts": ["planet *"] },
+    { "label": "Hardware", "color": "#c9ccd1", "printed": false, "parts": ["input bearing", "axle bearings", "output bearing", "axles", "case screws"] }
+  ],
+  "clearance": {
+    "touching": [
+      "sun / planet *", "planet * / ring", "base / ring", "ring / lid",
+      "input bearing", "output bearing", "axle bearings", "axles / carrier-plate", "case screws"
+    ],
+    "pressed": ["axles / carrier", "base / case screws"]
+  },
+  "parts": [
+    { "match": "case screws", "explode": [0, 0, 130] },
+    { "match": "lid", "explode": [0, 0, 100] },
+    { "match": "output bearing", "explode": [0, 0, 82] },
+    { "match": "carrier", "explode": [0, 0, 62] },
+    { "match": "ring", "explode": [0, 0, 0] },
+    { "match": "axle bearings", "explode": [0, 0, 40] },
+    { "match": "planet *", "explode": [0, 0, 25] },
+    { "match": "sun", "explode": [0, 0, -25] },
+    { "match": "carrier-plate", "explode": [0, 0, -40] },
+    { "match": "axles", "explode": [0, 0, -60] },
+    { "match": "input bearing", "explode": [0, 0, -75] },
+    { "match": "base", "explode": [0, 0, -95] }
+  ]
+}

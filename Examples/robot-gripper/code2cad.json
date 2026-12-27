@@ -1,0 +1,36 @@
+{
+  "layers": [
+    { "label": "Gear arms", "color": "#e0a030", "parts": ["* gear arm"] },
+    { "label": "Side arms", "color": "#5b8ec4", "parts": ["* side arm"] },
+    { "label": "Fingers", "color": "#d9603b", "parts": ["* finger"] },
+    { "label": "Pads", "color": "#33363b", "parts": ["* pad"] },
+    { "label": "Hardware", "color": "#c9ccd1", "printed": false, "parts": ["servo horn", "servo screws", "bearings", "finger screws", "pivot screws", "cover screws", "inserts", "wrist screws"] }
+  ],
+  "clearance": {
+    "touching": [
+      "left gear arm / right gear arm", "bearings", "servo / base", "servo horn / left gear arm", "* pad / * finger", "left pad / right pad", "* pad / bar",
+      "base / cover", "base / wrist", "servo screws", "finger screws", "pivot screws / cover", "cover screws / cover", "wrist screws", "inserts"
+    ],
+    "pressed": ["base / servo screws", "* finger / finger screws", "base / pivot screws", "base / cover screws", "wrist / inserts"]
+  },
+  "parts": [
+    { "match": "pivot screws", "explode": [0, 0, 95] },
+    { "match": "cover screws", "explode": [0, 0, 95] },
+    { "match": "cover", "explode": [0, 0, 70] },
+    { "match": "left finger", "explode": [-15, -15, 45] },
+    { "match": "right finger", "explode": [15, -15, 45] },
+    { "match": "left pad", "explode": [-15, -15, 75] },
+    { "match": "right pad", "explode": [15, -15, 75] },
+    { "match": "bar", "explode": [0, -20, -25] },
+    { "match": "bearings", "explode": [0, 0, 40] },
+    { "match": "* arm", "explode": [0, 0, 20] },
+    { "match": "finger screws", "explode": [0, 0, -15] },
+    { "match": "servo horn", "explode": [0, 0, 5] },
+    { "match": "base", "explode": [0, 0, -20] },
+    { "match": "wrist screws", "explode": [0, 0, 10] },
+    { "match": "servo screws", "explode": [0, 0, -75] },
+    { "match": "servo", "explode": [0, 0, -50] },
+    { "match": "wrist", "explode": [0, 30, -45] },
+    { "match": "inserts", "explode": [0, 30, -33] }
+  ]
+}

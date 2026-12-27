@@ -47,7 +47,7 @@ function draw(state) {
   $('recent').hidden = !state.recent.length;
   $('recent').querySelector('ul').replaceChildren(...state.recent.map(p => {
     const button = Object.assign(document.createElement('button'), { onclick: () => open(p.path) });
-    button.append(Object.assign(document.createElement('b'), { textContent: p.name }), Object.assign(document.createElement('span'), { textContent: p.path, className: 'dim' }));
+    button.append(thumbnail(p.path), Object.assign(document.createElement('b'), { textContent: p.name }), Object.assign(document.createElement('span'), { textContent: p.path, className: 'dim' }));
     const item = document.createElement('li');
     item.append(button);
     return item;
@@ -56,12 +56,14 @@ function draw(state) {
 
 $('pick').onclick = async () => {
   problem();
-  const { path } = await (await post('/launch/pick', {})).json();
+  const { path, problem: why } = await (await post('/launch/pick', {})).json();
+  if (why) return problem(why);
   open(path);
 };
 $('by-path').onsubmit = e => { e.preventDefault(); open($('path').value.trim()); };
 
 fetch('/launch').then(r => r.json()).then(state => {
   draw(state);
+  problem(state.error);
   if (state.opening) { busy(state.opening); follow(); }
 });
