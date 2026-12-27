@@ -785,7 +785,8 @@ function drawMenu() {
   $('rename').disabled = !!nameProblem;
   const { report, building } = shown;
   const ready = report && !report.draft && building !== 'code' && building !== 'draft';
-  $('export-stl').disabled = $('export-step').disabled = !ready;
+  $('export-3mf').disabled = $('export-stl').disabled = $('export-step').disabled = !ready;
+  $('export-3mf').hidden = !report?.parts.some(p => p.name === exportName);  // for slicers, so only what is printed
   $('menu').lastChild.textContent = !ready ? (building ? 'Ready when the exact model is built' : 'Press Rebuild first, this is only a draft')
     : nameProblem || (report.problems.length ? 'Some checks failed, see the list on the left' : '');
 }
@@ -796,7 +797,7 @@ const inURL = file => file.split('/').map(encodeURIComponent).join('/');
 function download(kind) {
   const { report, base } = shown;
   const part = [...report.parts, ...report.references].find(p => p.name === exportName);
-  const file = kind === 'stl' ? part.file : part.file.replace(/^stl\//, 'step/').replace(/\.stl$/, '.step')  // stl/x.stl is step/x.step;
+  const file = part.file.replace(/^stl\//, `${kind}/`).replace(/\.stl$/, `.${kind}`);  // stl/x.stl is step/x.step and 3mf/x.3mf
   Object.assign(document.createElement('a'), { href: base + inURL(file), download: `${part.name}.${kind}` }).click();
   $('menu').hidden = true;
 }
@@ -820,6 +821,7 @@ $('repeat-part').onclick = async () => {
 };
 $('delete-part').onclick = () => { $('menu').hidden = true; deletePart(exportName); };
 $('test-part').onclick = () => { $('menu').hidden = true; tester.add(exportName); };
+$('export-3mf').onclick = () => download('3mf');
 $('export-stl').onclick = () => download('stl');
 $('export-step').onclick = () => download('step');
 addEventListener('pointerdown', e => {

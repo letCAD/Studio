@@ -21,6 +21,7 @@ import Testing
         #expect(served("/") == "/code2cad/viewer/index.html")
         #expect(served("/vendor/three.core.js") == "/code2cad/viewer/vendor/three.core.js")
         #expect(served("/out/stl/lid.stl") == "/models/box/out/stl/lid.stl")
+        #expect(served("/out/3mf/lid.3mf") == "/models/box/out/3mf/lid.3mf")
     }
 
     @Test func nothingOutsideTheFoldersIsServed() {

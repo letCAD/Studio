@@ -471,7 +471,7 @@ main > .drawn-edit { z-index: 3; --side: light-dark(#1d4ed8, #7db3ff); }
 #timing li.phase { margin-top: 4px; color: var(--text); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; grid-template-columns: 1fr auto; }
 #timing li.phase:first-child { margin-top: 0; }
 #hint strong { display: block; color: var(--text); font-weight: 600; }
-.menu { position: fixed; z-index: 2; display: grid; gap: 2px; min-width: 180px; max-width: 240px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); box-shadow: 0 10px 30px -6px rgb(0 0 0 / .3); }
+.menu { position: fixed; z-index: 2; display: grid; gap: 2px; min-width: 180px; max-width: 260px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); box-shadow: 0 10px 30px -6px rgb(0 0 0 / .3); }
 .menu strong { padding: 6px 8px 4px; font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu button { border-color: transparent; box-shadow: none; text-align: left; height: 30px; padding: 0 8px; }
 .menu button:has(svg), .menu-row { display: flex; align-items: center; gap: 10px; }

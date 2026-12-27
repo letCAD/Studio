@@ -32,6 +32,8 @@ linux_tools() {
     case "$(uname -m)" in x86_64 | aarch64) ;; *) fail "Studio needs a 64-bit Intel, AMD or ARM processor, and this is $(uname -m)." ;; esac
     missing=""
     for tool in git make curl; do command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"; done
+    # for the 3MF files
+    [ -f /usr/include/zlib.h ] || missing="$missing zlib1g-dev"
     [ -z "$missing" ] || fail "Studio needs$missing. On Ubuntu and Debian: sudo apt install$missing"
     how="https://www.swift.org/install/linux has the few commands to install it, about 1 GB. Then open a new terminal and run this again."
     command -v swift >/dev/null 2>&1 || fail "Studio compiles each model, so it needs Swift. $how"

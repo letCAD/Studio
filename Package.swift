@@ -13,10 +13,12 @@ let parser: [Package.Dependency] = isHarness ? [] : [.package(url: "https://gith
 // Apple's own frameworks, and what stands in for one of them on Linux. The Mac app and the icon are only for the Mac
 #if os(Linux)
 let network: [Target.Dependency] = ["Sockets"]
-let platformTargets: [Target] = [.target(name: "Sockets"), .testTarget(name: "SocketsTests", dependencies: ["Sockets", "Code2CADCore"])]
+let zip: [Target.Dependency] = ["Zlib"]  // instead of Apple's Compression
+let platformTargets: [Target] = [.systemLibrary(name: "Zlib"), .target(name: "Sockets"), .testTarget(name: "SocketsTests", dependencies: ["Sockets", "Code2CADCore"])]
 let macProducts: [Product] = []
 #else
 let network: [Target.Dependency] = []
+let zip: [Target.Dependency] = []
 let platformTargets: [Target] = [
     // a native SwiftUI viewer: it runs c2c's viewer server for each window and draws with SceneKit, without OpenCascade of its own
     .executableTarget(name: "App", dependencies: ["Code2CADCore"], exclude: ["Info.plist"], swiftSettings: [.swiftLanguageMode(.v5)]),
@@ -52,7 +54,7 @@ let package = Package(
     targets: [
         // reads the project's comments and code2cad.json, and writes the package that runs it. Its Viewer folder is what
         // both viewers show, worked out once: the browser page asks the server for it, the Mac app calls it directly
-        .target(name: "Code2CADCore"),
+        .target(name: "Code2CADCore", dependencies: zip),
         // the quick clash check, on the parts' meshes: always optimized, since a project builds this package for debugging.
         // Unsafe flags are allowed as projects depend on this package by its path
         .target(name: "MeshFit", swiftSettings: [.unsafeFlags(["-O"])]),

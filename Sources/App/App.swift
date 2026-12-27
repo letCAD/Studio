@@ -73,7 +73,7 @@ struct AppCommands: Commands {
                 .disabled(workspace?.unsaved != true)
         }
         CommandGroup(replacing: .importExport) {
-            Button("Export STL and STEP…") { workspace?.exportAll() }
+            Button("Export 3MF, STL and STEP…") { workspace?.exportAll() }
                 .keyboardShortcut("e")
                 .disabled(workspace?.engine?.report == nil)
         }

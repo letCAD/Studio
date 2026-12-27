@@ -511,7 +511,7 @@ final class Server<D: Design>: @unchecked Sendable {
             if f.count == 5 { at = (f[1], Int(f[2]) ?? 0, Int(f[3]) ?? 0, Double(f[4]) ?? 0) }
         }
         let names = [("shapes", "Building shapes in OpenCascade"), ("mesh", "Meshing parts"), ("references", "Meshing reference parts")]
-            + (draft ? [] : [("assembly", "Writing the assembly STEP"), ("checks", "Checking for clashes")]) + (draft || !latest.checksRequirements ? [] : [("requirements", "Checking requirements")])
+            + (draft ? [] : [("3mf", "Writing the 3MF files"), ("assembly", "Writing the assembly STEP"), ("checks", "Checking for clashes")]) + (draft || !latest.checksRequirements ? [] : [("requirements", "Checking requirements")])
         let current = stage == "code" ? -1 : names.firstIndex { $0.0 == at?.key } ?? 0
         for (i, (key, label)) in names.enumerated() {
             var step = Step(key: key, label: label, expected: timings[draft ? "draft" : stage]?[key])
@@ -1866,10 +1866,20 @@ final class Server<D: Design>: @unchecked Sendable {
 
     private func serve(_ connection: NWConnection, _ path: String) {
         guard let (file, type) = Served.file(path, out: project.folder.appendingPathComponent("out"), previews: previews, viewer: viewer),
-              let data = try? Data(contentsOf: file) else {
+              let data = (file.pathExtension == "3mf" ? recoloured(file) : nil) ?? (try? Data(contentsOf: file)) else {
             return send(connection, 404, "text/plain", Data("not found".utf8))
         }
         send(connection, 200, type, data)
+    }
+
+    // a part's 3MF with the colour the code gives it now: a new colour repaints the model without a build, so the one in the file can be old
+    private func recoloured(_ file: URL) -> Data? {
+        let folder = file.deletingLastPathComponent().deletingLastPathComponent(), name = file.deletingPathExtension().lastPathComponent
+        guard FileManager.default.fileExists(atPath: file.path),
+              let report = try? JSONDecoder().decode(Report.self, from: Data(contentsOf: folder.appendingPathComponent("report.json"))),
+              let part = report.parts.first(where: { $0.name == name }), let color = report.partColors(latest.colors)[name],
+              let item = try? plateItem(part, in: folder, color: color) else { return nil }
+        return ThreeMF.write(title: name, [item])
     }
 
     private func send(_ connection: NWConnection, _ status: Int, _ type: String, _ data: Data) {
@@ -1880,7 +1890,7 @@ final class Server<D: Design>: @unchecked Sendable {
 
 // which file a request's path is for, and its type; nil for anything outside the three folders
 enum Served {
-    private static let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "stl": "model/stl", "step": "model/step", "json": "application/json"]
+    private static let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "stl": "model/stl", "step": "model/step", "3mf": "model/3mf", "json": "application/json"]
 
     static func file(_ path: String, out: URL, previews: URL, viewer: URL) -> (file: URL, type: String)? {
         // files are named after their part, so "mount screws" is asked for as mount%20screws. Decoded once, before the checks

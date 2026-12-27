@@ -11,7 +11,11 @@ public struct StudioLibrary: Sendable {
     // with the modules a model's code is compiled against
     var folder: URL { code2cad.appendingPathComponent(".build/release") }
     private var moduleMaps: [URL] {
-        [".build/checkouts/OCCTSwift/Sources/OCCTBridge", "Sources/Parallel"].map { code2cad.appendingPathComponent("\($0)/include/module.modulemap") }
+        var maps = [".build/checkouts/OCCTSwift/Sources/OCCTBridge/include", "Sources/Parallel/include"]
+        #if os(Linux)
+        maps.append("Sources/Zlib")
+        #endif
+        return maps.map { code2cad.appendingPathComponent("\($0)/module.modulemap") }
     }
     // for Swift, to import them
     var importing: [String] { ["-I", folder.path] + moduleMaps.flatMap { ["-Xcc", "-fmodule-map-file=\($0.path)"] } }
@@ -35,7 +39,7 @@ public struct StudioLibrary: Sendable {
     public var isBuilt: Bool {
         guard Self.letCADHome == nil, let since = modified(mark),  // a checkout of letCAD may have changed
               (try? String(contentsOf: mark, encoding: .utf8))?.split(separator: "\n").first.map(String.init) == madeWith else { return false }
-        let parts = ["Code2CAD", "Code2CADCore", "MeshFit", "Parallel", "Sockets", "Thumbnails"].map { code2cad.appendingPathComponent("Sources/\($0)") }
+        let parts = ["Code2CAD", "Code2CADCore", "MeshFit", "Parallel", "Sockets", "Thumbnails", "Zlib"].map { code2cad.appendingPathComponent("Sources/\($0)") }
         let code = parts.flatMap { part in
             (FileManager.default.enumerator(at: part, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []).filter { !$0.path.contains("/viewer/") }
         }

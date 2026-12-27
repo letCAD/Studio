@@ -642,7 +642,7 @@ final class Workspace: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([engine?.project ?? folder])
     }
 
-    // every part as STL and STEP, with the checks: `c2c build` into a folder you choose, then shown in Finder
+    // every part as 3MF, STL and STEP, with the checks: `c2c build` into a folder you choose, then shown in Finder
     func exportAll() {
         guard let model = engine?.project, let command = Paths.command, !exporting else { return }
         let panel = NSOpenPanel()
@@ -650,7 +650,7 @@ final class Workspace: ObservableObject {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.prompt = "Export Here"
-        panel.message = "Choose a folder for the STL and STEP files"
+        panel.message = "Choose a folder for the 3MF, STL and STEP files"
         panel.directoryURL = model
         guard panel.runModal() == .OK, let out = panel.url else { return }
         exporting = true
@@ -690,12 +690,12 @@ final class Workspace: ObservableObject {
     }
 
     // one part, from the exact model the viewer shows
-    func export(_ part: Report.Part, step: Bool) {
+    func export(_ part: Report.Part, as kind: String) {
         guard let engine, let base = engine.state?.base, let url = engine.url, engine.report?.draft == false else { return }
-        // stl/x.stl is step/x.step
-        let file = step ? "step/" + String(part.file.dropFirst("stl/".count).dropLast(".stl".count)) + ".step" : part.file
+        // stl/x.stl is step/x.step and 3mf/x.3mf
+        let file = "\(kind)/" + String(part.file.dropFirst("stl/".count).dropLast(".stl".count)) + ".\(kind)"
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "\(part.name).\(step ? "step" : "stl")"
+        panel.nameFieldStringValue = "\(part.name).\(kind)"
         guard panel.runModal() == .OK, let target = panel.url else { return }
         Task {
             guard let (data, response) = try? await URLSession.shared.data(from: url.appendingPathComponent(base + file)),

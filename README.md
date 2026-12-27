@@ -10,7 +10,7 @@
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-1c1d22?logo=apple&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-x86__64%20%7C%20arm64-1c1d22?logo=linux&logoColor=white)
-![Export STEP and STL](https://img.shields.io/badge/export-STEP%20%7C%20STL-f2b400)
+![Export STEP, STL and 3MF](https://img.shields.io/badge/export-STEP%20%7C%20STL%20%7C%203MF-f2b400)
 [![MIT](https://img.shields.io/badge/licence-MIT-4c9a5b)](LICENSE)
 
 <img src="docs/screenshot.png" width="900" alt="A screw-top bottle in letCAD Studio: sliders on the left, the model in the middle, its Swift code on the right">
@@ -53,7 +53,7 @@ struct CubeInBox: Assembly {
 - **Checked every time.** Watertight solids, clashes, clearances, and your own requirements such as the thinnest wall.
 - **See how far it bends.** Press or pinch a part in the browser viewer and see how much it gives, with the parts that hold it up, using Gmsh and CalculiX. See [Tests](docs/Guide.md#tests).
 - **Ask for a part in words.** An AI model of your choice writes the letCAD code with your own API key, and you see it before it runs. See [Ask](docs/Guide.md#ask).
-- **Ready to print.** STL and STEP for each part, and one STEP assembly for other CAD apps.
+- **Ready to print.** 3MF, STL and STEP for each part, one 3MF plate with all of them named and coloured for your slicer, and one STEP assembly for other CAD apps.
 - **Not locked in.** Your model is a plain Swift package in git. `letcad build` exports and checks it in CI too.
 
 ## Install
