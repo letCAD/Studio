@@ -744,7 +744,10 @@ final class Server<D: Design>: @unchecked Sendable {
             FileManager.default.createFile(atPath: output.path, contents: nil)
             let log = try FileHandle(forWritingTo: output)
             process.currentDirectoryURL = project.folder
-            setProgram(of: process, live: numbers != nil, try arguments(values, folder, draft: step == "draft", quick: step == "exact", only: builtFocus, numbers: numbers) + (exact.map { ["--then", $0.path] } ?? []))
+            setProgram(of: process, live: numbers != nil, try arguments(values, folder, draft: step == "draft", quick: step == "exact", only: builtFocus, numbers: numbers) + (exact.map { exact in
+                // the parts that are the same in the model shown don't have to be built for the draft
+                ["--then", exact.path] + (shown.map { ["--beside", $0.folder.path] } ?? [])
+            } ?? []))
             process.standardOutput = log
             process.standardError = log
             process.terminationHandler = { [self] _ in

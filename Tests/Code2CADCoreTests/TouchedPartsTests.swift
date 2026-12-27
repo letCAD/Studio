@@ -41,6 +41,11 @@ import Testing
         #expect(try #require(TouchedParts.between(one, one)).others == ["board"])
     }
 
+    @Test func aSharedSolidIsTheSameInAnotherProgram() throws {
+        let one = { (id: Int) in #"{"issues":[],"parts":[{"name":"plug","opaque":false,"node":{"op":"union","children":[{"op":"once","id":"\#(id)","child":{"op":"box"}}]}}]}"# }
+        #expect(try #require(TouchedParts.between(one(1), one(2))).names.isEmpty)
+    }
+
     @Test func itCantAlwaysBeTold() {
         let one = preview([("lid", 4, nil)])
         #expect(TouchedParts.between(one, preview([("lid", 4, nil), ("cup", 5, nil)])) == nil)

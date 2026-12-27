@@ -11,7 +11,7 @@ public func renamePart(_ asked: RenameRequest) -> RenameAnswer {
 struct Refusal: Error { let text: String }
 
 // names in the program that runs a model, and the one Studio looks for
-let studioNames: Set<String> = ["Model", "Main", "Design", "Parameter", "Assembly", "Layer", "View", "Report", "PartPaint", "PartMaterial", "Code2CAD", "Code2CADModel", "Code2CADSizes"]
+let studioNames: Set<String> = ["Model", "Main", "Design", "Parameter", "Assembly", "Layer", "View", "Report", "PartPaint", "PartMaterial", "Code2CAD", "Code2CADModel", "Code2CADSizes", "Code2CADDrawn"]
 private let swiftWords: Set<String> = ["Self", "Any", "Type", "Protocol"]
 
 struct Renaming {
