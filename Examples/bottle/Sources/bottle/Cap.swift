@@ -27,7 +27,7 @@ struct Cap: Solid {
             .chamfer(0.8, edges: .top)
             .subtracting { groove }
             // a lead-in, to find the thread
-            .chamfer(0.6, edges: .new.and(.bottom).and(.circles))
+            .chamfer(0.4, edges: .new.and(.bottom).and(.circles))
             .cut(on: .top, depth: 0.5) { Text("letCAD", size: outerRadius * 0.3) }
         loop
     }
