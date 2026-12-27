@@ -2,20 +2,20 @@
 // it takes to clear the ones below. A cube comes out of its box, a lid off it, and the screws out of the lid. Parts that are only
 // beside each other move away from the middle instead
 
-const cells = 96;  // along the longer side of the model, seen from above
+const cells = 96;  // along the longer side of where two parts are over each other: of the whole model, a standoff would get only a few
 
 // parts: the corners of each one's triangles, as x, y, z after each other. Gives [x, y, z] in mm for each
 export function apart(parts) {
   const boxes = parts.map(box), all = boxes.reduce((a, b) => ({ min: a.min.map((v, i) => Math.min(v, b.min[i])), max: a.max.map((v, i) => Math.max(v, b.max[i])) }));
-  const size = all.max.map((v, i) => v - all.min[i]), cell = Math.max(size[0], size[1]) / cells || 1;
-  const wide = Math.ceil(size[0] / cell) + 1, deep = Math.ceil(size[1] / cell) + 1, gap = Math.hypot(...size) * 0.08;
-  const columns = parts.map(p => heights(p, all.min, cell, wide, deep));
+  const gap = Math.hypot(...all.max.map((v, i) => v - all.min[i])) * 0.08;
 
   // on[a]: the parts that a lifts off, before which they can't go up themselves
   const on = parts.map(() => []);
   for (let a = 0; a < parts.length; a++) for (let b = a + 1; b < parts.length; b++) {
-    if ([0, 1].some(i => boxes[a].max[i] < boxes[b].min[i] || boxes[b].max[i] < boxes[a].min[i])) continue;
-    const { both, aHeld, bHeld } = held(columns[a], columns[b]);
+    const from = [0, 1].map(i => Math.max(boxes[a].min[i], boxes[b].min[i])), size = [0, 1].map(i => Math.min(boxes[a].max[i], boxes[b].max[i]) - from[i]);
+    if (!(Math.min(...size) > 0)) continue;
+    const cell = Math.max(...size) / cells, [wide, deep] = size.map(s => Math.ceil(s / cell));
+    const { both, aHeld, bHeld } = held(...[a, b].map(i => heights(parts[i], from, cell, wide, deep)));
     if (!both) continue;
     const middle = i => boxes[i].min[2] + boxes[i].max[2];
     // one inside a closed other is held both ways, and pressed or screwed ones overlap a little: the one held less goes
