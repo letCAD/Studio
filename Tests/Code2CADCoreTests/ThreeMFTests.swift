@@ -37,6 +37,17 @@ import Testing
         }
     }
 
+    // one STL has the parts where the 3MF puts them, whole
+    @Test func anSTLHasThePartsInTheSamePlaces() {
+        let items = [SIMD3<Float>(10, 6, 4), SIMD3(8, 20, 3)].map { ThreeMF.Item(name: "x", positions: box(SIMD3(-7, 3, -12), $0), color: 0) }
+        let positions = STL.read(ThreeMF.stl(items)), meshes = items.map { ThreeMF.Mesh($0.positions) }
+        #expect(positions.count == 2 * 12 * 9)
+        let both = [Array(positions[..<108]), Array(positions[108...])].map { ThreeMF.Mesh($0) }
+        for (mesh, (part, move)) in zip(both, zip(meshes, ThreeMF.placed(meshes))) {
+            #expect(mesh.low == part.low &+ move && mesh.high == part.high &+ move && mesh.triangles.count == 12)
+        }
+    }
+
     @Test func numbersAreMillimetres() {
         #expect([0, 5, -45, 678, 12345, -1000, 20].map { ThreeMF.mm($0) } == ["0", "0.005", "-0.045", "0.678", "12.345", "-1", "0.020"])
     }

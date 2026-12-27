@@ -221,7 +221,7 @@ main:not(.loading) #loader span, main:not(.loading) #loader li i::before { anima
 /* icons one under the other, above the sketch button and the cube: in a second column where that is too tall */
 #right { position: absolute; top: 14px; right: 14px; bottom: 172px; display: flex; flex-flow: column wrap-reverse; align-content: flex-start; gap: 8px; pointer-events: none; }
 :is(#left, #right) > * { pointer-events: auto; }
-#tools, #layers, #shapes, #influence { background: var(--panel); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); }
+#tools, #layers, #shapes, #influence, #model { background: var(--panel); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); }
 /* side by side also in a narrow view, so that neither covers the other's buttons */
 /* what a tool is set with, beside its icon */
 #set { position: absolute; z-index: 1; top: 0; right: calc(100% + 8px); display: grid; gap: 8px; }
@@ -409,13 +409,13 @@ main > #toggle-side { position: absolute; z-index: 3; top: 10px; left: 10px; mar
 #rows { flex: 0 1 auto; min-height: 0; margin: 0 -8px; padding: 0 2px; overflow: hidden auto; scrollbar-width: thin; }
 #rows section { display: grid; gap: 1px; }
 /* what is done to a part, on the right */
-:is(#tools, #shapes, #influence) { position: relative; flex: none; display: grid; gap: 2px; padding: 3px; border-radius: 10px; }
-:is(#tools, #shapes, #influence) > button { width: 32px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--dim); }
-:is(#tools, #shapes, #influence) > button:hover { color: var(--text); background: var(--hover); }
-:is(#tools, #shapes, #influence) > button[aria-pressed=true] { color: var(--text); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--tint); }
-:is(#tools, #shapes, #influence) > button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linejoin: round; }
-:is(#tools, #shapes, #influence) > button .slice { fill: var(--tint); fill-opacity: .4; stroke: light-dark(#a16207, #facc15); stroke-width: 1.2; }
-:is(#tools, #shapes, #influence) > button[aria-expanded=true]:not([aria-pressed=true]) { color: var(--text); background: var(--hover); }
+:is(#tools, #shapes, #influence, #model) { position: relative; flex: none; display: grid; gap: 2px; padding: 3px; border-radius: 10px; }
+:is(#tools, #shapes, #influence, #model) > button { width: 32px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--dim); }
+:is(#tools, #shapes, #influence, #model) > button:hover { color: var(--text); background: var(--hover); }
+:is(#tools, #shapes, #influence, #model) > button[aria-pressed=true] { color: var(--text); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--tint); }
+:is(#tools, #shapes, #influence, #model) > button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linejoin: round; }
+:is(#tools, #shapes, #influence, #model) > button .slice { fill: var(--tint); fill-opacity: .4; stroke: light-dark(#a16207, #facc15); stroke-width: 1.2; }
+:is(#tools, #shapes, #influence, #model) > button[aria-expanded=true]:not([aria-pressed=true]) { color: var(--text); background: var(--hover); }
 #layers h2 { margin: 10px 0 4px; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
 #layers > h2 { margin-top: 0; }
 #layers h2 button { display: flex; align-items: center; gap: 6px; width: 100%; height: auto; padding: 4px 6px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
@@ -540,6 +540,8 @@ main > #toggle-side { position: absolute; z-index: 3; top: 10px; left: 10px; mar
 #open-recent button { height: auto; padding: 5px 8px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 10px; }
 #open-recent button span:not(.thumbnail) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #open-recent button .where { font-size: 11.5px; font-weight: 400; color: var(--dim); direction: rtl; }
+#export-menu { min-width: 200px; }
+#export-menu button { display: flex; align-items: center; }
 .menu small { padding: 4px 8px; color: var(--dim); }
 #rename-box input { width: 100%; height: 28px; font-size: 12.5px; }
 #rename-box input[hidden] { display: none; }

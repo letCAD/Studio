@@ -2035,20 +2035,10 @@ final class Server<D: Design>: @unchecked Sendable {
 
     private func serve(_ connection: NWConnection, _ path: String) {
         guard let (file, type) = Served.file(path, out: project.folder.appendingPathComponent("out"), previews: previews, viewer: viewer),
-              let data = (file.pathExtension == "3mf" ? recoloured(file) : nil) ?? (try? Data(contentsOf: file)) else {
+              let data = currentExport(file, colors: latest.colors) ?? (try? Data(contentsOf: file)) else {
             return send(connection, 404, "text/plain", Data("not found".utf8))
         }
         send(connection, 200, type, data)
-    }
-
-    // a part's 3MF with the colour the code gives it now: a new colour repaints the model without a build, so the one in the file can be old
-    private func recoloured(_ file: URL) -> Data? {
-        let folder = file.deletingLastPathComponent().deletingLastPathComponent(), name = file.deletingPathExtension().lastPathComponent
-        guard FileManager.default.fileExists(atPath: file.path),
-              let report = try? JSONDecoder().decode(Report.self, from: Data(contentsOf: folder.appendingPathComponent("report.json"))),
-              let part = report.parts.first(where: { $0.name == name }), let color = report.partColors(latest.colors)[name],
-              let item = try? plateItem(part, in: folder, color: color) else { return nil }
-        return ThreeMF.write(title: name, [item])
     }
 
     private func send(_ connection: NWConnection, _ status: Int, _ type: String, _ data: Data) {

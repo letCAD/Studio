@@ -26,6 +26,17 @@ public enum ThreeMF {
         return packed([("[Content_Types].xml", Data(types.utf8)), ("_rels/.rels", Data(links.utf8)), ("3D/3dmodel.model", model(title: title, items))])
     }
 
+    // the same places in one STL, which has no names or colours
+    public static func stl(_ items: [Item]) -> Data {
+        let meshes = items.map { Mesh($0.positions) }
+        return STL.write(zip(meshes, placed(meshes)).flatMap { mesh, move in
+            mesh.triangles.flatMap { [$0.x, $0.y, $0.z] }.flatMap { corner -> [Float] in
+                let p = mesh.vertices[Int(corner)] &+ move
+                return [Float(p.x) / 1000, Float(p.y) / 1000, Float(p.z) / 1000]
+            }
+        })
+    }
+
     static func model(title: String, _ items: [Item]) -> Data {
         let meshes = items.map { Mesh($0.positions) }
         var colors: [Int] = []
