@@ -22,7 +22,8 @@ Back to the [README](../README.md).
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page; when only numbers changed, it doesn't wait for the compile
 - Thin lines along the parts' edges over the shaded faces, as CAD apps draw them, fainter where a fillet runs into its face
 - While you drag a size, a faint outline of the old shape, and the overall size and volume before and after
-- Pink marks on what a size changes, layers with an opacity slider, a section cut, an exploded view, STL export
+- Pink marks on what a size changes, layers with an opacity slider, a section cut, an exploded view
+- **Export**, below the icons at the right, downloads the whole model: 3MF for printing, with every printed part named, coloured and laid out on the bed, STEP for CAD, with the parts where they belong and the bought ones too, or one STL laid out as the 3MF. For one part, right-click it
 - Checks: each part is one valid, watertight solid, and no two parts overlap
 - A part or a change described in words, written by the AI model you choose with your own key, see [Ask](#ask)
 - Tests of how far a part bends when it is pressed or pinched, set up by clicking the model, see [Tests](#tests)

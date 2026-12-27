@@ -816,6 +816,7 @@ function checkName() {
 
 // a draft has no threads, so only the exact model can be exported
 function drawMenu() {
+  drawExport();
   $('rename').disabled = !!nameProblem;
   const { report, building } = shown;
   const ready = report && !report.draft && building !== 'code' && building !== 'draft';
@@ -824,6 +825,38 @@ function drawMenu() {
   $('menu').lastChild.textContent = !ready ? (building ? 'Ready when the exact model is built' : 'Press Rebuild first, this is only a draft')
     : nameProblem || (report.problems.length ? 'Some checks failed, see the list on the left' : '');
 }
+
+// The whole model: the printed parts laid out for a slicer, or everything where it belongs for CAD
+function drawExport() {
+  const { report, building } = shown;
+  const ready = report && !report.draft && !report.focus && building !== 'code' && building !== 'draft';
+  for (const b of $('export-menu').querySelectorAll('button')) b.disabled = !ready || b.dataset.file !== 'assembly.step' && !report.parts.length;
+  $('export-menu').lastChild.textContent = ready ? (report.problems.length ? 'Some checks failed, see the list on the left' : '')
+    : report?.focus && !building ? 'Show all parts first' : building ? 'Ready when the exact model is built' : 'Press Rebuild first, this is only a draft';
+}
+function showExport(on) {
+  $('export-menu').hidden = !on;
+  $('export').setAttribute('aria-expanded', on);
+}
+$('export').onclick = () => {
+  if (!$('export-menu').hidden) return showExport(false);
+  drawExport();
+  showExport(true);
+  const at = $('export').getBoundingClientRect(), menu = $('export-menu');
+  menu.style.left = `${Math.max(8, at.left - menu.offsetWidth - 10)}px`;
+  menu.style.top = `${Math.max(8, Math.min(at.top - 6, innerHeight - menu.offsetHeight - 8))}px`;
+  menu.querySelector('button:enabled')?.focus();
+};
+for (const b of $('export-menu').querySelectorAll('button')) b.onclick = async () => {
+  showExport(false);
+  const { report, base } = shown, file = b.dataset.file;
+  const reply = await fetch(base + file).catch(() => undefined);
+  // an example that was ready to open gets its STEP with its first build here
+  if (!reply?.ok) return picker.say(reply ? `The ${b.firstChild.textContent} file isn't made yet, try again in a moment` : "Can't export, the builder isn't running");
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await reply.blob()), download: `${report.title.replace(/[/\\:]/g, '-')}.${file.split('.').pop()}` });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+};
 
 // a part's file in a URL: its name can have a space, # or %
 const inURL = file => file.split('/').map(encodeURIComponent).join('/');
@@ -860,6 +893,7 @@ $('export-stl').onclick = () => download('stl');
 $('export-step').onclick = () => download('step');
 addEventListener('pointerdown', e => {
   for (const id of ['menu', 'file-menu', 'add-menu']) if (!$(id).contains(e.target)) $(id).hidden = true;
+  if (!$('export-menu').contains(e.target) && !$('export').contains(e.target)) showExport(false);
   if (!$('open-menu').contains(e.target) && !$('open').contains(e.target)) showOpenMenu(false);
 }, true);
 
@@ -892,6 +926,7 @@ addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (tester.cancel()) return;
   if (!$('open-menu').hidden) { showOpenMenu(false); $('open').focus(); }
+  else if (!$('export-menu').hidden) { showExport(false); $('export').focus(); }
   else if (!$('menu').hidden || !$('file-menu').hidden || !$('add-menu').hidden) $('menu').hidden = $('file-menu').hidden = $('add-menu').hidden = true;
   else if (e.target.matches('#source input, #code-slider input, #source textarea')) return;
   else if (selected) select();

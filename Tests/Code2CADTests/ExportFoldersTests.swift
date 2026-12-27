@@ -48,6 +48,26 @@ private struct TwoBoxes: Design {
         #expect(!exists(out, "plate.3mf"))
     }
 
+    // what the viewer downloads: in the colours of the code now, and only of a whole, exact model
+    @Test func thePlateIsDownloadedInItsColoursNow() throws {
+        func blue(_ value: String) -> ColorMark { ColorMark(key: "Lid.color", owner: "Lid", field: "color", file: "Model.swift", value: value, parts: ["lid"], line: 0, column: 0) }
+        let (out, _) = try built(draft: false, colors: [blue("#0000ff")])
+        defer { try? FileManager.default.removeItem(at: out) }
+        let plate = out.appendingPathComponent("plate.3mf")
+        #expect(try currentExport(plate, colors: [blue("#0000ff")]) == Data(contentsOf: plate))
+        #expect(try currentExport(plate, colors: [blue("#ff0000")]) != Data(contentsOf: plate))
+        let stl = STL.read(try #require(currentExport(out.appendingPathComponent("plate.stl"), colors: [])))
+        #expect(stl.count == 2 * 12 * 9)  // the two printed boxes, not the bought one
+        #expect(currentExport(out.appendingPathComponent("assembly.step"), colors: []) == nil)
+        #expect(currentExport(out.appendingPathComponent("stl/lid.stl"), colors: []) == nil)
+
+        for (draft, only) in [(true, nil), (false, ["lid"])] as [(Bool, Set<String>?)] {
+            let (out, _) = try built(draft: draft, only: only)
+            defer { try? FileManager.default.removeItem(at: out) }
+            for name in ["plate.3mf", "plate.stl"] { #expect(currentExport(out.appendingPathComponent(name), colors: []) == nil) }
+        }
+    }
+
     // the plate has what is printed, in the viewer's colours: the lid's from the code, the base's from code2cad.json
     @Test func thePlateHoldsThePrintedPartsNamedAndColoured() throws {
         let json = ##"{"title": "Two boxes", "layers": [{"label": "Case", "color": "#ff0000", "parts": ["lid", "base"]}], "parts": [{"match": "base", "color": "#00ff00"}]}"##
