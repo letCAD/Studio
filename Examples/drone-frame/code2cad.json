@@ -1,0 +1,32 @@
+{
+  "layers": [
+    { "label": "Plates", "color": "#2f343b", "parts": ["clamp", "main-plate", "top-plate"] },
+    { "label": "Arms", "color": "#d9603b", "parts": ["* arm"] },
+    { "label": "Standoffs", "color": "#e8a33d", "parts": ["standoff *"] },
+    { "label": "Electronics", "color": "#8d99a6", "printed": false, "parts": ["flight-stack", "motors", "propellers"] },
+    { "label": "Hardware", "color": "#c9ccd1", "printed": false, "parts": ["arm screws", "stack screws", "nuts", "lower deck screws", "upper deck screws", "motor screws"] }
+  ],
+  "clearance": {
+    "touching": [
+      "clamp / * arm", "main-plate / * arm", "main-plate / standoff *", "top-plate / standoff *", "* arm / motors",
+      "arm screws", "stack screws", "nuts", "lower deck screws", "upper deck screws", "motor screws"
+    ],
+    "pressed": ["standoff * / lower deck screws", "standoff * / upper deck screws", "motors / motor screws"]
+  },
+  "parts": [
+    { "match": "upper deck screws", "explode": [0, 0, 150] },
+    { "match": "top-plate", "explode": [0, 0, 125] },
+    { "match": "flight-stack", "explode": [0, 0, 85] },
+    { "match": "standoff *", "explode": [0, 0, 60] },
+    { "match": "propellers", "explode": [0, 0, 70] },
+    { "match": "motors", "explode": [0, 0, 35] },
+    { "match": "nuts", "explode": [0, 0, 45] },
+    { "match": "main-plate", "explode": [0, 0, 30] },
+    { "match": "lower deck screws", "explode": [0, 0, 15] },
+    { "match": "* arm", "explode": [0, 0, 0] },
+    { "match": "clamp", "explode": [0, 0, -25] },
+    { "match": "arm screws", "explode": [0, 0, -50] },
+    { "match": "stack screws", "explode": [0, 0, -50] },
+    { "match": "motor screws", "explode": [0, 0, -25] }
+  ]
+}
