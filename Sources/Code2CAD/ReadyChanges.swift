@@ -32,11 +32,11 @@ struct ChangedPart: Sendable {
     let positions: [Float]
     let rates: [Double?]  // mm each triangle goes outwards when the size is one more
 
-    // between two drafts, the second with the size that much more. nil when one of them isn't there
+    // between two drafts, the second with the size that much more, and maybe of only the parts it touches. nil when one of them isn't there
     static func find(_ before: URL, _ after: URL, by: Double) -> [ChangedPart]? {
         let read = { (folder: URL) in (try? Data(contentsOf: folder.appendingPathComponent("report.json"))).flatMap { try? JSONDecoder().decode(Report.self, from: $0) } }
         guard let a = read(before), let b = read(after) else { return nil }
-        let parts = (a.parts + a.references).map { part in
+        let parts = (a.parts + a.references).filter { b.focus?.contains($0.name) ?? true }.map { part in
             let other = (b.parts + b.references).first { $0.name == part.name }
             let mesh = { (folder: URL, file: String?) in file.flatMap { try? Data(contentsOf: folder.appendingPathComponent($0)) }.map(STL.read) ?? [] }
             return SurfaceChanges.Part(name: part.name, before: mesh(before, part.file), after: mesh(after, other?.file))

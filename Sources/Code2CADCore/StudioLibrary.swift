@@ -22,6 +22,9 @@ public struct StudioLibrary: Sendable {
     // what it was built with, and when that began. Another one is another library, which its programs are compiled for again
     private var mark: URL { code2cad.appendingPathComponent(".build/studio-library.txt") }
 
+    // another one after each build of it
+    public var version: String { (try? String(contentsOf: mark, encoding: .utf8)) ?? "" }
+
     private static let swift: String = {
         let process = Process(), output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
