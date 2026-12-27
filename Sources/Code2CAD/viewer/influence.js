@@ -76,7 +76,6 @@ export function influence(ctx) {
   // one for each kind; what a requirement drives is a constant, as in the panel
   const toggles = { variables: document.querySelector('#influence-variables'), constants: document.querySelector('#influence-constants') };
   const note = document.querySelector('#influence-note');
-  const titles = { variables: 'Variables on the model: each size with a slider, beside the surfaces it changes', constants: 'Constants on the model: each beside the surfaces it changes, and the requirements where they were measured' };
   const on = {};
   const any = () => on.variables || on.constants;
   const kinds = word => Object.keys(toggles).filter(k => on[k]).join(word);
@@ -247,15 +246,11 @@ export function influence(ctx) {
     chose = performance.now();
   }
 
-  const names = list => list.length > 4 ? `${list.slice(0, 3).join(', ')} and ${list.length - 3} more` : list.join(', ');
   function tell() {
     const all = [...items.values()].filter(asked), left = all.filter(i => !i.found).length;
     for (const [kind, button] of Object.entries(toggles)) {
       const mine = all.filter(i => kindOf(i) === kind), missing = mine.filter(i => !i.found).length;
-      const none = mine.filter(i => i.found && !i.error && !i.shapes?.length).map(i => i.name), unknown = mine.filter(i => i.found && (i.error || !i.shapes)).map(i => i.name);
       button.setAttribute('aria-busy', !!missing && ctx.built());
-      button.dataset.tip = [titles[kind], ...!ctx.built() ? [] : missing ? [`Finding what each changes, ${mine.length - missing} of ${mine.length}…`]
-        : [none.length && `No effect on the shape: ${names(none)}`, unknown.length && `Couldn’t find it for ${names(unknown)}`]].filter(Boolean).join('\n');
     }
     // beside the buttons only when nothing is named
     note.textContent = !any() || !ctx.built() ? '' : !all.length ? `This model has no ${kinds(' or ')}`
