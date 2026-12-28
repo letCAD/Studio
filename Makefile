@@ -53,9 +53,9 @@ launcher:
 	    'Icon=$(CURDIR)/docs/icon.svg' 'Terminal=true' 'Categories=Graphics;Engineering;' > "$(ENTRY)"
 	@echo "letCAD Studio is among your applications"
 else
-# built on this Mac, so macOS opens it without asking whether to trust it
+# built on this Mac, so macOS opens it without asking whether to trust it. Homebrew, which has a sandbox of its own, passes SWIFT_FLAGS
 launcher:
-	swift build --configuration release --product StudioLauncher
+	swift build $(SWIFT_FLAGS) --configuration release --product StudioLauncher
 	rm -rf "$(LAUNCHER)"
 	mkdir -p "$(LAUNCHER)/Contents/MacOS" "$(LAUNCHER)/Contents/Resources"
 	cp Sources/Launcher/Info.plist "$(LAUNCHER)/Contents/Info.plist"

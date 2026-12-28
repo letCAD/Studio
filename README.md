@@ -69,6 +69,15 @@ This downloads Studio and its examples to `~/letCAD-Studio`, builds the `letcad`
 
 Keep the folder: the command and the app run from it. `make app` in it also builds a native Mac app, which shows the model without the browser, in `.build/code2CAD.app`. For other ways to install, see the [guide](docs/Guide.md#install).
 
+On a Mac you can also install it with [Homebrew](https://brew.sh):
+
+```bash
+brew tap letcad/studio https://github.com/letCAD/Studio
+brew install --HEAD letcad/studio/letcad
+```
+
+It builds the same `letcad` command and app, and prints how to put the app in your Applications folder. To update, run `brew upgrade --fetch-HEAD letcad`.
+
 ## Try it
 
 Open **letCAD Studio**, or run `letcad` in a new terminal window, and choose an example or press New. An example opens as a copy, saved with your new projects in `~/letCAD-Projects`.
