@@ -8,8 +8,8 @@ const screws = { 2: 2.4, 2.5: 2.9, 3: 3.4, 4: 4.5, 5: 5.5, 6: 6.6, 8: 9 };
 const port = { width: 9.44, height: 3.76 };
 const world = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 // each side as letCAD draws on it, seen from outside: right, up, and out of the solid
-const sides = { top: ['x', 'y', 'z'], bottom: ['x', '-y', '-z'], front: ['x', 'z', '-y'], back: ['-x', 'z', 'y'], right: ['y', 'z', 'x'], left: ['-y', 'z', '-x'] };
-const along = (axes, name) => name[0] === '-' ? axes[name[1]].clone().negate() : axes[name].clone();
+export const sides = { top: ['x', 'y', 'z'], bottom: ['x', '-y', '-z'], front: ['x', 'z', '-y'], back: ['-x', 'z', 'y'], right: ['y', 'z', 'x'], left: ['-y', 'z', '-x'] };
+export const along = (axes, name) => name[0] === '-' ? axes[name[1]].clone().negate() : axes[name].clone();
 const tidy = value => +value.toFixed(3);
 
 // ctx: { knows(), camera, renderer, redraw, pieces(), owner(part), twins(part), hit(e), keepsEnter(e), side(piece, face), face(piece, face), ask(piece, points, reach),
@@ -324,7 +324,7 @@ export function holing(ctx) {
   }, true);
 
   return {
-    on: () => on,
+    on: () => on, axes: axesOf,
     click(found) { if (busy) return; if (!ctx.knows() || !found) return clear(); place(found); },
     // another model is on screen
     model() { drawn = []; if (on && spot) clear(apply.disabled ? idle : 'The model changed, click the surface again'); },

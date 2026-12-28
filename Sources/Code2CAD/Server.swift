@@ -30,7 +30,7 @@ final class Server<D: Design>: @unchecked Sendable {
         var changes = false  // what each size changes is known already, so it can be asked while the model is built
         var testable = false  // the parts' exact files are there, so a test can run
         var simulating: Simulating?
-        var tools = EdgeStep.words + ["hole", "move"]  // the shape tools it can write, so a newer page can say to restart
+        var tools = EdgeStep.words + ["hole", "move", "draw"]  // the shape tools it can write, so a newer page can say to restart
         var installing: String?  // the step of installing Gmsh and CalculiX
     }
     private struct Simulating: Encodable {
@@ -1619,6 +1619,18 @@ final class Server<D: Design>: @unchecked Sendable {
         } catch { refuse("\(error)") }
     }
 
+    // a sketch drawn on a face and extruded, at the end of the body of the struct that makes the part, see DrawStep
+    private func draw(_ asked: DrawRequest, _ connection: NWConnection) {
+        func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
+        guard codeError == nil else { return refuse("The code has a mistake, fix that first") }
+        guard shownCurrent else { return refuse("Wait until the model is built, then try again") }
+        do {
+            let made = try DrawStep.edits(asked.drawing, to: asked.owner, in: codeFiles().compactMap(sameBytes))
+            if let problem = change(made.edits, parts: [:]) { return refuse(problem) }
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(BevelAnswer(edits: made.edits, file: (made.file as NSString).lastPathComponent, find: made.find))) ?? Data())
+        } catch { refuse("\(error)") }
+    }
+
     // The number clicked in the code gets a name, see NameStep. Without one it says what it could be called, and where else it is
     private func name(_ asked: NameRequest, _ connection: NWConnection) {
         let folder = fromRoot(sources) + "/", files = codeFiles().compactMap(sameBytes)
@@ -1991,6 +2003,11 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             hole(asked, connection)
+        case ("POST", "/draw"):
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(DrawRequest.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            draw(asked, connection)
         case ("POST", "/name"):
             guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(NameRequest.self, from: body) else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
@@ -2123,6 +2140,11 @@ private struct MovedPartRequest: Decodable {
 private struct HoleRequest: Decodable {
     let owner: String
     let hole: HoleStep.Hole?
+}
+
+private struct DrawRequest: Decodable {
+    let owner: String
+    let drawing: DrawStep.Drawing
 }
 
 private struct NameRequest: Decodable {

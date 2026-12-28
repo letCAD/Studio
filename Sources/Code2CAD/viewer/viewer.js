@@ -12,6 +12,7 @@ import { testing } from './test.js';
 import { renaming } from './rename.js';
 import { beveling } from './bevel.js';
 import { holing } from './hole.js';
+import { drawing } from './drawing.js';
 import { moving } from './move.js';
 import { exploding } from './explode.js';
 import { apart } from './apart.js';
@@ -114,12 +115,11 @@ function keepInView() {
   if (!inView()) look(camera.position.clone().sub(controls.target));
 }
 
-// turn the camera round the model to look from a direction, keeping the zoom unless a distance is given
+// turn the camera round the model, or another place, to look from a direction, keeping the zoom unless a distance is given
 let turning;
-function turnTo(direction, away) {
+function turnTo(direction, away, center = bounds.getCenter(new THREE.Vector3())) {
   const to = direction.clone().normalize();
   if (Math.abs(to.z) > 0.999) to.set(0, -0.001 * Math.sign(to.z || 1), to.z).normalize();  // straight up or down has no "up"
-  const center = bounds.getCenter(new THREE.Vector3());
   const from = camera.position.clone().sub(controls.target);
   const distance = from.length(), far = away ?? distance, start = performance.now();
   const spin = new THREE.Quaternion().setFromUnitVectors(from.clone().normalize(), to);
@@ -709,15 +709,25 @@ const bevel = beveling({
   apply: asked => writeShape('/bevel', asked),
 });
 
+// what a hole or a sketch needs to know of the code of a part, or what is wrong
+async function holeLook(owner) {
+  const reply = await post('/hole', { owner }).catch(() => undefined);
+  return !reply ? "The builder isn't running" : reply.ok ? reply.json() : reply.status === 409 ? reply.text() : 'Restart the viewer to change shapes';
+}
 // holes and cutouts placed on a surface, written the same way (see hole.js)
 const hole = holing({
   ...shaping, knows: () => shapeTools.includes('hole'), side: bevel.side, face: bevel.face, ask: bevel.ask,
   entered: () => { closeTiming(); bevel.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
-  async look(owner) {
-    const reply = await post('/hole', { owner }).catch(() => undefined);
-    return !reply ? "The builder isn't running" : reply.ok ? reply.json() : reply.status === 409 ? reply.text() : 'Restart the viewer to cut holes';
-  },
+  look: owner => holeLook(owner),
   apply: (owner, asked) => writeShape('/hole', { owner, hole: asked }),
+});
+
+// a sketch drawn on a face and extruded, written the same way (see drawing.js). It stops the other shape tools itself, and they stop it
+const pen = drawing({
+  ...shaping, controls, knows: () => shapeTools.includes('draw'), face: bevel.face, axes: hole.axes,
+  entered: () => { closeTiming(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select(); },
+  look: owner => holeLook(owner), turnTo: (direction, box) => turnTo(direction, 1.1 * fitDistance(direction, box), box.getCenter(new THREE.Vector3())),
+  apply: (owner, drawing) => writeShape('/draw', { owner, drawing }),
 });
 
 // parts moved by dragging them: the numbers of their `.offset` in the assembly follow (see move.js)
@@ -807,6 +817,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!pressed || Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) > 4) return;
   if (bevel.on()) return e.button === 0 && !e.ctrlKey ? bevel.click(hitAt(e), e.shiftKey) : undefined;
   if (hole.on()) return e.button === 0 && !e.ctrlKey ? hole.click(hitAt(e)) : undefined;
+  if (pen.on()) return e.button === 0 && !e.ctrlKey ? pen.click(hitAt(e)) : undefined;
   if (mover.on()) return e.button === 0 && !e.ctrlKey ? mover.click(hitAt(e)) : undefined;
   if (e.button === 0 && e.altKey) {
     const found = hitAt(e);
@@ -1024,6 +1035,7 @@ async function show(state) {
   makeLayers(report);
   bevel.model();
   hole.model();
+  pen.model();
   repeat.model();
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], lines[i], i + 1));
@@ -1256,7 +1268,7 @@ const inField = e => e.target.closest('#code, textarea, select, [contenteditable
 addEventListener('click', e => { if (e.detail && (bevel.on() || hole.on())) e.target.closest('main button')?.blur(); });
 const forModel = e => !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || editing || inField(e)) && pieces.length > 0 && !document.querySelector('dialog[open], .menu:not([hidden])');
 // the same as a click on their buttons
-const shapeKeys = { c: '[data-bevel=chamfer]', f: '[data-bevel=fillet]', h: '[data-bevel=hollow]', m: '[data-move]' };
+const shapeKeys = { c: '[data-bevel=chamfer]', f: '[data-bevel=fillet]', h: '[data-bevel=hollow]', m: '[data-move]', s: '[data-draw]' };
 addEventListener('keydown', e => {
   const tool = shapeKeys[e.key.toLowerCase()];
   if (!tool || !forModel(e)) return;
@@ -3364,6 +3376,7 @@ function forget() {
   added = undefined;
   bevel.stop();
   hole.stop();
+  pen.stop();
   mover.stop();
   moves = [];
   newFiles.clear();
