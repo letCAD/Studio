@@ -12,6 +12,7 @@ import { testing } from './test.js';
 import { renaming } from './rename.js';
 import { beveling } from './bevel.js';
 import { holing } from './hole.js';
+import { pushing } from './push.js';
 import { moving } from './move.js';
 import { exploding } from './explode.js';
 import { apart } from './apart.js';
@@ -558,7 +559,8 @@ function drawMarks() {
 // the constants and variables on the model, each where it changes it (see influence.js)
 let pulled;  // a constant being pulled on the model, with its value now
 const shownModel = () => shown.report && (!shown.building || shown.changes) && [shown.code, shown.report.values.map(v => v.value)];
-sizeNames = influence({
+let sizing;  // what says which surfaces each of them changes, for the faces that are pulled too
+sizeNames = influence(sizing = {
   camera, redraw, main: document.querySelector('main'), canvas: renderer.domElement,
   model: () => [
     ...(shown.report?.values ?? []).map(v => {
@@ -627,22 +629,28 @@ function pullConstant(c) {
   if (editing || drafts.size || !code.has(c.file)) return;
   const lines = code.get(c.file).split('\n'), at = declaration(lines, c.line, c.field);
   if (!at || !/^\d/.test(at.old ?? '')) return;
-  const place = { file: c.file, line: at.line, column: at.column, old: at.old }, line = lines[at.line];
+  return pullWritten(c.key, { file: c.file, line: at.line, column: at.column, old: at.old });
+}
+// or any number of the code. place: { file, line, column, old }
+function pullWritten(key, place) {
+  if (editing || drafts.size || !code.has(place.file)) return;
+  const lines = code.get(place.file).split('\n'), at = place, line = lines[at.line];
+  if (line?.slice(at.column, at.column + at.old.length) !== at.old) return;
   toggleCode(true);
-  showCode(c.file, line.trim(), at.line);
+  showCode(at.file, line.trim(), at.line);
   editing = true;
   notice = '';
   let text = at.old;
   const shownNumber = () => $('source').children[at.line]?.querySelector(`:is(var, b)[data-column="${at.column}"]`);
   const file = () => {
     lines[at.line] = line.slice(0, at.column) + text + line.slice(at.column + at.old.length);
-    return { file: c.file, text: lines.join('\n') };
+    return { file: at.file, text: lines.join('\n') };
   };
   return { from: Number(at.old), min: 0.01, max: Infinity, whole: false,
     to(value) {
       const typed = String(+value.toFixed(6));
       text = Number(at.old) === value ? at.old : at.old.includes('.') && !typed.includes('.') ? `${typed}.0` : typed;
-      pulled = { key: c.key, value };
+      pulled = { key, value };
       trying = () => text === at.old ? undefined : file();
       const number = shownNumber();
       if (number) number.textContent = text;
@@ -655,7 +663,7 @@ function pullConstant(c) {
       if (keep && text !== at.old) {
         const edit = { ...place, new: text };
         if (await saveNumbers([edit])) keepHistory([...history.undo, [edit]], []);
-        if (shownFile === c.file && line.trim() === shownLine) { shownLine = code.get(c.file).split('\n')[at.line].trim(); shownNear = [shownLine, at.line]; }
+        if (shownFile === at.file && line.trim() === shownLine) { shownLine = code.get(at.file).split('\n')[at.line].trim(); shownNear = [shownLine, at.line]; }
       } else sketch(true);
       editing = false;
       pulled = undefined;
@@ -705,14 +713,14 @@ const shaping = {
 };
 const bevel = beveling({
   ...shaping, knows: tool => shapeTools.includes(tool),
-  entered: () => { closeTiming(); hole.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  entered: () => { closeTiming(); push.stop(); hole.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
   apply: asked => writeShape('/bevel', asked),
 });
 
 // holes and cutouts placed on a surface, written the same way (see hole.js)
 const hole = holing({
   ...shaping, knows: () => shapeTools.includes('hole'), side: bevel.side, face: bevel.face, ask: bevel.ask,
-  entered: () => { closeTiming(); bevel.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  entered: () => { closeTiming(); push.stop(); bevel.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
   async look(owner) {
     const reply = await post('/hole', { owner }).catch(() => undefined);
     return !reply ? "The builder isn't running" : reply.ok ? reply.json() : reply.status === 409 ? reply.text() : 'Restart the viewer to cut holes';
@@ -720,11 +728,30 @@ const hole = holing({
   apply: (owner, asked) => writeShape('/hole', { owner, hole: asked }),
 });
 
+// faces pulled out or pushed in: a number of the code follows, or the face goes alone, written the same way (see push.js)
+const push = pushing({
+  ...shaping, controls, scene, knows: () => shapeTools.includes('pull'), sizing, face: bevel.face, axes: hole.axes,
+  entered() {
+    closeTiming(); bevel.stop(); hole.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select();
+    explode.together();
+  },
+  async made(piece, at) {
+    const reply = await post('/pick', { values: current(), pick: { part: piece.name, points: [at], reach: 0.5, makes: true } }).catch(() => undefined);
+    return reply?.ok ? reply.json() : undefined;
+  },
+  async look(asked) {
+    const reply = await post('/pull', asked).catch(() => undefined);
+    return !reply ? "The builder isn't running" : reply.ok ? reply.json() : reply.status === 409 ? reply.text() : 'Restart the viewer to pull faces';
+  },
+  write: n => pullWritten(n.key, { file: n.file, line: n.line, column: n.column, old: n.text }),
+  apply: (owner, face) => writeShape('/pull', { owner, face }),
+});
+
 // parts moved by dragging them: the numbers of their `.offset` in the assembly follow (see move.js)
 const mover = moving({
   ...shaping, controls, scene, knows: () => shapeTools.includes('move'),
   entered() {
-    closeTiming(); bevel.stop(); hole.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select();
+    closeTiming(); push.stop(); bevel.stop(); hole.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select();
     if (isolated) isolate();
     explode.together();  // they are moved where they are put together
   },
@@ -743,7 +770,7 @@ const mover = moving({
 // a pattern of a part, from its menu (see copy.js)
 const repeat = repeating({
   redraw, pieces: () => pieces, look: part => askToCopy(part, { look: {} }), copy: (part, way) => copyPart(part, way),
-  entered: () => { closeTiming(); bevel.stop(); hole.stop(); mover.stop(); tester.cancel(); picker.clear(); picker.say(''); },
+  entered: () => { closeTiming(); push.stop(); bevel.stop(); hole.stop(); mover.stop(); tester.cancel(); picker.clear(); picker.say(''); },
 });
 
 // tests of the parts: what holds one, what presses on it, and how far it bends (see test.js)
@@ -807,6 +834,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!pressed || Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) > 4) return;
   if (bevel.on()) return e.button === 0 && !e.ctrlKey ? bevel.click(hitAt(e), e.shiftKey) : undefined;
   if (hole.on()) return e.button === 0 && !e.ctrlKey ? hole.click(hitAt(e)) : undefined;
+  if (push.on()) return e.button === 0 && !e.ctrlKey ? push.click(hitAt(e)) : undefined;
   if (mover.on()) return e.button === 0 && !e.ctrlKey ? mover.click(hitAt(e)) : undefined;
   if (e.button === 0 && e.altKey) {
     const found = hitAt(e);
@@ -1047,6 +1075,7 @@ async function show(state) {
     if (whole && !first) keepInView();
   }
   mover.model();
+  push.model();
   compared.built(report, pieces, builtAsShown(report));
   drawFit();
   loadFits();
@@ -1253,10 +1282,10 @@ function sayShortly(text) {
 }
 const inField = e => e.target.closest('#code, textarea, select, [contenteditable], dialog, .menu, input:not([type=range], [type=checkbox])');
 // a button clicked with the mouse doesn't keep the focus while a shape tool is on, or Enter would press it again instead of applying
-addEventListener('click', e => { if (e.detail && (bevel.on() || hole.on())) e.target.closest('main button')?.blur(); });
+addEventListener('click', e => { if (e.detail && (bevel.on() || hole.on() || push.on())) e.target.closest('main button')?.blur(); });
 const forModel = e => !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || editing || inField(e)) && pieces.length > 0 && !document.querySelector('dialog[open], .menu:not([hidden])');
 // the same as a click on their buttons
-const shapeKeys = { c: '[data-bevel=chamfer]', f: '[data-bevel=fillet]', h: '[data-bevel=hollow]', m: '[data-move]' };
+const shapeKeys = { c: '[data-bevel=chamfer]', f: '[data-bevel=fillet]', h: '[data-bevel=hollow]', m: '[data-move]', p: '[data-push]' };
 addEventListener('keydown', e => {
   const tool = shapeKeys[e.key.toLowerCase()];
   if (!tool || !forModel(e)) return;
@@ -1268,6 +1297,7 @@ const explode = exploding({
   start() {
     if (pieces.length < 2) { sayShortly('There is only one part to take apart'); return false; }
     mover.stop();  // parts are moved where they are put together
+    push.stop();
     return true;
   },
   // its slider shows how far, as long as E is down
@@ -1279,7 +1309,7 @@ const explode = exploding({
 let lent = false;
 addEventListener('keydown', e => {
   if (!['Delete', 'Backspace'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || !selected || editing) return;
-  if (inField(e) || bevel.on() || hole.on() || mover.on() || tester.picking()) return;
+  if (inField(e) || bevel.on() || hole.on() || push.on() || mover.on() || tester.picking()) return;
   e.preventDefault();
   deletePart(selected);
 });
@@ -3364,6 +3394,7 @@ function forget() {
   added = undefined;
   bevel.stop();
   hole.stop();
+  push.stop();
   mover.stop();
   moves = [];
   newFiles.clear();
