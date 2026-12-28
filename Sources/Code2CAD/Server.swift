@@ -267,7 +267,7 @@ final class Server<D: Design>: @unchecked Sendable {
     private func listen() throws {
         let options = NWParameters.tcp
         options.allowLocalEndpointReuse = true
-        options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+        options.requiredLocalEndpoint = .hostPort(host: .init(WebAddress(port: port).interface), port: NWEndpoint.Port(rawValue: port)!)
         let listener = try NWListener(using: options)
         listener.newConnectionHandler = { [self] connection in
             connection.start(queue: queue)
@@ -1761,9 +1761,7 @@ final class Server<D: Design>: @unchecked Sendable {
 
     private func answer(_ connection: NWConnection, _ request: [String], _ headers: [String: String], _ body: Data) {
         // other websites must not be able to reach the server through the browser
-        let hosts = ["localhost:\(port)", "127.0.0.1:\(port)"]
-        guard request.count >= 2, hosts.contains(headers["host"] ?? ""),
-              headers["origin"].map({ hosts.map { "http://" + $0 }.contains($0) }) ?? true else {
+        guard request.count >= 2, WebAddress(port: port).allows(host: headers["host"], origin: headers["origin"]) else {
             return send(connection, 403, "text/plain", Data("forbidden".utf8))
         }
         let path = request[1].components(separatedBy: "?")[0]
