@@ -66,7 +66,7 @@ make install
 
 `make launcher` puts letCAD Studio in `~/Applications`: an app that starts Studio without a terminal and opens the page to choose a model, with the examples, in your browser. Click its Dock icon to open the page again; quitting it stops Studio. On Linux it is among your desktop's applications and runs in a terminal window; closing that stops Studio.
 
-Either way you get the `letcad` command. It needs Swift 6.2 or later on a Mac (Xcode 26 or its command line tools) and 6.3 or later on Linux, because it compiles the project you open.
+Either way you get the `letcad` command. On a Mac it needs Apple silicon and Swift 6.2 or later (Xcode 26 or its command line tools) and on Linux Swift 6.3 or later, because it compiles the project you open.
 
 ## Use
 

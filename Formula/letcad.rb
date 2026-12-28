@@ -8,6 +8,7 @@ class Letcad < Formula
   license "MIT"
   head "https://github.com/letCAD/Studio.git", branch: "main"
 
+  depends_on arch: :arm64  # OpenCascade is built for these Macs only
   depends_on :macos
 
   # nothing here is a library for other formulae, and projects find Studio's own as after `make install`
