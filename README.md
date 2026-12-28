@@ -103,10 +103,10 @@ On a Mac you can also install it with [Homebrew](https://brew.sh):
 
 ```bash
 brew tap letcad/studio https://github.com/letCAD/Studio
-brew install --HEAD letcad/studio/letcad
+brew install letcad/studio/letcad
 ```
 
-It builds the same `letcad` command and app, and prints how to put the app in your Applications folder. To update, run `brew upgrade --fetch-HEAD letcad`.
+It builds the `letcad` command and the app of the last release, and prints how to put the app in your Applications folder. `brew upgrade` updates it.
 
 ## Try it
 

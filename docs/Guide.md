@@ -43,16 +43,16 @@ With Homebrew, on a Mac:
 
 ```bash
 brew tap letcad/studio https://github.com/letCAD/Studio
-brew install --HEAD letcad/studio/letcad
+brew install letcad/studio/letcad
 ```
 
-It builds the newest Studio, as the script does, which takes a few minutes; `--HEAD` is Homebrew's word for that. The full name tells Homebrew that you trust this formula. For the app, make a link to it, which stays right after an update:
+It builds the last release, which takes 5 to 15 minutes; the script installs the newest code instead, and so does `brew install --HEAD letcad/studio/letcad`. The full name tells Homebrew that you trust this formula. For the app, make a link to it, which stays right after an update:
 
 ```bash
 mkdir -p ~/Applications && ln -sfn "$(brew --prefix letcad)/letCAD Studio.app" ~/Applications/
 ```
 
-`brew upgrade --fetch-HEAD letcad` updates Studio; a plain `brew upgrade` leaves it as it is. `brew uninstall letcad` removes it, then delete the link. Install it with Homebrew or with the script, not both: the `letcad` found first on your PATH is the one that runs.
+`brew upgrade` updates Studio to a new release, and `brew upgrade --fetch-HEAD letcad` one installed with `--HEAD` to the newest code. `brew uninstall letcad` removes it, then delete the link. Install it with Homebrew or with the script, not both: the `letcad` found first on your PATH is the one that runs.
 
 Or from a clone, without Homebrew:
 

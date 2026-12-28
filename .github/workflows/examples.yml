@@ -85,16 +85,24 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # with the releases' tags
+
       - uses: actions/download-artifact@v4
         with:
           path: ready
           merge-multiple: true
 
-      # a file for each system, kept for the last ten versions
+      # a file for each system, kept for the last ten versions and for every release, which Homebrew installs
       - name: Publish
         run: |
           gh release view examples >/dev/null 2>&1 || gh release create examples --prerelease --title "Examples, ready to open" \
             --notes "Studio downloads the one for its version by itself. There is nothing to install here."
           gh release upload examples ready/* --clobber
+          # named as in ReadyExamples.swift
+          for tag in $(git tag --list '[0-9]*'); do
+            git rev-parse "$tag:Sources" "$tag:Package.resolved" "$tag:Examples" | cut -c1-10 | paste -sd- -
+          done > releases.txt
           gh api "repos/$GH_REPO/releases/tags/examples" --jq '.assets | sort_by(.created_at) | reverse | .[30:][].name' |
-            while read -r old; do gh release delete-asset examples "$old" --yes; done
+            { grep -vFf releases.txt || true; } | while read -r old; do gh release delete-asset examples "$old" --yes; done
