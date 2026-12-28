@@ -1,0 +1,45 @@
+# A trial of the online playground: makes the image of a visitor's machine and tries it. With a Vercel token in the
+# repository's secret VERCEL_TOKEN it also puts both the image and the page on Vercel, as a preview only its owner can open
+name: Playground
+
+on:
+  push:
+    branches: [playground-trial]
+  workflow_dispatch:
+
+concurrency:
+  group: playground-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      CLI: npx --yes vercel@69.10.0
+      IMAGE: letcad-playground:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make the image
+        run: docker build --platform linux/amd64 -f playground/Dockerfile -t "$IMAGE" .
+
+      - name: Try it
+        run: playground/check.sh "$IMAGE"
+
+      - name: Put it on Vercel
+        if: env.VERCEL_TOKEN != ''
+        working-directory: playground/site
+        run: |
+          $CLI project create letcad-playground || echo "It was there"
+          $CLI link --yes --project letcad-playground
+          $CLI vcr login docker
+          $CLI vcr build docker ../.. "$IMAGE" -- -f ../Dockerfile
+          $CLI vcr push docker "$IMAGE"
+          cp ../../Sources/Code2CAD/viewer/examples/cube.png .
+          address=$($CLI deploy --yes --env PLAYGROUND_IMAGE="$IMAGE")
+          echo "The playground: $address" | tee -a "$GITHUB_STEP_SUMMARY"

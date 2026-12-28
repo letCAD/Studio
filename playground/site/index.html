@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>letCAD playground, trial</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: flex; flex-direction: column; font: 15px/1.5 system-ui, sans-serif; color: #e8e8ea; background: #1c1d22; }
+  header { padding: 10px 16px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  h1 { font-size: 15px; margin: 0; }
+  #status { color: #a5a6ad; }
+  main { flex: 1; min-height: 0; display: grid; place-items: center; }
+  iframe { width: 100%; height: 100%; border: 0; }
+  #start { text-align: center; padding: 16px; }
+  #start img { width: min(320px, 80vw); display: block; margin: 0 auto 16px; }
+  button { font: inherit; font-weight: 600; padding: 10px 20px; border: 0; border-radius: 8px; color: #1c1d22; background: #f2b500; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+</style>
+<header><h1>letCAD playground, trial</h1><span id="status" role="status"></span></header>
+<main>
+  <div id="start">
+    <img src="cube.png" alt="A cube with rounded edges">
+    <button>Edit the cube</button>
+  </div>
+</main>
+<script type="module">
+  const status = document.querySelector('#status');
+  const button = document.querySelector('button');
+  const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+
+  button.onclick = async () => {
+    const began = performance.now();
+    button.disabled = true;
+    const clock = setInterval(() => status.textContent = `Starting your machine, ${seconds(performance.now() - began)}`, 100);
+    let reply;
+    try {
+      reply = await (await fetch('/api/start', { method: 'POST' })).json();
+    } catch (error) {
+      reply = { error: 'The playground did not answer', detail: error.message };
+    }
+    clearInterval(clock);
+    if (reply.error) {
+      status.textContent = `${reply.error}: ${reply.detail}`;
+      button.disabled = false;
+      return;
+    }
+    const frame = document.createElement('iframe');
+    frame.title = 'letCAD Studio';
+    frame.onload = () => {
+      status.textContent = `Machine ${seconds(reply.times.machine)}, model ${seconds(reply.times.model)}, page ${seconds(performance.now() - began)}. It stops after ${reply.minutes} minutes.`;
+    };
+    frame.src = reply.url;
+    document.querySelector('main').replaceChildren(frame);
+  };
+</script>
+</html>

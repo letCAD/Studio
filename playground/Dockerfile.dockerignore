@@ -1,0 +1,10 @@
+*
+!Package.swift
+!Package.resolved
+!Sources
+!Tests
+!Examples/cube
+!playground/warm.sh
+!playground/trim.sh
+**/.build
+**/out
