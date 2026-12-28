@@ -1,0 +1,22 @@
+/* the steps of a part's code, see steps.js */
+#side-steps ol { margin: 0; padding: 0; list-style: none; }
+#side-steps ol ol { margin-left: 15px; padding-left: 5px; border-left: 1px solid var(--line); }
+#side-steps ol[hidden] { display: none; }
+#side-steps li { position: relative; }
+#side-steps .step { width: 100%; height: auto; min-height: 28px; display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 4px 6px 4px 8px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--text); font: inherit; text-align: left; }
+#side-steps .step:has(+ ol) { padding-right: 30px; }
+#side-steps .step svg { flex: none; width: 15px; height: 15px; fill: none; stroke: var(--dim); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+#side-steps .step.shape svg { stroke: var(--accent); }
+#side-steps .step b { flex: none; max-width: 60%; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#side-steps .step code { flex: 1; min-width: 0; padding: 0; background: none; color: var(--dim); font: 11.5px/1.4 "SF Mono", ui-monospace, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#side-steps .step:hover, #side-steps .step.at-caret { background: var(--hover); }
+#side-steps .step[aria-current=true] { background: var(--accent-soft); }
+#side-steps li:not(:first-child).starts { margin-top: 7px; }
+#side-steps .fold { position: absolute; z-index: 1; right: 2px; top: 0; width: 28px; height: 28px; padding: 0; border: 0; background: none; box-shadow: none; }
+#side-steps .fold svg, #side-steps .step-part svg { width: 11px; height: 11px; fill: none; stroke: var(--dim); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: rotate .12s; }
+#side-steps [aria-expanded=true] > svg { rotate: 90deg; }
+#side-steps .step-part { width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 6px; margin-top: 8px; padding: 0 6px; border: 0; background: none; box-shadow: none; color: var(--text); font-weight: 600; text-align: left; }
+#side-steps p { color: var(--dim); }
+/* over the line's own mark, which a click leaves on one line */
+#source .in-step { background: #353947; }
+::highlight(step) { background-color: #75631f; }
