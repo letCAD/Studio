@@ -1,0 +1,62 @@
+import Code2CADCore
+import Foundation
+
+// compiles the generated runner; without a log file the output goes to the terminal
+func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool {
+    let code = CompiledCode(project)  // before, as it may change meanwhile
+    let problems = try writeHarness(project, code2cad: code2cad)
+    if !problems.isEmpty {
+        if let log { try problems.joined(separator: "\n").write(to: log, atomically: true, encoding: .utf8) } else { problems.forEach { print($0) } }
+        return false
+    }
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = StudioLibrary(code2cad).compiling(project.runnerName, of: project)
+    if let log {
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: log)
+        (process.standardOutput, process.standardError) = (handle, handle)
+    }
+    try process.run()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else { return false }
+    code?.keep(for: project, code2cad: code2cad)
+    return true
+}
+
+// builds what all projects share, so the first one opened doesn't wait for it: `make install` asks
+func prepare() -> Never {
+    become("/bin/sh", StudioLibrary(code2cad).alone)
+    exit(1)
+}
+
+// becomes the runner, which keeps this process and its terminal
+// ready: the program that has it already, when it's an example. viewer: the one that shows its prebuilt folder, until it's compiled
+func startRunner(_ project: Project, _ arguments: [String], ready: ReadyExamples.Example? = nil, viewer: URL? = nil) -> Never {
+    Recent.add(project.folder)
+    FileManager.default.changeCurrentDirectoryPath(project.folder.path)
+    // the viewer's Open comes back to this command
+    if let me = Bundle.main.executablePath { setenv("CODE2CAD_COMMAND", me, 1) }
+    setenv("CODE2CAD_SIMULATES", "1", 1)  // an older c2c doesn't know `simulate`, and would show the project again instead
+    setenv("CODE2CAD_RENAMES", "1", 1)  // nor `rename`
+    setenv("CODE2CAD_ADDS", "1", 1)  // nor `add`
+    setenv("CODE2CAD_DELETES", "1", 1)  // nor `delete`
+    setenv("CODE2CAD_REFERENCES", "1", 1)  // nor `reference`
+    setenv("CODE2CAD_MOVES", "1", 1)  // nor `move`
+    setenv("CODE2CAD_COPIES", "1", 1)  // nor `copy`
+    let program = ready?.program ?? viewer ?? project.runner
+    let told = ready?.arguments(for: project, code2cad: code2cad) ?? (viewer == nil ? [] : Prebuilt.arguments(for: project, code2cad: code2cad))
+    become(program.path, told + arguments)
+    print("FAILED: could not start \(program.path)")
+    exit(1)
+}
+
+// "/path/Cap.swift:8:24: error: message" becomes "Cap.swift, line 8: message"
+func firstError(_ text: String) -> String {
+    let text = text.replacing(/\u{1B}\[[0-9;]*m/, with: "").replacing(/\u{1B}\]8;;[^\u{1B}]*\u{1B}\\/, with: "")  // colours and links
+    for line in text.split(separator: "\n") {
+        guard let found = line.firstMatch(of: /(\w+\.swift):(\d+):\d+:? (?:error: )?(.+)/), line.contains("error") else { continue }
+        return "\(found.1), line \(found.2): \(found.3)"
+    }
+    return text.split(separator: "\n").last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }).map(String.init) ?? "Compiling failed"
+}

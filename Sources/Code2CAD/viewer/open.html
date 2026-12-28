@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>letCAD Studio</title>
+<link rel="stylesheet" href="style.css">
+<body class="start">
+<main id="start">
+  <header>
+    <h1>letCAD Studio</h1>
+    <button id="new" class="primary" aria-expanded="false" aria-controls="new-project"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New</button>
+    <button id="pick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 12V4a1 1 0 0 1 1-1h3.4l1.6 1.8h5.4a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z"/></svg>Open…</button>
+  </header>
+  <form id="new-project" class="row" hidden>
+    <label for="name">Name</label>
+    <input id="name" type="text" autocomplete="off" spellcheck="false">
+    <button class="primary">Create</button>
+    <small class="dim"></small>
+  </form>
+  <p id="problem" class="bad" role="alert" hidden></p>
+  <form id="by-path" class="row" hidden>
+    <label for="path">Folder</label>
+    <input id="path" type="text" placeholder="~/Projects/my-thing" autocomplete="off" spellcheck="false">
+    <button>Open</button>
+  </form>
+  <section id="models" hidden>
+    <h2></h2>
+  </section>
+  <section id="recent" hidden>
+    <h2>Recent</h2>
+    <ul class="tiles"></ul>
+  </section>
+  <section id="examples" hidden>
+    <h2>Examples <small></small></h2>
+    <ul class="tiles"></ul>
+  </section>
+</main>
+<div id="opening" role="status" hidden><span></span><b></b><p class="dim">The first time takes some seconds, or a few minutes after an update of Studio.</p></div>
+<script src="tree.js"></script>
+<script src="open.js"></script>

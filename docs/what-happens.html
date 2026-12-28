@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What happens in letCAD Studio</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0d12;--card:#141821;--line:#262c38;--ink:#eef1f6;--sub:#a9b1bf;--mute:#7d8596;--acc:#818cf8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(1200px 600px at 85% -10%,#1e1b4b 0,transparent 60%),var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif}
+main{max-width:1320px;margin:0 auto;padding:44px 32px 48px}
+h1{font-size:46px;line-height:1.05;margin:0;font-weight:800;letter-spacing:-1px} h1 b{color:var(--acc)}
+.lead{color:var(--sub);font-size:19px;margin:12px 0 0;max-width:900px}
+h2{font-size:24px;margin:40px 0 4px} h2+p{color:var(--sub);margin:0 0 16px}
+h3{font-size:19px;margin:0} p{margin:8px 0 0}
+.p{--k:#fb923c}.m{--k:#2dd4bf}.c{--k:#818cf8}.k{--k:#ff4fa3}
+.three,.four{display:grid;gap:16px;grid-template-columns:repeat(3,minmax(0,1fr))} .four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.card p{color:var(--sub);font-size:15px}
+.three .card{display:grid;grid-template-rows:subgrid;grid-row:span 5;gap:10px} .three .card p{margin:0}
+.n{position:absolute;right:18px;top:12px;font-size:30px;font-weight:800;color:#343c4d}
+code{font:14px 'JetBrains Mono',ui-monospace,monospace;color:var(--ink);background:#0b0d12;border:1px solid var(--line);border-radius:7px;padding:3px 7px;white-space:nowrap}
+.bd{justify-self:start;font-size:13px;font-weight:700;padding:3px 10px;border-radius:99px;border:1px solid currentColor} .ok{color:#4ade80} .wait{color:#fbbf24}
+.gantt{position:relative;padding-top:26px;margin-top:4px}
+.lane{display:grid;grid-template-columns:82px 1fr;align-items:center;height:34px} .lane b{font-size:13px;color:var(--k)}
+.bar{position:relative;height:26px;background:#0f121a;border-radius:7px}
+.bar i{position:absolute;z-index:2;top:0;bottom:0;border-radius:7px;background:var(--k);color:#0b0d12;font:600 12px/26px Inter,system-ui,sans-serif;text-align:center;white-space:nowrap;overflow:hidden;border:1px solid var(--card)}
+.bar .dim{background:color-mix(in srgb,var(--k) 28%,#0f121a);color:var(--ink)} .bar .none{background:#0f121a;border:1px dashed #3a4152;color:var(--mute)}
+.marks{position:absolute;z-index:1;left:82px;right:0;top:0;bottom:0;pointer-events:none} .marks u{position:absolute;top:20px;bottom:0;border-left:1px dashed #6b7384;text-decoration:none}
+.marks em{position:absolute;top:-20px;left:0;font:600 12px/18px Inter,system-ui,sans-serif;color:var(--ink);white-space:nowrap}
+.track{border-top:3px solid var(--k)} .track h3{color:var(--k)}
+ol{list-style:none;margin:14px 0 0;padding:0} li{position:relative;padding:0 0 14px 20px;font-size:15px;color:var(--sub)} li b{display:block;color:var(--ink)}
+li:before{content:'';position:absolute;left:0;top:7px;width:9px;height:9px;border-radius:50%;background:var(--k)} li:not(:last-child):after{content:'';position:absolute;left:4px;top:18px;bottom:-5px;width:1px;background:color-mix(in srgb,var(--k) 45%,transparent)} li:last-child{padding-bottom:0}
+.note{margin-top:16px;border:1px solid #4a3f1c;background:#1b1810;border-radius:14px;padding:14px 18px;color:#e9dcb4} .note b{color:#fbbf24}
+@media(max-width:1000px){.three{grid-template-columns:1fr}.four{grid-template-columns:1fr 1fr}} @media(max-width:560px){main{padding:28px 16px}.four{grid-template-columns:1fr}h1{font-size:36px}code{white-space:normal}}
+</style></head><body><main>
+<h1>What happens in let<b>CAD</b> Studio</h1>
+<p class="lead">You change something, and up to four things start side by side: a preview, the real model, a compile, and a look at which surfaces each size changes.</p>
+<h2>What you change decides what has to wait</h2><p>Time goes to the right. The bars show the order and what overlaps, not real durations. Pink areas are only looked for while you point at a size or show the names on the model.</p>
+<div class="three"><section class="card"><div class="n">1</div><h3>Move a slider</h3><p class="code"><code>var side = 60 // 10...100</code></p><span class="bd ok">No compile to wait for</span><p>The program that is already compiled takes sizes as input, so it is given the new one. The code is saved a moment later and compiled in the background, ready for the next change.</p><div class="gantt"><div class="lane p"><b>Preview</b><div class="bar"><i class="" style="left:0%;width:46%">follows every move</i></div></div>
+<div class="lane m"><b>Model</b><div class="bar"><i class="" style="left:26%;width:20%">draft</i><i class="" style="left:46%;width:36%">exact</i></div></div>
+<div class="lane c"><b>Compile</b><div class="bar"><i class="dim" style="left:35%;width:47%">in the background</i></div></div>
+<div class="lane k"><b>Pink areas</b><div class="bar"><i class="" style="left:46%;width:50%">several at once</i></div></div>
+<div class="marks"><u style="left:0%"><em>drag</em></u><u style="left:26%"><em>let go</em></u></div></div></section><section class="card"><div class="n">2</div><h3>Change a number in the code</h3><p class="code"><code>let wall = 2</code> <code>.fillet(4)</code></p><span class="bd ok">No compile to wait for</span><p>Studio keeps a second copy of the model, compiled so that it can be told other numbers for those in its code. That copy builds the change while the code compiles.</p><div class="gantt"><div class="lane p"><b>Preview</b><div class="bar"><i class="" style="left:0%;width:46%">follows as you type</i></div></div>
+<div class="lane m"><b>Model</b><div class="bar"><i class="" style="left:26%;width:20%">draft</i><i class="" style="left:46%;width:36%">exact</i></div></div>
+<div class="lane c"><b>Compile</b><div class="bar"><i class="dim" style="left:26%;width:47%">in the background</i></div></div>
+<div class="lane k"><b>Pink areas</b><div class="bar"><i class="" style="left:46%;width:50%">several at once</i></div></div>
+<div class="marks"><u style="left:0%"><em>type</em></u><u style="left:26%"><em>save</em></u></div></div></section><section class="card"><div class="n">3</div><h3>Change anything else</h3><p class="code"><code>.adding { Cylinder(d: 8, h: 4) }</code></p><span class="bd wait">Waits for the compile</span><p>A new shape, step or part is new code, so nothing compiled can build it yet. The last model stays on screen until the new program is there.</p><div class="gantt"><div class="lane p"><b>Preview</b><div class="bar"><i class="none" style="left:0%;width:96%">none for new code</i></div></div>
+<div class="lane m"><b>Model</b><div class="bar"><i class="" style="left:41%;width:18%">draft</i><i class="" style="left:59%;width:37%">exact</i></div></div>
+<div class="lane c"><b>Compile</b><div class="bar"><i class="" style="left:8%;width:33%">must finish</i><i class="dim" style="left:41%;width:31%">second copy</i></div></div>
+<div class="lane k"><b>Pink areas</b><div class="bar"><i class="" style="left:59%;width:37%">several at once</i></div></div>
+<div class="marks"><u style="left:8%"><em>save</em></u></div></div></section></div>
+<div class="note"><b>Change it again before it is done?</b> The build under way stops and starts over with the newest sizes. You never wait for an old one.</div>
+<h2>Inside each track</h2><p>The page talks to a small server on your own computer. Each build, and each compile, is a separate process.</p>
+<div class="four"><section class="card track p"><h3>Instant preview</h3><p>The graphics card draws the shape before it exists</p><ol><li><b>Page</b> sends the sizes, or the code as typed, to the server</li><li><b>Your model</b> a copy that stays running describes its shapes as distance functions, in about a millisecond. OpenCascade makes nothing</li><li><b>Server</b> turns them into a shader</li><li><b>Graphics card</b> raymarches it: WebGL2 in the browser, Metal in the Mac app</li><li><b>Page</b> drops it when the draft for these sizes arrives</li></ol></section><section class="card track m"><h3>The real model</h3><p>OpenCascade, through OCCTSwift, in its own process</p><ol><li><b>Draft</b> builds the shapes, then coarse meshes. No checks. Parts that take long and stayed the same are taken from the last model</li><li><b>Page</b> hears from the server that the draft is done, loads the meshes and draws them</li><li><b>Exact</b> goes on in the same process with the shapes it has: finer meshes, then STEP and 3MF files</li><li><b>Checks</b> watertight solids, clashes and clearances, and your requirements, measured on the meshes</li><li><b>Page</b> swaps the exact model in</li></ol></section><section class="card track c"><h3>Compile</h3><p>Swift, in the background when it can be</p><ol><li><b>Page</b> writes the new number into your Swift file, 0.4 s after you let go</li><li><b>Server</b> looks at the files 4 times a second, so edits from Xcode or an AI count too</li><li><b>Swift</b> compiles only your code: OpenCascade, letCAD and the viewer are compiled once for all projects</li><li><b>Server</b> uses the new program from the next build on</li><li><b>Swift</b> then compiles the second copy, if more than numbers changed</li></ol></section><section class="card track k"><h3>Pink areas</h3><p>Which surfaces does this size change?</p><ol><li><b>You</b> point at the eye of a size, or name the sizes on the model</li><li><b>OpenCascade</b> makes a draft with that size a little different, of only the parts it changes</li><li><b>Server</b> compares it with the draft on screen, triangle by triangle, and keeps what moved</li><li><b>Page</b> paints those surfaces pink, or puts the name and its arrow there</li><li><b>Other sizes</b> are looked for at the same time, and kept on disk for the next time. The examples come with all of this worked out</li></ol></section></div>
+<h2>Only when you ask</h2><p>These don’t run after every change.</p>
+<div class="four"><section class="card small"><h3>⌥-click an edge</h3><p>Your model is built up to that rounding, and the shortest rule for the edge is written into the code.</p></section><section class="card small"><h3>Check</h3><p>OpenCascade measures the exact shapes against each other. This can take minutes.</p></section><section class="card small"><h3>Tests</h3><p>Gmsh meshes the exact part and CalculiX bends it, on copies of its files, so you can go on working.</p></section><section class="card small"><h3>Open a project</h3><p>The last model is on screen at once, and is built again only if something changed. The examples come already compiled.</p></section></div>
+</main></body></html>

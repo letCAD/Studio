@@ -1,0 +1,4 @@
+{
+  "clearance": { "pressed": ["cam-cover / panel"] },
+  "parts": [{ "match": "cam-cover", "explode": [0, 0, 15] }]
+}

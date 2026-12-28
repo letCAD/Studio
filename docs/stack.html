@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>letCAD Studio stack</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0d12;--card:#141821;--line:#262c38;--ink:#eef1f6;--sub:#9aa3b2;--mute:#6b7384;--ok:#4ade80;--acc:#818cf8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(900px 500px at 80% -10%,#1e1b4b 0,transparent 60%),var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;min-height:100vh}
+main{max-width:520px;margin:0 auto;padding:32px 16px 48px}
+h1{font-size:40px;line-height:1.05;margin:0;font-weight:800;letter-spacing:-1px}
+h1 b{color:var(--acc)}
+.sub{color:var(--mute);margin:6px 0 28px}
+.g{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
+.c{position:relative;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;text-decoration:none;color:inherit;display:block;overflow:hidden;transition:transform .2s,box-shadow .2s}
+a.c:hover{transform:translateY(-3px);box-shadow:0 12px 34px -12px var(--k)}
+.c:before{content:'';position:absolute;width:140px;height:140px;right:-50px;top:-70px;border-radius:50%;background:var(--k);opacity:.22;filter:blur(30px)}
+.full{grid-column:1/3}
+.h{display:flex;align-items:center;gap:10px}
+.ic{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;border:1px solid var(--k);color:var(--k);box-shadow:0 0 16px -4px var(--k);flex:none}
+.t{font-weight:700;font-size:16px}
+.s{font-size:13px;color:var(--sub);margin-top:6px}
+.row{display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.bd{font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;border:1px solid currentColor}
+.os{color:var(--ok)}.own{color:var(--acc)}
+.lk{font-size:12px;color:var(--mute);margin-left:auto}
+.ar{display:flex;flex-direction:column;align-items:center;height:44px;justify-content:center}
+.ar i{width:2px;flex:1;background:linear-gradient(transparent,var(--mute));border-radius:2px}
+.ar b{width:0;height:0;border:6px solid transparent;border-top:8px solid var(--mute);border-bottom:0}
+.lab{font-size:12px;color:var(--mute);text-align:center;padding:4px 0}
+pre{margin:12px 0 0;padding:12px;background:#0b0d12;border:1px solid var(--line);border-radius:12px;font:13px/1.6 'JetBrains Mono',ui-monospace,monospace;overflow-x:auto}
+.cm{color:var(--mute)}.kw{color:#c084fc}.nm{color:#fbbf24}.fn{color:#4ade80}
+</style></head><body><main>
+<h1>let<b>CAD</b> Studio</h1><p class="sub">From your Swift code to a live 3D model</p>
+<div class="g">
+<a class="c full" style="--k:#818cf8" href="https://github.com/letCAD/Studio/tree/main/Examples"><div class="h"><span class="ic">✎</span><span class="t">Your Swift model</span></div>
+<pre><span class="kw">struct</span> Cube: Solid {
+  <span class="kw">var</span> side = <span class="nm">60</span>      <span class="cm">// 10...100</span>
+  <span class="kw">var</span> rounding = <span class="nm">8</span>   <span class="cm">// 2...20</span>
+
+  <span class="kw">var</span> body: <span class="kw">some</span> Solid {
+    <span class="fn">Box</span>(side).<span class="fn">fillet</span>(rounding)
+  }
+}</pre>
+<div class="row"><span class="bd own">A plain Swift package in git</span><span class="lk">Examples ↗</span></div></a>
+<div class="ar full"><i></i><b></b></div>
+<a class="c full" style="--k:#c084fc" href="https://github.com/letCAD/letCAD"><div class="h"><span class="ic">◆</span><span class="t">letCAD</span></div><div class="s">Shapes, sketches and assemblies, written like SwiftUI: Box, Stack, .fillet, .hollow</div><div class="row"><span class="bd os">Open source</span><span class="lk">MIT ↗</span></div></a>
+<div class="ar"><i></i><b></b></div><div class="ar"><i></i><b></b></div>
+<div class="lab">Exact</div><div class="lab">Instant preview</div>
+<a class="c" style="--k:#2dd4bf" href="https://github.com/SecondMouseAU/OCCTSwift"><div class="h"><span class="ic">⬢</span><span class="t">OCCTSwift</span></div><div class="s">OpenCascade in Swift</div><div class="row"><span class="bd os">Open source</span><span class="lk">LGPL ↗</span></div></a>
+<a class="c" style="--k:#fb923c" href="https://github.com/letCAD/Studio/blob/main/docs/Guide.md#instant-preview"><div class="h"><span class="ic">∴</span><span class="t">SDF tree</span></div><div class="s">The shapes as distance functions</div><div class="row"><span class="lk">Guide ↗</span></div></a>
+<div class="ar"><i></i><b></b></div><div class="ar"><i></i><b></b></div>
+<a class="c" style="--k:#94a3b8" href="https://github.com/Open-Cascade-SAS/OCCT"><div class="h"><span class="ic">⚙</span><span class="t">OpenCascade</span></div><div class="s">C++ geometry kernel, on the CPU</div><div class="row"><span class="bd os">Open source</span><span class="lk">LGPL ↗</span></div></a>
+<div class="c" style="--k:#f472b6"><div class="h"><span class="ic">⚡</span><span class="t">GPU raymarch</span></div><div class="s">WebGL2 in the browser, Metal in the Mac app</div></div>
+<div class="ar"><i></i><b></b></div><div class="ar"><i></i><b></b></div>
+<div class="c" style="--k:#fbbf24"><div class="h"><span class="ic">▣</span><span class="t">Exact solid</span></div><div class="s">Checked, and exported as 3MF, STL and STEP</div></div>
+<div class="c" style="--k:#f472b6"><div class="h"><span class="ic">◌</span><span class="t">Live preview</span></div><div class="s">While you drag or type</div></div>
+<div class="ar full"><i></i><b></b></div>
+<a class="c full" style="--k:#4ade80" href="https://github.com/letCAD/Studio"><div class="h"><span class="ic">◉</span><span class="t">letCAD Studio</span></div><div class="s">The preview at once, the exact solid when it is ready, and your changes saved back to the code</div><div class="row"><span class="bd os">Open source</span><span class="lk">MIT ↗</span></div></a>
+<div class="ar"><i></i><b></b></div><div class="ar"><i></i><b></b></div>
+<a class="c" style="--k:#38bdf8" href="https://github.com/mrdoob/three.js"><div class="h"><span class="ic">△</span><span class="t">three.js</span></div><div class="s">Draws it in the browser, on Mac and Linux</div><div class="row"><span class="bd os">Open source</span><span class="lk">MIT ↗</span></div></a>
+<div class="c" style="--k:#a3e635"><div class="h"><span class="ic">⌘</span><span class="t">SceneKit</span></div><div class="s">Draws it in the native Mac app</div><div class="row"><span class="bd own">Apple framework</span></div></div>
+</div></main></body></html>
