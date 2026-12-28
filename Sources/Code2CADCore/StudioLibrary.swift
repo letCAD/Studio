@@ -67,8 +67,9 @@ public struct StudioLibrary: Sendable {
     private var building: String {
         if isBuilt { return "" }
         let mark = quoted(self.mark.path), part = quoted(self.mark.path + ".part")
+        // the formula for Homebrew sets STUDIO_SWIFT_FLAGS, as Swift has to build without its sandbox there
         // the parser is left out of a project's build, not of this package's, see Package.swift
-        return "mkdir -p \(quoted(code2cad.path + "/.build")) && { echo \(quoted(madeWith)); date +%s; } > \(part) && env -u CODE2CAD_HARNESS swift build --package-path \(quoted(code2cad.path)) --configuration release --product \(Self.product) && \(linking) && mv \(part) \(mark) && "
+        return "mkdir -p \(quoted(code2cad.path + "/.build")) && { echo \(quoted(madeWith)); date +%s; } > \(part) && env -u CODE2CAD_HARNESS swift build $STUDIO_SWIFT_FLAGS --package-path \(quoted(code2cad.path)) --configuration release --product \(Self.product) && \(linking) && mv \(part) \(mark) && "
     }
 
     // a viewer may still run the one before, so that isn't written over

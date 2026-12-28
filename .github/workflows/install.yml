@@ -36,7 +36,7 @@ jobs:
         run: |
           open "$HOME/Applications/letCAD Studio.app"
           for i in $(seq 30); do curl -fsS http://localhost:8787/launch -o launch.json && break; sleep 2; done
-          jq -e '.top.children | map(.name) | index("cube")' launch.json
+          jq -e '.examples | map(.name) | index("cube")' launch.json
 
       - name: Run it again to update
         run: |
@@ -106,7 +106,7 @@ jobs:
         run: |
           ~/.local/bin/letcad view --choose --from ~/letCAD-Studio/Examples --no-open &
           for i in $(seq 30); do curl -fsS http://localhost:8787/launch -o launch.json && break; sleep 2; done
-          jq -e '.top.children | map(.name) | index("cube")' launch.json
+          jq -e '.examples | map(.name) | index("cube")' launch.json
 
       - name: Run it again to update
         run: |
