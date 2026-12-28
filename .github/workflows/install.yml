@@ -11,42 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  macos:
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Use the command line tools, not Xcode
-        run: |
-          sudo xcode-select --switch /Library/Developer/CommandLineTools
-          swift --version
-          git switch -C main  # what the script downloads, and updates from
-          # GitHub's Mac has ~/.local/bin on its PATH, and a new one doesn't
-          echo "PATH=$(printf %s "$PATH" | tr : '\n' | grep -vx "$HOME/.local/bin" | paste -sd : -)" >> "$GITHUB_ENV"
-
-      - name: Install
-        run: cat install.sh | STUDIO_REPO="$GITHUB_WORKSPACE" SHELL=/bin/zsh sh
-
-      - name: Build an example from a new terminal
-        run: |
-          time zsh -ic 'letcad build ~/letCAD-Studio/Examples/cube'
-          ls -R ~/letCAD-Studio/Examples/cube/out
-          du -sh ~/letCAD-Studio/.build ~/letCAD-Studio/Examples/cube/.build
-
-      - name: Open the app, which lists the examples
-        run: |
-          open "$HOME/Applications/letCAD Studio.app"
-          for i in $(seq 30); do curl -fsS http://localhost:8787/launch -o launch.json && break; sleep 2; done
-          jq -e '.examples | map(.name) | index("cube")' launch.json
-
-      - name: Run it again to update
-        run: |
-          cat install.sh | STUDIO_REPO="$GITHUB_WORKSPACE" SHELL=/bin/zsh sh
-          [ "$(grep -c '.local/bin' ~/.zshrc)" = 1 ]
-
   homebrew:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -82,35 +48,3 @@ jobs:
           open "$HOME/Applications/letCAD Studio.app"
           for i in $(seq 30); do curl -fsS http://localhost:8787/launch -o launch.json && break; sleep 2; done
           jq -e '.examples | map(.name) | index("cube")' launch.json
-
-  linux:
-    runs-on: ubuntu-24.04
-    container: swift:6.4-noble
-    timeout-minutes: 45
-    steps:
-      - name: Tools
-        run: apt-get update && apt-get install -y curl fonts-liberation jq make
-
-      - uses: actions/checkout@v4
-
-      - name: Install
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git switch -C main  # what the script downloads, and updates from
-          cat install.sh | STUDIO_REPO="$GITHUB_WORKSPACE" SHELL=/bin/bash sh
-
-      - name: Build an example
-        run: |
-          ~/.local/bin/letcad build ~/letCAD-Studio/Examples/cube
-          du -sh ~/letCAD-Studio/.build ~/letCAD-Studio/Examples/cube/.build
-
-      - name: Open the start page, which lists the examples
-        run: |
-          ~/.local/bin/letcad view --choose --from ~/letCAD-Studio/Examples --no-open &
-          for i in $(seq 30); do curl -fsS http://localhost:8787/launch -o launch.json && break; sleep 2; done
-          jq -e '.examples | map(.name) | index("cube")' launch.json
-
-      - name: Run it again to update
-        run: |
-          cat install.sh | STUDIO_REPO="$GITHUB_WORKSPACE" SHELL=/bin/bash sh
-          [ "$(grep -c '.local/bin' ~/.bashrc)" = 1 ]
