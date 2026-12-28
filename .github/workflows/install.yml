@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-26-intel]
+        runner: [macos-26, macos-15]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -24,7 +24,7 @@ jobs:
       # the formula downloads main from GitHub, so here it is told to take this code
       - name: Use the command line tools and this code
         run: |
-          sudo xcode-select --switch /Library/Developer/CommandLineTools
+          sudo xcode-select --switch "$([ "${{ matrix.runner }}" = macos-26 ] && echo /Library/Developer/CommandLineTools || ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           swift --version
           git switch -C main
 
