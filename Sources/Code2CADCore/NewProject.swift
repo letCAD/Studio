@@ -94,7 +94,7 @@ public enum NewProject {
         let package = Package(
             name: "\(module)",
             platforms: [.macOS(.v13)],
-            dependencies: [.package(url: "https://github.com/letCAD/letCAD.git", branch: "main")],
+            dependencies: [.package(url: "https://github.com/letCAD/letCAD.git", from: "0.2.0")],
             targets: [.target(name: "\(module)", dependencies: [.product(name: "LetCAD", package: "letCAD"), .product(name: "Parts", package: "letCAD")])]
         )
 
