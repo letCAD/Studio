@@ -51,7 +51,7 @@ public struct ColorMark: Sendable, Equatable, Codable {
 //     // requirement: wall(cup, cap) Print: Minimum wall
 //     let minimumWall = 1.2
 // `wall(parts)` checks that the parts are nowhere thinner, `gap(a / b, c)` that the pairs, or every pair a part is in,
-// are at least that far apart. Without either it drives the geometry, like a strap width, and is only shown
+// are at least that far apart. Without either it drives the geometry, like a shelf width, and is only shown
 public struct RequirementMark: Sendable, Equatable, Codable {
     public enum Check: String, Sendable, Codable { case wall, gap }
     public var key, owner, field, file, group, label: String
@@ -349,7 +349,7 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
                 let check = spec.1.flatMap { RequirementMark.Check(rawValue: String($0)) }
                 let parts = (spec.2.map(String.init) ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
                 if check == .gap && parts.isEmpty {
-                    scan.problems.append("\(at): say which parts the gap is between, like `gap(battery / cup)`")
+                    scan.problems.append("\(at): say which parts the gap is between, like `gap(coins / cup)`")
                     continue
                 }
                 let field = String(value.1)

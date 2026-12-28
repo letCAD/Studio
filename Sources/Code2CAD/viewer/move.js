@@ -118,7 +118,7 @@ export function moving(ctx) {
       add((l + h) / 2, (low + high) / 2, 'centred on', ends[0] && ends[1] && myEnds[0] && myEnds[1]);
       add(l, low, 'in line with', ends[0] && myEnds[0]);
       add(h, high, 'in line with', ends[1] && myEnds[1]);
-      // they only touch where they are over or beside each other; also a lid's rim on a cup, or a battery on the floor of its case
+      // they only touch where they are over or beside each other; also a lid's rim on a cup, or coins on the floor of its case
       const over = others[axis].every(i => its.max.getComponent(i) > box.min.getComponent(i) + drag.by[i] && its.min.getComponent(i) < box.max.getComponent(i) + drag.by[i]);
       if (!over) continue;
       add(h, low, 'against', ends[1] && myEnds[0]);

@@ -6,10 +6,10 @@ import Testing
     let code = """
         // code2cad: requirement wall(cup, cap) Print: Thinnest wall
         let thinnestWall = 1.2
-        // code2cad: requirement gap(battery / cap, screw_*) Battery: Room
-        let room = 0.4  // around the cell
-        // code2cad: requirement Strap: Width
-        let strapWidth: Double = 25
+        // code2cad: requirement gap(coins / cap, screw_*) Coins: Room
+        let room = 0.4  // around the coins
+        // code2cad: requirement Shelf: Width
+        let shelfWidth: Double = 25
         // code2cad: requirement wall Print: Every part
         static let everyPart = 0.8
 
@@ -27,11 +27,11 @@ import Testing
         let scan = scanSizes(["Case.swift": code])
         #expect(scan.problems.isEmpty)
         #expect(scan.marks.map(\.key) == ["wall", "fit"])
-        #expect(scan.requirements.map(\.key) == ["thinnestWall", "room", "strapWidth", "everyPart"])
+        #expect(scan.requirements.map(\.key) == ["thinnestWall", "room", "shelfWidth", "everyPart"])
         let wall = try #require(scan.requirements.first)
         #expect(wall.check == .wall && wall.parts == ["cup", "cap"] && wall.value == 1.2 && wall.group == "Print" && wall.label == "Thinnest wall" && wall.line == 1)
         let room = scan.requirements[1]
-        #expect(room.check == .gap && room.parts == ["battery / cap", "screw_*"] && room.value == 0.4)
+        #expect(room.check == .gap && room.parts == ["coins / cap", "screw_*"] && room.value == 0.4)
         #expect(scan.requirements[2].check == nil && scan.requirements[2].value == 25)
         #expect(scan.requirements[3].check == .wall && scan.requirements[3].parts.isEmpty)
     }
@@ -154,8 +154,8 @@ import Testing
                 let ribs = 6  // around the foot
                 private let wallThickness: Double = 4, foot = -6.5, name = "a, b", lip = 1_000.5
                 static let innerID: Int = 8
-                // 34.0 ± 0.2
-                let cell = 34.2
+                // 20.0 ± 0.2
+                let pocket = 20.2
                 // requirement
                 let width = 25.0
                 // code2cad: requirement Stand: Height
@@ -195,7 +195,7 @@ import Testing
         #expect(scan.problems.isEmpty)
         #expect(scan.constants.map { "\($0.group): \($0.label) \(numberText($0.value))" } == [
             ": Clearance 0.2", "Stand: Side 34", "Stand: Ribs 6", "Stand: Wall thickness 4", "Stand: Foot -6.5", "Stand: Lip 1000.5", "Stand: Inner ID 8",
-            "Stand: Cell 34.2", "Foot: Depth 3", "Stand: Last 1", "Stand: Brace 2",
+            "Stand: Pocket 20.2", "Foot: Depth 3", "Stand: Last 1", "Stand: Brace 2",
         ])
         #expect(scan.requirements.map(\.field) == ["width", "height"] && scan.marks.map(\.field) == ["size"])
         #expect(scan.constants[1].line == 3 && Set(scan.constants.map(\.key)).count == scan.constants.count)
@@ -351,8 +351,8 @@ import Testing
                 var some: Double = 4
                 // 3, 4, 5 and 6 are standard
                 var more: Double = 4
-                // 34.0 ± 0.2
-                var cell: Double = 34.2
+                // 20.0 ± 0.2
+                var pocket: Double = 20.2
                 // 0...15
                 var computed: Double { 3 }
                 // 0...15
@@ -449,7 +449,7 @@ import Testing
     @Test func otherCommentsAtTheEndAreNotTags() {
         let scan = scanSizes(["Cube.swift": """
             struct Cube {
-                var cell: Double = 34.2  // 34.0 ± 0.2
+                var pocket: Double = 20.2  // 20.0 ± 0.2
                 var some: Double = 4  // 3, 4 or 5 mm
                 var link = "https://a.b // 2...8"
                 var twice: Double { 4 }  // 2...8

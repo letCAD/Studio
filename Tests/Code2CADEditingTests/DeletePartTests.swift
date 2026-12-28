@@ -4,15 +4,15 @@ import Testing
 @testable import Code2CADEditing
 
 @Suite struct DeletePartTests {
-    private let assembly = "import LetCAD\n\nstruct Case: Assembly {\n\n    var battery = Battery()\n\n    var body: some Assembly {\n        battery.offset(z: 2).ghost()  // bought\n        Cup(radius: battery.radius)\n        Cap()\n            .offset(z: 3)\n    }\n}\n"
+    private let assembly = "import LetCAD\n\nstruct Case: Assembly {\n\n    var coins = Coins()\n\n    var body: some Assembly {\n        coins.offset(z: 2).ghost()  // bought\n        Cup(radius: coins.radius)\n        Cap()\n            .offset(z: 3)\n    }\n}\n"
     private let cup = "import LetCAD\n\nstruct Cup: Solid {\n    let radius: Double\n    var body: some Solid { Cylinder(r: radius, h: 10) }\n}\n"
     private let cap = "import LetCAD\n\n// The lid.\nstruct Cap: Solid {\n    var body: some Solid { Box(3) }\n}\n\nextension Cap { var x: Double { 1 } }\n"
-    private let battery = "import LetCAD\n\nstruct Battery: Solid {\n    var radius = 4.0\n    var body: some Solid { Cylinder(r: radius, h: 9) }\n}\n"
-    private let needs = "// requirement: wall(cup, cap)\nlet thinnest = 1.0\n// requirement: gap(battery / cap)\nlet room = 0.4\n// requirement: gap(cup / cap)\nlet gap = 0.2\n\nlet half = gap / 2\n"
-    private let config = "{\n  \"parts\": [{ \"match\": \"cap\", \"explode\": [0, 0, 30] }, { \"match\": \"cup\" }],\n  \"clearance\": { \"touching\": [\"cup / cap\", \"battery / cup\"] }\n}\n"
-    private var files: [String: String] { ["Assembly.swift": assembly, "Cup.swift": cup, "Cap.swift": cap, "Battery.swift": battery, "Needs.swift": needs, "code2cad.json": config] }
+    private let coins = "import LetCAD\n\nstruct Coins: Solid {\n    var radius = 4.0\n    var body: some Solid { Cylinder(r: radius, h: 9) }\n}\n"
+    private let needs = "// requirement: wall(cup, cap)\nlet thinnest = 1.0\n// requirement: gap(coins / cap)\nlet room = 0.4\n// requirement: gap(cup / cap)\nlet gap = 0.2\n\nlet half = gap / 2\n"
+    private let config = "{\n  \"parts\": [{ \"match\": \"cap\", \"explode\": [0, 0, 30] }, { \"match\": \"cup\" }],\n  \"clearance\": { \"touching\": [\"cup / cap\", \"coins / cup\"] }\n}\n"
+    private var files: [String: String] { ["Assembly.swift": assembly, "Cup.swift": cup, "Cap.swift": cap, "Coins.swift": coins, "Needs.swift": needs, "code2cad.json": config] }
 
-    private func ask(_ files: [String: String], _ part: String, _ parts: [String: String] = ["cup": "Cup", "cap": "Cap", "battery": "Battery"], ghosts: Set<String> = ["battery"]) -> DeleteAnswer {
+    private func ask(_ files: [String: String], _ part: String, _ parts: [String: String] = ["cup": "Cup", "cap": "Cap", "coins": "Coins"], ghosts: Set<String> = ["coins"]) -> DeleteAnswer {
         deletePart(DeleteRequest(part: part, module: "box", parts: parts.sorted { $0.key < $1.key }.map { .init(name: $0.key, owner: $0.value) }, printed: parts.keys.filter { !ghosts.contains($0) },
                                  code: files.filter { $0.key.hasSuffix("swift") }.sorted { $0.key < $1.key }.map { .init(path: $0.key, text: $0.value) },
                                  config: files["code2cad.json"].map { .init(path: "code2cad.json", text: $0) }, tests: files["simulation.json"].map { .init(path: "simulation.json", text: $0) }))
@@ -42,18 +42,18 @@ import Testing
         #expect(done["Cap.swift"] == nil)
         #expect(done["Assembly.swift"] == assembly.replacing("        Cap()\n            .offset(z: 3)\n", with: ""))
         #expect(done["Needs.swift"] == "// requirement: wall(cup)\nlet thinnest = 1.0\nlet gap = 0.2\n\nlet half = gap / 2\n")
-        #expect(done["code2cad.json"] == "{\n  \"parts\": [{ \"match\": \"cup\" }],\n  \"clearance\": { \"touching\": [\"battery / cup\"] }\n}\n")
+        #expect(done["code2cad.json"] == "{\n  \"parts\": [{ \"match\": \"cup\" }],\n  \"clearance\": { \"touching\": [\"coins / cup\"] }\n}\n")
         #expect(done["Cup.swift"] == cup)
     }
 
     @Test func refusedWhileItIsUsed() throws {
-        let answer = ask(files, "battery")
+        let answer = ask(files, "coins")
         #expect(answer.deleted == nil)
         #expect(answer.place == .init(file: "Assembly.swift", line: 9))
         // then without that use
         var free = files
-        free["Assembly.swift"] = assembly.replacing("battery.radius", with: "4")
-        let done = try after(free, ask(free, "battery"))
+        free["Assembly.swift"] = assembly.replacing("coins.radius", with: "4")
+        let done = try after(free, ask(free, "coins"))
         #expect(done["Assembly.swift"] == "import LetCAD\n\nstruct Case: Assembly {\n\n    var body: some Assembly {\n        Cup(radius: 4)\n        Cap()\n            .offset(z: 3)\n    }\n}\n")
         // as a tool, in another part, by a static member, in a function
         for code in ["struct Cup: Solid { var body: some Solid { Box(3).subtracting { Cap() } } }", "let h = Cap.height", "func f(_ cap: Cap) {}", "struct Holder { let size = Cap().x }", "struct Holder { var size: Double { Cap().x } }", "func g() -> Double { Cap().x }"] {
@@ -63,7 +63,7 @@ import Testing
             #expect(ask(other, "cap").place?.file == "Other.swift", "\(code)")
         }
         var tool = files
-        tool["Assembly.swift"] = assembly.replacing("battery.radius)", with: "3).subtracting { Cap() }")
+        tool["Assembly.swift"] = assembly.replacing("coins.radius)", with: "3).subtracting { Cap() }")
         #expect(ask(tool, "cap").place?.file == "Assembly.swift")
     }
 
@@ -89,19 +89,19 @@ import Testing
         #expect(done["Assembly.swift"]?.contains("{ Cup() }") == true, "\(done["Assembly.swift"]!)")
     }
 
-    private func refer(_ files: [String: String], _ part: String, ghosts: Set<String> = ["battery"], _ parts: [String: String] = ["cup": "Cup", "cap": "Cap", "battery": "Battery"]) -> ReferenceAnswer {
+    private func refer(_ files: [String: String], _ part: String, ghosts: Set<String> = ["coins"], _ parts: [String: String] = ["cup": "Cup", "cap": "Cap", "coins": "Coins"]) -> ReferenceAnswer {
         referencePart(DeleteRequest(part: part, module: "box", parts: parts.map { .init(name: $0.key, owner: $0.value) }, printed: parts.keys.filter { !ghosts.contains($0) },
                                     code: files.filter { $0.key.hasSuffix("swift") }.sorted { $0.key < $1.key }.map { .init(path: $0.key, text: $0.value) }, config: nil, tests: nil))
     }
 
     @Test func referenceAndBack() throws {
-        let made = try #require(refer(files, "battery").changed)
+        let made = try #require(refer(files, "coins").changed)
         let after = try #require(made.edits.first?.applied(to: assembly))
         #expect(after == assembly.replacing(".ghost()  // bought", with: "  // bought"))
         #expect(made.edits.first?.reversed.applied(to: after) == assembly)
         var other = files
         other["Assembly.swift"] = after
-        #expect(refer(other, "battery", ghosts: []).changed?.edits.first?.applied(to: after) == assembly)
+        #expect(refer(other, "coins", ghosts: []).changed?.edits.first?.applied(to: after) == assembly)
 
         let cap = try #require(refer(files, "cap").changed)
         #expect(cap.edits.first?.applied(to: assembly) == assembly.replacing(".offset(z: 3)", with: ".offset(z: 3).ghost()"))
@@ -109,15 +109,15 @@ import Testing
     }
 
     @Test func notAReference() {
-        func problem(_ line: String, _ part: String = "cap", ghosts: Set<String> = ["battery"]) -> String {
+        func problem(_ line: String, _ part: String = "cap", ghosts: Set<String> = ["coins"]) -> String {
             var other = files
             other["Assembly.swift"] = assembly.replacing("        Cap()\n            .offset(z: 3)\n", with: "        \(line)\n")
             return refer(other, part, ghosts: ghosts).problem ?? "none"
         }
-        #expect(problem("Cap().ghost(\"lid\")", ghosts: ["battery", "cap"]).contains("name or a colour"))
+        #expect(problem("Cap().ghost(\"lid\")", ghosts: ["coins", "cap"]).contains("name or a colour"))
         #expect(problem("Cap().part(\"lid\")").contains(".part"))
         #expect(problem("Group { Cap() }").contains("inside Group"))
-        #expect(problem("Cap()", ghosts: ["battery", "cup"]).contains("only part you make"))
-        #expect(problem("Cap()", ghosts: ["battery", "cap"]).contains("isn't on its line"))
+        #expect(problem("Cap()", ghosts: ["coins", "cup"]).contains("only part you make"))
+        #expect(problem("Cap()", ghosts: ["coins", "cap"]).contains("isn't on its line"))
     }
 }

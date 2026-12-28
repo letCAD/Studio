@@ -45,7 +45,7 @@ import Testing
 
     @Test func labelsBecomeNames() {
         let files = ["Cup.swift": cup, "Cap.swift": cap]
-        for (typed, name) in [("Battery cup", "BatteryCup"), ("battery-cup", "BatteryCup"), (" shell ", "Shell"), ("USBCover", "USBCover"), ("Cup 2", "Cup2")] {
+        for (typed, name) in [("Coin cup", "CoinCup"), ("coin-cup", "CoinCup"), (" shell ", "Shell"), ("USBCover", "USBCover"), ("Cup 2", "Cup2")] {
             #expect(ask(files, to: typed).name == name)
         }
         #expect(ask(files, to: nil).name == "Cup")
@@ -90,8 +90,8 @@ import Testing
     }
 
     @Test func marksInComments() throws {
-        let code = "// requirement: wall(cup, cap)\nlet wall = 1.0\n// code2cad: requirement gap(battery / cup, cup-2) Fit: Room for a cup\nlet room = 0.4\n// color: cup, lid_*\nlet paint = \"#112233\"\nstruct S {\n    // 1...5 Cup: Wall\n    var a = 2.0\n    var b = 2.0  // 1...5 Cup: Other\n}\n// color cup and wall(cup) in prose\n// requirement: cup\nlet cupSize = 3.0\n"
-        #expect(try body(code) == code.replacing("wall(cup, cap)", with: "wall(shell, cap)").replacing("battery / cup, cup-2", with: "battery / shell, shell-2").replacing("color: cup,", with: "color: shell,").replacing("Cup: ", with: "Shell: "))
+        let code = "// requirement: wall(cup, cap)\nlet wall = 1.0\n// code2cad: requirement gap(coins / cup, cup-2) Fit: Room for a cup\nlet room = 0.4\n// color: cup, lid_*\nlet paint = \"#112233\"\nstruct S {\n    // 1...5 Cup: Wall\n    var a = 2.0\n    var b = 2.0  // 1...5 Cup: Other\n}\n// color cup and wall(cup) in prose\n// requirement: cup\nlet cupSize = 3.0\n"
+        #expect(try body(code) == code.replacing("wall(cup, cap)", with: "wall(shell, cap)").replacing("coins / cup, cup-2", with: "coins / shell, shell-2").replacing("color: cup,", with: "color: shell,").replacing("Cup: ", with: "Shell: "))
     }
 
     @Test func theConfigKeepsItsLayout() throws {

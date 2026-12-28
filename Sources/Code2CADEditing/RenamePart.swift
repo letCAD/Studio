@@ -65,7 +65,7 @@ struct Renaming {
         return .type(type)
     }
 
-    // the list's words where they lead back to the same struct, "Battery cup"; else its own name, as for USBCover
+    // the list's words where they lead back to the same struct, "Coin cup"; else its own name, as for USBCover
     private func shown(_ source: Source) -> String {
         switch source {
         case .text(let text): return text.value
@@ -85,7 +85,7 @@ struct Renaming {
         return text.split { " -".contains($0) }.map(String.init)
     }
 
-    // BatteryCup for "Battery cup"
+    // CoinCup for "Coin cup"
     static func typeName(_ typed: String) throws -> String {
         let name = try pieces(typed).map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined()
         guard !swiftWords.contains(name) else { throw Refusal(text: "\(name) is a word of Swift's own") }
@@ -192,7 +192,7 @@ struct Renaming {
         guard (try? root(true)) == wanted else { throw Refusal(text: "Studio finds the model by the name \(type.old), so it has to stay") }
     }
 
-    // `// requirement: wall(cup, cap)`, `gap(battery / cup)` and `// color: cup, lid_*`, only where Studio reads them as
+    // `// requirement: wall(cup, cap)`, `gap(coins / cup)` and `// color: cup, lid_*`, only where Studio reads them as
     // such, and the struct's name where it is a group: `// 1...5 Cup: Wall`
     private func marks(_ i: Int, _ type: (old: String, new: String)?, _ renamed: (String) -> String?) -> (changes: [FileEdit.Change], patterns: [String]) {
         let file = names.files[i], scan = scanSizes([file.path: file.text])

@@ -1689,8 +1689,8 @@ function filterSizes() {
 }
 $('size-filter').lastChild.onclick = () => { allSizes = !allSizes; filterSizes(); };
 
-// a slider takes the colour of the layer whose struct declares its size, changed or not: `var diameter` in `struct Battery`
-// is the Battery layer's. Sizes of a struct that is no layer's, like the model or what parts share, keep the usual one
+// a slider takes the colour of the layer whose struct declares its size, changed or not: `var diameter` in `struct Coins`
+// is the Coins layer's. Sizes of a struct that is no layer's, like the model or what parts share, keep the usual one
 const layerOf = key => groups.find(g => g.shown && g.label === view.colors.sizes[key]);
 function tintSizes() {
   for (const [key, i] of inputs) {

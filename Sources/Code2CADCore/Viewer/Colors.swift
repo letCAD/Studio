@@ -46,7 +46,7 @@ public struct ColorAssignment: Codable, Sendable, Equatable {
             let given = !mine.isEmpty && mine.indices.allSatisfy { keys[$0] == nil && paints[mine[$0].name] != nil }
             if let key = shared ?? (given ? nil : layerMark(layer)?.key) { self.layers[layer.label] = key }
         }
-        // `var diameter` in `struct Battery` is the Battery layer's; sizes of a struct that is no layer's keep the usual colour
+        // `var diameter` in `struct Coins` is the Coins layer's; sizes of a struct that is no layer's keep the usual colour
         for size in sizes {
             if let layer = layers.first(where: { declared($0.find) == size.owner }) { self.sizes[size.key] = layer.label }
         }

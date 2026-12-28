@@ -28,7 +28,7 @@ Back to the [README](../README.md).
 - Checks: each part is one valid, watertight solid, and no two parts overlap
 - A part or a change described in words, written by the AI model you choose with your own key, see [Ask](#ask)
 - Tests of how far a part bends when it is pressed or pinched, set up by clicking the model, see [Tests](#tests)
-- Requirements written in the code, such as a thinnest wall or the room around a battery, listed with ✓ or ✗ after each exact build, first under Constants in the browser and above the sliders in the Mac app, and ✗ fails `letcad build` and CI
+- Requirements written in the code, such as a thinnest wall or the room around a stack of coins, listed with ✓ or ✗ after each exact build, first under Constants in the browser and above the sliders in the Mac app, and ✗ fails `letcad build` and CI
 
 ## Install
 
@@ -70,7 +70,7 @@ opens your browser at http://localhost:8787. Inside a project it shows the proje
 - `letcad [view] [project] [port] [--no-open]`: the viewer, for the current folder by default
 - `letcad build [project] [folder] [--params file] [--draft] [--prebuilt]`: writes the STL files to `project/out/stl`, the 3MF files to `project/out/3mf` and the STEP files to `project/out/step`, and runs the checks, without the viewer. Reference parts, `.ghost()` in the code, go in a `reference/` folder in `stl` and `step`, they have no 3MF since they aren't printed, and a draft writes no 3MF or STEP. `project/out/plate.3mf` has every printed part for a slicer: each an object with the part's name and colour, side by side and standing on the bed the way up it is modelled, so turn and arrange them in the slicer. The lines the viewers draw along the edges are in `project/out/edges`. It also writes `project/out/assembly.step`, the whole model for a CAD app: one assembly named after the model's `title`, every part an instance named after it and in the colour the viewer paints it (a colour in the code, then `code2cad.json`'s for the part, then its layer's), and the bought parts in a `reference` sub-assembly. It is in millimetres, as AP214 like the part STEPs, since OCCTSwift doesn't write AP242 yet. A focused build, of only some parts, writes none. `--prebuilt` also keeps the shapes for who opens the project next, see [Prebuilt models](#prebuilt-models)
 
-Try it on the examples. From the start page each opens as a copy; in a terminal the original itself opens: `letcad Examples/cube`, `Examples/cube-in-box`, `Examples/box`, `Examples/battery-case`, `Examples/plug`, `Examples/cam-cover`, `Examples/pen-cup`, `Examples/wrench`, `Examples/phone-stand`, `Examples/key-cover`, `Examples/screw-mount`, `Examples/toy-brick`, `Examples/gridfinity-bin`, `Examples/link-arm`, `Examples/pipe-clip`, `Examples/gusset`, `Examples/bearing-block`, `Examples/gear`, `Examples/surf-fin`, `Examples/air-duct-adapter`, `Examples/planetary-gearbox`, `Examples/robot-gripper`, `Examples/drone-frame` and `Examples/bottle` for ones written with letCAD, and `Examples/controller` for one built on Parts (`plug` and `cam-cover` use its `Hole.drilled` for their panels). Without installing, run `swift run c2c Examples/box` in this folder.
+Try it on the examples. From the start page each opens as a copy; in a terminal the original itself opens: `letcad Examples/cube`, `Examples/cube-in-box`, `Examples/box`, `Examples/coin-case`, `Examples/plug`, `Examples/cam-cover`, `Examples/pen-cup`, `Examples/wrench`, `Examples/phone-stand`, `Examples/key-cover`, `Examples/screw-mount`, `Examples/toy-brick`, `Examples/gridfinity-bin`, `Examples/link-arm`, `Examples/pipe-clip`, `Examples/gusset`, `Examples/bearing-block`, `Examples/gear`, `Examples/surf-fin`, `Examples/air-duct-adapter`, `Examples/planetary-gearbox`, `Examples/robot-gripper`, `Examples/drone-frame` and `Examples/bottle` for ones written with letCAD, and `Examples/controller` for one built on Parts (`plug` and `cam-cover` use its `Hole.drilled` for their panels). Without installing, run `swift run c2c Examples/box` in this folder.
 
 ### Prebuilt models
 
@@ -129,24 +129,24 @@ struct Cube: Solid {
 There is no `Model`, no `main.swift`, and `code2cad.json` is optional. A model of several parts says how they go together in one more file, by habit `Assembly.swift`:
 
 ```swift
-struct BatteryCase: Assembly {
+struct CoinCase: Assembly {
     let wall = 2
     var clearance = 2.0  // 0...5
-    var battery = Battery()
+    var coins = Coins()
 
-    var radius: Double { battery.radius + clearance }
+    var radius: Double { coins.radius + clearance }
 
     var body: some Assembly {
-        battery.offset(z: wall).ghost()  // bought, only for reference
-        Cup(radius: radius, height: battery.height, wall: wall)
-        Cap(radius: radius, wall: wall).offset(z: wall + battery.height)
+        coins.offset(z: wall).ghost()  // yours, only for reference
+        Cup(radius: radius, height: coins.height, wall: wall)
+        Cap(radius: radius, wall: wall).offset(z: wall + coins.height)
     }
 }
 ```
 
 A part describes only itself: it takes the sizes it needs, never another part. The assembly holds the sizes they share and puts them in place. A part around others takes them as content, `Container { Cube() }`: see `Examples/cube-in-box`.
 
-Each solid in the body is a part and a layer, named after its struct and in its colour. Sliders work wherever the struct is made, so a part made inside a `body` keeps its own. They set the number written in the code: a size passed in, `Cube(side: 30)`, stays what was passed. A draft leaves out threads, the slowest step, and **Build only this** builds only the parts shown. When a package has several assemblies, `"model": "BatteryCase"` in `code2cad.json` says which to show.
+Each solid in the body is a part and a layer, named after its struct and in its colour. Sliders work wherever the struct is made, so a part made inside a `body` keeps its own. They set the number written in the code: a size passed in, `Cube(side: 30)`, stays what was passed. A draft leaves out threads, the slowest step, and **Build only this** builds only the parts shown. When a package has several assemblies, `"model": "CoinCase"` in `code2cad.json` says which to show.
 
 **With OCCTSwift directly, or for a build of your own**, a Swift package that depends on OCCTSwift, with a model type, `Model` by default, holding every size, with a `build(draft:)` that returns the parts:
 
@@ -208,20 +208,20 @@ The comment goes on the line directly above its `var` or `let`, or at the end of
 
 Models written with the older `// code2cad: 10...100 Body: Width` comments keep working.
 
-**Optionally, requirements in the code**: what the design must meet rather than a size to try, such as a strap width, the thinnest wall you can print, or the room kept around a battery:
+**Optionally, requirements in the code**: what the design must meet rather than a size to try, such as a shelf width, the thinnest wall you can print, or the room kept around the coins:
 
 ```swift
-struct Strap {
+struct Shelf {
     // requirement: Width
-    let width = 25.0
+    let width = 40.0
 }
 // requirement: wall(cup, cap) Print: Thinnest wall
 let thinnestWall = 1.0
-// requirement: gap(battery / cap) Battery: Room around the cell
-let batteryRoom = 0.4
+// requirement: gap(coins / cap) Coins: Room around them
+let coinRoom = 0.4
 ```
 
-That's `// requirement: <Label>`, followed by a `let` or `var` with a number, not a formula, at the top level or in any type. Its group is the type it is in, `Strap` here, or the one written in front of the label, like `Print:`. A plain one drives the geometry, like the strap width your code reads, and is only shown. `wall(parts)` checks that the parts are nowhere thinner, `wall()` every part you make. `gap(a / b)` checks that the two are at least that far apart, a single name every pair it's in, several separated by commas, `*` matches anything. The viewer lists them in a **Requirements** panel above the sliders, read-only: changing one is done in the code, on purpose. After each exact build a checked one gets ✓ with the thinnest wall or the nearest gap found, or ✗ with where it fails, drawn on the model; click it to look there and to see its line in the code. A requirement not met is a problem, so `letcad build` exits with 1 and CI fails. Drafts and focused builds don't check them.
+That's `// requirement: <Label>`, followed by a `let` or `var` with a number, not a formula, at the top level or in any type. Its group is the type it is in, `Shelf` here, or the one written in front of the label, like `Print:`. A plain one drives the geometry, like the shelf width your code reads, and is only shown. `wall(parts)` checks that the parts are nowhere thinner, `wall()` every part you make. `gap(a / b)` checks that the two are at least that far apart, a single name every pair it's in, several separated by commas, `*` matches anything. The viewer lists them in a **Requirements** panel above the sliders, read-only: changing one is done in the code, on purpose. After each exact build a checked one gets ✓ with the thinnest wall or the nearest gap found, or ✗ with where it fails, drawn on the model; click it to look there and to see its line in the code. A requirement not met is a problem, so `letcad build` exits with 1 and CI fails. Drafts and focused builds don't check them.
 
 In the viewer they are measured on the meshes, in a moment, like the clashes. Where a gap is within a few hundredths of a millimetre of what you ask for, the exact surfaces there are measured too. If that would take more than two seconds it gets ? instead, too close to tell. **Check**, in the **Fit** list, measures the exact shapes, as `letcad build`, exporting everything and CI always do.
 
@@ -343,7 +343,7 @@ Right-click the part, choose it at "Made of", and Studio writes that line, or ch
 
 The tests are kept in `simulation.json` next to `code2cad.json`, so they go into git. So is the material of a part whose code has no place for it, such as one from a model written without letCAD. A place is kept as where it is and which way it faces, because the faces' numbers change with the sizes. If it can't be found again, Studio asks you to click it again rather than guess.
 
-Each test takes parts as solid and even in all directions, with small bends, and as sliding past each other without friction unless they are glued: good for comparing sizes, rough for the force that breaks it. A printed part is weaker across its layers. Screws and sudden knocks aren't in it. Something made of several materials, such as a battery, is taken as one even block, so its stiffness is an estimate.
+Each test takes parts as solid and even in all directions, with small bends, and as sliding past each other without friction unless they are glued: good for comparing sizes, rough for the force that breaks it. A printed part is weaker across its layers. Screws and sudden knocks aren't in it. Something made of several materials, such as a coins, is taken as one even block, so its stiffness is an estimate.
 
 A part with many small roundings can need more pieces than your computer has memory for. Studio then uses fewer along the roundings, and if that isn't enough, coarser ones everywhere, which the result says.
 
@@ -376,11 +376,11 @@ Choose xAI, OpenAI, Anthropic, Google Gemini or OpenRouter and paste your own AP
 ```swift
 import LetCAD
 
-struct Battery: Solid {
+struct Knob: Solid {
     var body: some Solid {
         Stack(.up) {
-            Cylinder(d: 34, h: 59)
-            Cylinder(d: 8, h: 2)  // starts where the first one ends
+            Cylinder(d: 8, h: 12)
+            Cylinder(d: 30, h: 10)  // starts where the first one ends
         }
     }
 }
@@ -395,7 +395,7 @@ In a model with a `build(draft:)` of its own, `build()` gives the parts by name,
 ```swift
 let built = Group {
     cup.part("cup")
-    enclosure.battery.ghost("battery")
+    enclosure.coins.ghost("coins")
 }.build()
 a.parts = built.printed
 a.references = built.ghosts
@@ -436,7 +436,7 @@ That second copy builds the exact model too. When a save changes only numbers, a
 - **Close**: curves of an `Outline` or an `Arch` are drawn as short lines, a `Loft` goes straight from outline to outline, without the ones and the points that change it less than 0.02 mm, a `Cable` has tight corners; `hollow` on anything but a single block; a rounding that is too big is clamped rather than retried smaller.
 - **Not drawn**: threads; drafts, several radii in one step, and roundings and chamfers of other edges than all, `.vertical`, `.top`, `.bottom` or `.horizontal` of a box or a cylinder, show sharp or upright; an `onFace:` step is left out, with a note, when the preview can't tell which face it is: after a step it doesn't show exactly (a chamfer, a draft, a thread…), on a `Cable`, a `Swept` or an `Imported` part, or when two faces are equally large; `Swept`, `Imported`, a `Loft` through sketches and an `extruded(upTo:)` that ends on a curved face or on several keep their mesh from the last build; `.applying` steps are skipped, and a part containing a raw OCCTSwift `Shape` keeps its mesh from the last build. Edges are outlined where two faces meet at an angle, but not where a fillet starts. On a high-resolution screen the preview draws fewer pixels while it can't keep up.
 
-`Examples/cube` is the smallest model, a cube with rounded edges: start there. `Examples/cube-in-box` puts one in a container that fits whatever is in it, `Container { Cube() }`. `Examples/battery-case` is a round case for a D cell: each part is a `Solid` with its own sizes and a `var body`, and `Assembly.swift` holds the sizes the parts agree on, hands them out and puts the parts in place, so any part also builds on its own. Its `Requirements.swift` asks for a thinnest wall and room around the cell: drag *Lip wall* below 1 mm or above 1.4 mm to see one fail. `Examples/pen-cup` is a twisted cup made from one sketch. `Examples/wrench` is drawn flat first, by joining, rounding, growing and cutting sketches, then made thick both ways from the middle. `Examples/phone-stand` draws a shelf on a sloped face and ends its posts where they meet the back. `Examples/plug` and `Examples/cam-cover` are covers for flat-pack furniture, a push-in plug for a screw hole and a snap-in cover for a cam lock. `Examples/key-cover` holds the head of a key under a lid: it rounds the disc before cutting the pocket and the slot, so their edges stay sharp. `Examples/screw-mount` holds a screw level above a surface: one end is a round `Arch`, and the pockets for the nut and the washer start below the surface. `Examples/toy-brick` clicks onto the common toy bricks, with as many studs as you slide to. `Examples/gridfinity-bin` stands on Gridfinity baseplates and stacks, with sliders for its cells and compartments. `Examples/bearing-block` holds a shaft in a bearing from Parts, and picks the bearing from the shaft's diameter. `Examples/gear` is a straight or helical gear with involute teeth: two with the same module and opposite helix angles run together. `Examples/surf-fin` lofts a blade through 14 foils, from a flat inside to the same curve on both sides, on a tab for Futures fin boxes, 17.7 mm deep for side fins or 12.7 mm for centre and rear quad ones; try a printed tab in your box first. `Examples/air-duct-adapter` joins a round duct to a rectangular opening, with a loft through nine outlines, from a rectangle with round corners to a circle, that runs into the round end without an edge. `Examples/planetary-gearbox` is a larger assembly: a sun gear, three planets on bearings, their carrier, and a case with a toothed ring, held by screws. The gears are always turned so their teeth mesh. Slide *Turn the input* to see them roll, with a flat cut through the middle, and *Explode* to take it apart. `Examples/robot-gripper` has the most parts: one MG90S servo closes two fingers through a pair of gears, and a second arm beside each keeps them parallel. Slide *Between the pads* to open and close it: the code works out the arms' angle, and the thickest bar that fits the grooves in the soft pads. It bolts to a robot arm with four M6 screws on a 50 mm circle. Servos differ, so measure yours and its horn, and change them in `Servo.swift`. `Examples/drone-frame` is the frame of a quadcopter: four arms clamped between carbon plates, sized by its propellers. Slide *Propeller* from 4 to 7 inches and the arms and plates follow, so the blades stay clear. Its sizes are typical ones, not a kit's: measure your motors and electronics first. Three are sketches drawn by rules, which a solver turns into points: `Examples/link-arm` is two round ends and the lines that touch both, `Examples/pipe-clip` draws half and mirrors it, with a bend placed by the sides it meets, and `Examples/gusset` has equations between its sides, and a height no rule gives. See them flat with the **Sketch** button, above the view cube. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `letcad Examples/bottle`.
+`Examples/cube` is the smallest model, a cube with rounded edges: start there. `Examples/cube-in-box` puts one in a container that fits whatever is in it, `Container { Cube() }`. `Examples/coin-case` is a round case for a stack of 2 euro coins: each part is a `Solid` with its own sizes and a `var body`, and `Assembly.swift` holds the sizes the parts agree on, hands them out and puts the parts in place, so any part also builds on its own. Its `Requirements.swift` asks for a thinnest wall and room around the coins: drag *Lip wall* below 1 mm or above 1.4 mm to see one fail. `Examples/pen-cup` is a twisted cup made from one sketch. `Examples/wrench` is drawn flat first, by joining, rounding, growing and cutting sketches, then made thick both ways from the middle. `Examples/phone-stand` draws a shelf on a sloped face and ends its posts where they meet the back. `Examples/plug` and `Examples/cam-cover` are covers for flat-pack furniture, a push-in plug for a screw hole and a snap-in cover for a cam lock. `Examples/key-cover` holds the head of a key under a lid: it rounds the disc before cutting the pocket and the slot, so their edges stay sharp. `Examples/screw-mount` holds a screw level above a surface: one end is a round `Arch`, and the pockets for the nut and the washer start below the surface. `Examples/toy-brick` clicks onto the common toy bricks, with as many studs as you slide to. `Examples/gridfinity-bin` stands on Gridfinity baseplates and stacks, with sliders for its cells and compartments. `Examples/bearing-block` holds a shaft in a bearing from Parts, and picks the bearing from the shaft's diameter. `Examples/gear` is a straight or helical gear with involute teeth: two with the same module and opposite helix angles run together. `Examples/surf-fin` lofts a blade through 14 foils, from a flat inside to the same curve on both sides, on a tab for Futures fin boxes, 17.7 mm deep for side fins or 12.7 mm for centre and rear quad ones; try a printed tab in your box first. `Examples/air-duct-adapter` joins a round duct to a rectangular opening, with a loft through nine outlines, from a rectangle with round corners to a circle, that runs into the round end without an edge. `Examples/planetary-gearbox` is a larger assembly: a sun gear, three planets on bearings, their carrier, and a case with a toothed ring, held by screws. The gears are always turned so their teeth mesh. Slide *Turn the input* to see them roll, with a flat cut through the middle, and *Explode* to take it apart. `Examples/robot-gripper` has the most parts: one MG90S servo closes two fingers through a pair of gears, and a second arm beside each keeps them parallel. Slide *Between the pads* to open and close it: the code works out the arms' angle, and the thickest bar that fits the grooves in the soft pads. It bolts to a robot arm with four M6 screws on a 50 mm circle. Servos differ, so measure yours and its horn, and change them in `Servo.swift`. `Examples/drone-frame` is the frame of a quadcopter: four arms clamped between carbon plates, sized by its propellers. Slide *Propeller* from 4 to 7 inches and the arms and plates follow, so the blades stay clear. Its sizes are typical ones, not a kit's: measure your motors and electronics first. Three are sketches drawn by rules, which a solver turns into points: `Examples/link-arm` is two round ends and the lines that touch both, `Examples/pipe-clip` draws half and mirrors it, with a bend placed by the sides it meets, and `Examples/gusset` has equations between its sides, and a height no rule gives. See them flat with the **Sketch** button, above the view cube. `Examples/bottle` shows most of the DSL in one model: a revolved bottle with a threaded neck, and a knurled cap with the matching groove, a chamfered lead-in, engraved lettering and a swept loop: `letcad Examples/bottle`.
 
 <img src="examples/gear.png" width="49%" alt="The gear example in the viewer, with sliders for its teeth, width, helix, bore and play"> <img src="examples/surf-fin.png" width="49%" alt="The surf fin example in the viewer, with sliders for its height, base, sweep, thickness and cant"> <img src="examples/air-duct-adapter.png" width="49%" alt="The air duct adapter example in the viewer, with sliders for its funnel, round end and wall"> <img src="examples/planetary-gearbox.png" width="49%" alt="The planetary gearbox example in the viewer, taken apart"> <img src="examples/robot-gripper.png" width="49%" alt="The robot gripper example in the viewer, holding a round bar">
 

@@ -245,7 +245,7 @@ private let model = """
         let fits = [
             FitList.Fit(a: "cap", b: "body", kind: "overlap", distance: 0, volume: 1.234),
             FitList.Fit(a: "lid", b: "body", kind: "gap", distance: 0.1, volume: 0),
-            FitList.Fit(a: "battery", b: "cup", kind: "touch", distance: 0, volume: 0, expected: true),
+            FitList.Fit(a: "coins", b: "cup", kind: "touch", distance: 0, volume: 0, expected: true),
             FitList.Fit(a: "far", b: "body", kind: "gap", distance: 0.5, volume: 0),
         ]
         let summary = FitList.summary(fits, gap: nil, buildGap: 0.2, reach: 1)

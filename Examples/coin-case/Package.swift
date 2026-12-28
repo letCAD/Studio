@@ -2,8 +2,8 @@
 import PackageDescription
 
 let package = Package(
-    name: "battery-case",
+    name: "coin-case",
     platforms: [.macOS(.v13)],
     dependencies: [.package(url: "https://github.com/letCAD/letCAD.git", from: "0.2.0")],
-    targets: [.target(name: "batterycase", dependencies: [.product(name: "LetCAD", package: "letCAD")])]
+    targets: [.target(name: "coincase", dependencies: [.product(name: "LetCAD", package: "letCAD")])]
 )

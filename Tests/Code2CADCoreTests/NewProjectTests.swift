@@ -39,7 +39,7 @@ import Testing
     // or every example would be compiled instead of opening at once
     @Test func aCopyIsStillTheExampleThatIsReady() throws {
         try inFolder { folder in
-            for name in ["cube", "battery-case", "planetary-gearbox"] {
+            for name in ["cube", "coin-case", "planetary-gearbox"] {
                 let example = examples.appendingPathComponent(name)
                 let original = try #require(try Project.locate(example))
                 let version = folder.appendingPathComponent("version"), root = version.appendingPathComponent(original.module)
@@ -65,7 +65,7 @@ import Testing
         for name in names {
             #expect(FileManager.default.fileExists(atPath: studio.appendingPathComponent("Sources/Code2CAD/viewer/examples/\(name).png").path), "make example-pictures")
         }
-        #expect(NewProject.examples(in: examples).first { $0.name == "battery-case" }?.title == "Battery case")
+        #expect(NewProject.examples(in: examples).first { $0.name == "coin-case" }?.title == "Coin case")
     }
 
     @Test func aNewProjectIsAModel() throws {

@@ -18,7 +18,7 @@ public enum FitList {
 
     public struct Item: Codable, Sendable, Equatable {
         public let index: Int  // in the build's list
-        public let key: String  // "battery / housing", also what the panel shows
+        public let key: String  // "coins / cup", also what the panel shows
         public let kind: String  // overlap, close or expected
         public let amount: String  // "0.12 mm³", "0.30 mm deep", "touching" or "0.15 mm"
         public let title: String  // the tooltip

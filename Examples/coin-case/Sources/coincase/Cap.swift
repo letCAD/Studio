@@ -3,7 +3,7 @@ import LetCAD
 // The lip below it slides into the cup.
 struct Cap: Solid {
 
-    let color = "#0433ff"
+    let color = "#2a9d8f"
     let material = Material.petg
     let fit = 0.2
     var lipDepth = 6   // 2...15
@@ -22,7 +22,7 @@ struct Cap: Solid {
         .cut(on: .bottom, depth: .mm(lipDepth + height)) { Circle(r: lip - lipWall) }
         .chamfer(0.8, edges: .top)
         .cut(on: .top, depth: .mm(labelDepth)) {
-            Text("D CELL", size: radius * 0.45)
+            Text("€", size: radius)
         }
         .offset(z: -lipDepth)
     }
