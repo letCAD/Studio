@@ -13,7 +13,7 @@
 ![Export STEP, STL and 3MF](https://img.shields.io/badge/export-STEP%20%7C%20STL%20%7C%203MF-f2b400)
 [![MIT](https://img.shields.io/badge/licence-MIT-4c9a5b)](LICENSE)
 
-<p><img src="docs/screenshot.png" width="900" alt="A screw-top bottle in letCAD Studio: sliders on the left, the model in the middle, its Swift code on the right"></p>
+<p><img src="docs/two-way.gif" width="900" alt="A pen cup in letCAD Studio: pulling its height on the model or dragging its twist slider changes the number in the Swift code on the right, and typing a number in the code changes the model and the slider"></p>
 
 Each of these is Swift code, and an example to open in Studio. Click one to see its code.
 
