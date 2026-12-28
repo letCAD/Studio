@@ -1,9 +1,9 @@
-# Runs install.sh as on a new Mac, with no Xcode, only Apple's command line tools, and on a new Linux computer. Nothing is cached
+# Runs install.sh, and Homebrew with the formula, as on a new Mac, with no Xcode, only Apple's command line tools, and on a new Linux computer. Nothing is cached
 name: Install
 
 on:
   pull_request:
-    paths: [install.sh, Makefile, Package.swift, Sources/Launcher/**, .github/workflows/install.yml]
+    paths: [install.sh, Makefile, Formula/**, Package.swift, Sources/Launcher/**, .github/workflows/install.yml]
   workflow_dispatch:
 
 concurrency:
@@ -42,6 +42,44 @@ jobs:
         run: |
           cat install.sh | STUDIO_REPO="$GITHUB_WORKSPACE" SHELL=/bin/zsh sh
           [ "$(grep -c '.local/bin' ~/.zshrc)" = 1 ]
+
+  homebrew:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # the formula downloads main from GitHub, so here it is told to take this code
+      - name: Use the command line tools and this code
+        run: |
+          sudo xcode-select --switch /Library/Developer/CommandLineTools
+          swift --version
+          git switch -C main
+          sed -i '' "s|head \"https://github.com/letCAD/Studio.git\"|head \"file://$GITHUB_WORKSPACE\", using: :git|" Formula/letcad.rb
+          grep "file://$GITHUB_WORKSPACE" Formula/letcad.rb
+          git -c user.name=CI -c user.email=ci@localhost commit -qam "This code"
+
+      - name: Install
+        run: |
+          brew tap letcad/studio "$GITHUB_WORKSPACE"
+          brew install --HEAD --verbose letcad/studio/letcad
+          brew test letcad/studio/letcad
+
+      # without building the library all projects share again, which was built when installing
+      - name: Build an example
+        run: |
+          built=$(cat "$(brew --prefix letcad)/libexec/.build/studio-library.txt")
+          cp -R Examples/cube "$RUNNER_TEMP/cube"
+          time letcad build "$RUNNER_TEMP/cube"
+          ls -R "$RUNNER_TEMP/cube/out"
+          [ "$(cat "$(brew --prefix letcad)/libexec/.build/studio-library.txt")" = "$built" ]
+
+      - name: Open the app, which lists the examples
+        run: |
+          mkdir -p ~/Applications && ln -sfn "$(brew --prefix letcad)/letCAD Studio.app" ~/Applications/
+          open "$HOME/Applications/letCAD Studio.app"
+          for i in $(seq 30); do curl -fsS http://localhost:8787/launch -o launch.json && break; sleep 2; done
+          jq -e '.examples | map(.name) | index("cube")' launch.json
 
   linux:
     runs-on: ubuntu-24.04
