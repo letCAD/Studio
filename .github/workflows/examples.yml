@@ -61,7 +61,7 @@ jobs:
             done
             cat state.json; return 1
           }
-          time until_state 15 '.current and .report.parts[0].name == "Cube" and (.report.info | join(" ") | contains("60.00"))'
+          time until_state 15 '.current and .report.parts[0].name == "cube" and (.report.info | join(" ") | contains("60.00"))'
           test ! -e Examples/cube/.build/code2cad-harness/.build/debug/code2cad-runner-cube
           sed -i.old 's/let side = 60/let side = 40/' Examples/cube/Sources/cube/Cube.swift
           time until_state 15 '.current and .error == null and (.report.info | join(" ") | contains("40.00"))'
