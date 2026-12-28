@@ -22,6 +22,8 @@ jobs:
           sudo xcode-select --switch /Library/Developer/CommandLineTools
           swift --version
           git switch -C main  # what the script downloads, and updates from
+          # GitHub's Mac has ~/.local/bin on its PATH, and a new one doesn't
+          echo "PATH=$(printf %s "$PATH" | tr : '\n' | grep -vx "$HOME/.local/bin" | paste -sd : -)" >> "$GITHUB_ENV"
 
       - name: Install
         run: cat install.sh | STUDIO_REPO="$GITHUB_WORKSPACE" SHELL=/bin/zsh sh
