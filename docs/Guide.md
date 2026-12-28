@@ -388,7 +388,7 @@ struct Battery: Solid {
 
 `Parts`, from the same package, has standard screws, nuts, inserts, holes, bearings, extrusion and connectors with their real sizes. A slider can choose the size: `var size = 3  // 3, 4, 5`, then `Metric(size)`.
 
-A project depends on it with `.package(url: "https://github.com/letCAD/letCAD.git", branch: "main")` and `.product(name: "LetCAD", package: "letCAD")`. `letcad` compiles the model with the letCAD commit in this repository's `Package.resolved`, whatever the project's own says; `swift package update letCAD` here takes the newest. To change letCAD and see it in the viewer, set `LETCAD_HOME` to your checkout of it, in a folder called `letCAD`, for both `swift build` and `letcad`.
+A project depends on it with `.package(url: "https://github.com/letCAD/letCAD.git", from: "0.2.0")` and `.product(name: "LetCAD", package: "letCAD")`. `letcad` compiles the model with the letCAD version in this repository's `Package.swift`, whatever the project's own says. Another version goes in both `Package.swift` and `Sources/Code2CADCore/Harness.swift`. To change letCAD and see it in the viewer, set `LETCAD_HOME` to your checkout of it, in a folder called `letCAD`, for both `swift build` and `letcad`.
 
 In a model with a `build(draft:)` of its own, `build()` gives the parts by name, ready for its `Assembly`:
 

@@ -3,7 +3,7 @@ import PackageDescription
 
 // the DSL has its own repository. LETCAD_HOME uses a checkout of it instead, to change both together; the folder must be called letCAD
 let letcad: Package.Dependency = Context.environment["LETCAD_HOME"].map { .package(name: "letCAD", path: $0) }
-    ?? .package(url: "https://github.com/letCAD/letCAD.git", branch: "main")
+    ?? .package(url: "https://github.com/letCAD/letCAD.git", exact: "0.2.0")
 
 // Changes the structure of the model's code, such as a part's name, with a real Swift parser. It is only in c2c, which the
 // viewer's server asks: the server itself is compiled in each project, where only planning for the parser adds a second to
