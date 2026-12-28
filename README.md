@@ -94,7 +94,7 @@ curl -fsSL https://raw.githubusercontent.com/letCAD/Studio/main/install.sh | sh
 
 This downloads Studio and its examples to `~/letCAD-Studio`, builds the `letcad` command there and links it into `~/.local/bin`, and puts the letCAD Studio app in the Applications folder of your home folder, or among your applications on Linux. The first build takes a few minutes. [The script](install.sh) doesn't use sudo; run it again to update.
 
-- **Mac**: it needs Xcode 26, or its command line tools, which the script asks to install on a Mac without them.
+- **Mac**: it needs Apple silicon (M1 or later) and Xcode 26, or its command line tools, which the script asks to install on a Mac without them.
 - **Linux**: it needs [Swift 6.3](https://www.swift.org/install/linux/) or later, on Ubuntu 22.04, Debian 12 or newer. Everything but the Mac app is there, in your browser.
 
 Keep the folder: the command and the app run from it. `make app` in it also builds a native Mac app, which shows the model without the browser, in `.build/code2CAD.app`. For other ways to install, see the [guide](docs/Guide.md#install).
