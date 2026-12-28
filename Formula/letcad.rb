@@ -21,12 +21,13 @@ class Letcad < Formula
     # Studio its version, for the examples it downloads ready to open
     libexec.install Dir["*"], ".git", ".gitignore"
     cd libexec do
-      # Homebrew has its own sandbox, and Swift's can't run inside it
+      # Homebrew has its own sandbox, and Swift's can't run inside it: also for what `prepare` and `make` build
+      ENV["STUDIO_SWIFT_FLAGS"] = "--disable-sandbox"
       system "swift", "build", "--disable-sandbox", *std_swift_args, "--product", "c2c"
       # OpenCascade and the viewer, once for all projects
       system "swift", "build", "--disable-sandbox", *std_swift_args, "--product", "StudioLibrary"
       system ".build/release/c2c", "prepare"
-      system "make", "launcher", "APPLICATIONS=#{prefix}", "SWIFT_FLAGS=--disable-sandbox"
+      system "make", "launcher", "APPLICATIONS=#{prefix}"
     end
     bin.install_symlink libexec/".build/release/c2c" => "letcad"
     bin.install_symlink libexec/".build/release/c2c"
