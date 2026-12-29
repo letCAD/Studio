@@ -20,11 +20,14 @@ extension Project {
         }.sorted()
     }
 
+    // The copy that shows a part after each of its steps. It stays when the viewer is closed, as its first compile takes long
+    public func stepsFolder(on port: UInt16) -> URL { root.appendingPathComponent(".build/steps-\(module)-\(port)") }
+
     // what the viewer on this port kept: its builds, and its copies of the programs
     public func removeViewer(on port: UInt16) {
         let build = root.appendingPathComponent(".build"), programs = runner.deletingLastPathComponent()
         for file in ["preview-\(module)-\(port)", "last-\(module)-\(port)"].map(build.appendingPathComponent)
-            + ["\(runnerName)-builder-\(port)", "\(liveName)-\(port)"].map(programs.appendingPathComponent) { try? FileManager.default.removeItem(at: file) }
+            + [stepsFolder(on: port)] + ["\(runnerName)-builder-\(port)", "\(liveName)-\(port)"].map(programs.appendingPathComponent) { try? FileManager.default.removeItem(at: file) }
     }
 
     // the same with `out`, and what another computer built

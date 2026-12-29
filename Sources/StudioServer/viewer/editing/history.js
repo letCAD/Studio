@@ -4,6 +4,7 @@ import { post } from '../helpers.js';
 import { drawCode } from '../code/code-pane.js';
 import { saveFile, unsavedFiles } from '../code/editor.js';
 import { saveNumbers, unsaved } from '../code/numbers.js';
+import { expectNothing, expectStep } from '../code/step-back.js';
 import { keepMove, renamed, sayDeleted, sayShortly } from './parts.js';
 import { writeTimer } from '../model/sizes.js';
 import { asker, tester } from '../tools.js';
@@ -35,9 +36,11 @@ async function stepRename(step, back) {
     return false;
   }
   await tester.allSaved();
+  if (step.at) expectStep(step.at.owner, step.at.step, back);
   const turned = o => (back ? Object.fromEntries(Object.entries(o ?? {}).map(([a, b]) => [b, a])) : o);
   const reply = await post('/edits', { edits: step.edits, parts: turned(step.parts), back }).catch(() => undefined);
   if (!reply?.ok) {
+    expectNothing();
     page.notice = !reply
       ? `${not}, the builder isn't running`
       : reply.status === 409

@@ -17,7 +17,7 @@ final class Server: @unchecked Sendable {
     private var listener: NWListener?
     private var timer: DispatchSourceTimer?
 
-    private let builder: Builder, finder: ChangeFinder, picker: EdgePicker, tests: TestRunner, asker: Asker
+    private let builder: Builder, stepper: StepBuilder, finder: ChangeFinder, picker: EdgePicker, tests: TestRunner, asker: Asker
     private var opener: Opener!  // it ends this server
     private var router: Router!
 
@@ -34,14 +34,15 @@ final class Server: @unchecked Sendable {
         let programs = Programs(code, code2cad: code2cad, ready: ready, compiled: compiled, port: port)
         builder = Builder(queue, code, programs, news: news, ready: ready, previews: previews, port: port)
         finder = ChangeFinder(queue, builder, ready: ready)
-        picker = EdgePicker(queue, builder)
+        stepper = StepBuilder(queue, builder, in: previews, copy: project.stepsFolder(on: port), code2cad: code2cad)
+        picker = EdgePicker(queue, builder, stepper)
         tests = TestRunner(queue, builder)
         asker = Asker(queue, preview: AskPreview(queue, in: previews, code2cad: code2cad))
         let previewer = Previewer(queue, builder), writer = CodeWriter(builder: builder)
         (builder.finder, builder.previewer) = (finder, previewer)
         opener = Opener(queue, project, port: port) { [self] in leave() }
         let requests = Requests(
-            news: news, builder: builder, previewer: previewer, finder: finder, picker: picker, writer: writer,
+            news: news, builder: builder, stepper: stepper, previewer: previewer, finder: finder, picker: picker, writer: writer,
             shapes: ShapeEditor(builder: builder, writer: writer),
             parts: PartEditor(queue, builder, writer) { help.libraryNames.globals }, help: help, tests: tests, asker: asker, opener: opener,
             viewer: code2cad.appendingPathComponent("Sources/StudioServer/viewer"))
@@ -52,7 +53,7 @@ final class Server: @unchecked Sendable {
     func run() throws -> Never {
         // stopped otherwise than by Ctrl+C in the terminal, which reaches them too, as by the app in the Dock: nothing goes on without it
         let stops = whenStopped(on: queue) { [self] number in
-            for process in builder.running + finder.running + picker.running + tests.running where process.isRunning { process.terminate() }
+            for process in builder.running + stepper.running + finder.running + picker.running + tests.running where process.isRunning { process.terminate() }
             exit(128 + number)
         }
         try listen()
@@ -118,6 +119,7 @@ final class Server: @unchecked Sendable {
     // gives the port away, see Opener
     private func leave() {
         builder.stop()
+        stepper.stop()
         tests.stop()
         asker.stop()
         asker.stopLooking()

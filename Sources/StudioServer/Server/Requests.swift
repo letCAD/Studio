@@ -6,6 +6,7 @@ import Foundation
 struct Requests {
     let news: News
     let builder: Builder
+    let stepper: StepBuilder
     let previewer: Previewer
     let finder: ChangeFinder
     let picker: EdgePicker
@@ -38,6 +39,7 @@ struct Requests {
             "GET /shapes": .now(library),
             "GET /inside": .now(inside),
             "POST /steps": .now(steps),
+            "POST /steps/at": .later(stepBack),
             "POST /complete": .now(complete),
             "POST /colors": .now(colors),
             "GET /colors/names": .now(colorNames),

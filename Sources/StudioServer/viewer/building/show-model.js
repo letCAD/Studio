@@ -6,6 +6,7 @@ import { inURL } from '../helpers.js';
 import { drawFit, loadFits } from './fit.js';
 import { drawSteps } from './progress.js';
 import { drawCode } from '../code/code-pane.js';
+import { afterModel, beforeModel } from '../code/step-back.js';
 import { loadWorkedOut } from '../code/load-code.js';
 import { followNames } from '../editing/parts.js';
 import { paintColors } from '../model/colours.js';
@@ -78,10 +79,12 @@ export async function showModel(state) {
   sketchTool.model();
   repeater.model();
   suggested.hide();
+  beforeModel();
   page.pieces.forEach(removePiece);
   page.pieces = files.map((f, i) => makePiece(f, loaded[i], lines[i], i + 1));
   page.moves = page.moves.filter(m => m.since === report.id); // the others are in this model
   placeMoved();
+  afterModel();
   if (previewView.tree && !page.typedShown && builtAsShown(report)) hidePreview(); // the model for these sizes is here
   page.fitShapes.forEach(g => g.dispose());
   page.fitShapes = new Map(overlaps.map((f, i) => [f, overlapShapes[i]]));

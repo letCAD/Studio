@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { page } from '../page.js';
 import { $, post } from '../helpers.js';
+import { steppedAt } from '../code/step-back.js';
 import { loader } from '../building/show-model.js';
 import { plane } from '../view/scene.js';
 import { drawSelection } from '../view/selection.js';
@@ -73,7 +74,7 @@ export function drawChanges() {
       p.root.remove(m);
       m.geometry.dispose();
     }
-    const part = parts.find(c => c.name === p.name);
+    const part = !steppedAt(p.name) && parts.find(c => c.name === p.name);
     if (!part) {
       p.marks = [];
       continue;

@@ -2,6 +2,7 @@
 import { page } from '../page.js';
 import { $, forModel, inField } from '../helpers.js';
 import { showExport } from '../building/export.js';
+import { backToNow, steppedBack } from '../code/step-back.js';
 import { stepHistory } from '../editing/history.js';
 import { deletePart } from '../editing/parts.js';
 import { chooseFolder, showOpenMenu } from '../model/open-model.js';
@@ -20,6 +21,7 @@ addEventListener('keydown', e => {
   } else if (!$('menu').hidden || !$('file-menu').hidden || !$('add-menu').hidden)
     $('menu').hidden = $('file-menu').hidden = $('add-menu').hidden = true;
   else if (e.target.matches('#source input, #code-slider input, #source textarea')) return;
+  else if (steppedBack()) backToNow();
   else if (page.selected) select();
   else if (page.isolated) isolate();
 });

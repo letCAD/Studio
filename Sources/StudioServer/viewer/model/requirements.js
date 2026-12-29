@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { page } from '../page.js';
 import { $, mmText } from '../helpers.js';
+import { steppedBack } from '../code/step-back.js';
 import { showCode } from '../code/code-pane.js';
 import { sizeLabels, tester } from '../tools.js';
 import { markChecks, toggleCode } from '../view/panels.js';
@@ -51,7 +52,7 @@ export function drawRequirements() {
       );
     }
   }
-  requirementRoot.visible = Number($('explode').value) === 0 && !tester.showing();
+  requirementRoot.visible = Number($('explode').value) === 0 && !steppedBack() && !tester.showing();
   const only = page.pieces.find(p => p.name === page.selected && isShown(p))?.name,
     ofSelected = s => !only || s.part === only || s.other === only;
   // named on the model where they were measured: the failing ones always, the others with the constants, of the selected part if there is one

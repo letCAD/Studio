@@ -42,10 +42,12 @@ public enum HoleEdit {
         public var mirrors = false
     }
 
-    public static func look(_ owner: String, in files: [(path: String, text: String)]) throws -> Look {
-        let chain = try chain(of: owner, in: files).chain, clean = files.map { EdgeEdit.masked($0.text) }
+    public static func look(_ owner: String, after place: StepEdit.Place? = nil, in files: [(path: String, text: String)]) throws -> Look {
+        let hollow = try place.map { try StepEdit.steps(owner, to: $0, in: files).done.contains(where: StepEdit.isHollow) }
+            ?? chain(of: owner, in: files).chain.links.contains { $0.name == "hollow" }
+        let clean = files.map { EdgeEdit.masked($0.text) }
         func has(_ words: some RegexComponent) -> Bool { clean.contains { $0.contains(words) } }
-        return Look(hollow: chain.links.contains { $0.name == "hollow" }, hollows: hollows(owner, clean),
+        return Look(hollow: hollow, hollows: hollows(owner, clean),
                     turns: has(/\.(?:rotated|mirrored|repeated|placed)\b/), mirrors: has(/\.mirrored\b/))
     }
 
@@ -69,12 +71,15 @@ public enum HoleEdit {
     }
 
     // package: Package.swift, which gets letCAD's Parts for a screw or a connector. Where it can't, the hole's size is written in mm
-    public static func edits(_ hole: Hole, to owner: String, in files: [(path: String, text: String)], package: (path: String, text: String)?, hasParts: Bool) throws -> (edits: [FileEdit], file: String, find: String) {
+    public static func edits(_ hole: Hole, to owner: String, after place: StepEdit.Place? = nil, in files: [(path: String, text: String)], package: (path: String, text: String)?, hasParts: Bool) throws -> (edits: [FileEdit], file: String, find: String) {
         var sizes = [hole.width] + [hole.height, hole.screw].compactMap { $0 }
         if case .mm(let depth) = hole.depth { sizes.append(depth) }
         guard sizes.allSatisfy({ $0 > 0 && $0 < 10_000 }) else { throw ConfigError("The sizes have to be above 0 mm") }
         guard abs(hole.x) < 10_000, abs(hole.y) < 10_000 else { throw ConfigError("That place is too far away") }
-        let (file, chain) = try chain(of: owner, in: files)
+        // after a step it is always one of its own
+        let end = try place == nil ? chain(of: owner, in: files) : nil
+        let path = try end?.file.path ?? StepEdit.steps(owner, to: place!, in: files).body.file
+        let file = files.first { $0.path == path }!
 
         let wantsParts = hole.kind == .usbc || hole.kind == .screw
         let linked = wantsParts && !hasParts ? package.flatMap(linkingParts) : nil
@@ -83,11 +88,11 @@ public enum HoleEdit {
         let profile = profile(hole, name: name, usesParts: usesParts)
 
         var changes: [FileEdit.Change], find = profile
-        if let inside = adding(profile, to: header(hole), at: chain, in: file.text) {
+        if let end, let inside = adding(profile, to: header(hole), at: end.chain, in: file.text) {
             changes = [inside]
         } else {
             find = "\(header(hole)) { \(profile) }"
-            guard let new = EdgeEdit.add(find, to: owner, in: files) else { throw ConfigError("The body of \(owner) isn't one solid with its modifiers, cut it in the code") }
+            guard let new = try place.map({ try StepEdit.add(find, to: owner, after: $0, in: files) }) ?? EdgeEdit.add(find, to: owner, in: files) else { throw ConfigError("The body of \(owner) isn't one solid with its modifiers, cut it in the code") }
             changes = [new.change]
         }
         var others: [String: [FileEdit.Change]] = [:]

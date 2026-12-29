@@ -12,6 +12,7 @@ import { editor, unsavedFiles } from './code/editor.js';
 import { libraryCodeOf, showInside } from './code/library-code.js';
 import { editPlace } from './code/number-field.js';
 import { placeOf } from './code/numbers.js';
+import { ahead, backToNow, stepMarks, steppedAt, stepsRead, stepTo } from './code/step-back.js';
 import { stepping } from './code/steps.js';
 import { repeating } from './editing/copy.js';
 import { picking } from './editing/edge-rule.js';
@@ -164,6 +165,7 @@ export const edgeRule = picking({
     return editor;
   },
   file: () => (page.code.has(page.shownFile) ? page.shownFile : undefined),
+  at: name => steppedAt(name),
   text: file => unsavedFiles.get(file)?.text ?? page.code.get(file),
   saved: file => page.code.get(file),
 });
@@ -182,6 +184,7 @@ export const clicked = madeBy({
   redraw,
   post: (...a) => post(...a),
   sizes: () => currentSizes(),
+  at: name => steppedAt(name),
   names: () => sizeLabels,
   line: (file, n) => (unsavedFiles.has(file) ? undefined : page.code.get(file)?.split('\n')[n - 1]),
   inside: libraryCodeOf,
@@ -204,6 +207,7 @@ const shaping = {
   redraw,
   post: (...a) => post(...a),
   sizes: () => currentSizes(),
+  at: name => steppedAt(name),
   hit: e => hitAt(e),
   pieces: () => page.pieces.filter(p => tester.shows(p.name) ?? isShown(p)),
   owner: name =>
@@ -429,6 +433,7 @@ export const suggested = suggesting({
   scene,
   label: $('suggested'),
   changed: () => {
+    backToNow();
     arrange();
     lookFrom(camera.position.clone().sub(controls.target));
     asker.looked();
@@ -477,6 +482,10 @@ export const codeSteps = stepping({
   typed: () => Object.fromEntries([...unsavedFiles].map(([file, draft]) => [file, draft.text])),
   text: file => unsavedFiles.get(file)?.text ?? page.code.get(file),
   shown: () => page.shownFile,
+  steps: parts => stepsRead(parts),
+  opened: () => ahead(),
+  step: (owner, n) => stepTo(owner, n),
+  marks: owner => stepMarks(owner),
   look(file, n) {
     toggleCode(true);
     showCode(file, (unsavedFiles.get(file)?.text ?? page.code.get(file)).split('\n')[n - 1].trim(), n - 1);

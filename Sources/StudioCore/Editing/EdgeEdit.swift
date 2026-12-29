@@ -34,16 +34,18 @@ public struct EdgeEdit {
     public static var words: [String] { steps.keys.sorted() }
 
     // Adds `.chamfer(1, edges: .top)` to the body of the struct that makes a part or, with a name to give its size,
-    // `.chamfer(chamfer, edges: .top)` and `var chamfer = 1  // 0...5` with the struct's other sizes
-    public static func edits(_ word: String, _ size: Double, rule: String?, named: Bool, below limit: Double?, to owner: String, in files: [(path: String, text: String)]) throws -> (edits: [FileEdit], file: String, call: String) {
+    // `.chamfer(chamfer, edges: .top)` and `var chamfer = 1  // 0...5` with the struct's other sizes. At the end, or after a step
+    public static func edits(_ word: String, _ size: Double, rule: String?, named: Bool, below limit: Double?, to owner: String, after place: StepEdit.Place? = nil, in files: [(path: String, text: String)]) throws -> (edits: [FileEdit], file: String, call: String) {
         let number = size == size.rounded() ? "\(Int(size))" : "\((size * 1000).rounded() / 1000)"
         guard let step = steps[word] else { throw ConfigError("There is no .\(word)") }
-        if word == "hollow", files.contains(where: { chains($0.text).contains { $0.owner == owner && $0.links.contains { $0.name == "hollow" } } }) {
+        let isHollow = try place.map { try StepEdit.steps(owner, to: $0, in: files).body.steps.contains(where: StepEdit.isHollow) }
+            ?? files.contains { chains($0.text).contains { $0.owner == owner && $0.links.contains { $0.name == "hollow" } } }
+        if word == "hollow", isHollow {
             throw ConfigError("\(owner) is hollow already: change its wall, or the .hollow in its code")
         }
         let name = named ? free(step.name, in: owner, files) : nil
         let call = ".\(word)(\(step.size)\(name ?? number)\(rule.map { ", \(step.rule)\($0)" } ?? ""))"
-        guard let body = add(call, to: owner, in: files) else { throw ConfigError("The body of \(owner) isn't one solid with its modifiers, change it in the code") }
+        guard let body = try place.map({ try StepEdit.add(call, to: owner, after: $0, in: files) }) ?? add(call, to: owner, in: files) else { throw ConfigError("The body of \(owner) isn't one solid with its modifiers, change it in the code") }
         var changes = [body.file: [body.change]]
         if let name {
             guard let variable = declare(name, number, range(size, step.least, limit), in: owner, files) else { throw ConfigError("There is no clear place for a size in \(owner). Untick Variable to write the number itself") }

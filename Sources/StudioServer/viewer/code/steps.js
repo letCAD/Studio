@@ -20,7 +20,7 @@ const element = (tag, props, ...children) => {
   return e;
 };
 
-// ctx: { rows(): [{ label, row }] of the parts, source: the painted code, post, typed(): { file: text }, text(file), shown(): the file shown, look(file, line) }
+// ctx: { rows(): [{ label, row }] of the parts, source: the painted code, post, steps(parts) tells what they are, opened(), step(owner, n) for a click on one of a part's own, marks(owner): { at, broke }, typed(): { file: text }, text(file), shown(): the file shown, look(file, line) }
 export function stepping(ctx) {
   let parts = [],
     open,
@@ -36,6 +36,7 @@ export function stepping(ctx) {
     const now = reply?.ok ? await reply.json() : undefined;
     if (!now || mine !== turn || JSON.stringify(now) === JSON.stringify(parts)) return;
     parts = now;
+    ctx.steps(parts);
     draw();
   }
 
@@ -61,6 +62,9 @@ export function stepping(ctx) {
     row.onclick = () => {
       chosen = path;
       ctx.look(step.file, step.line);
+      const part = parts.find(p => p.label === open);
+      if (part?.back && part.steps.includes(step) && !Object.keys(ctx.typed()).length)
+        ctx.step(part.owner, part.steps.indexOf(step));
       mark();
     };
     byPath.set(path, { step, row });
@@ -106,6 +110,7 @@ export function stepping(ctx) {
         chosen = pointed = undefined;
         draw();
         show();
+        ctx.opened();
       };
       if (!on) continue;
       list = element('div', { className: 'steps' }, listOf(part.steps, label));
@@ -123,9 +128,16 @@ export function stepping(ctx) {
   if (marks.step) CSS.highlights.set('step', marks.step);
 
   function mark() {
+    const part = parts.find(p => p.label === open),
+      { at, broke } = part ? ctx.marks(part.owner) : { at: Infinity };
+    if (at < Infinity && chosen?.split('/').length === open.split('/').length + 1) chosen = `${open}/${at}`; // a new step is shown
     for (const [path, { row }] of byPath) {
       row.setAttribute('aria-current', path === chosen);
       row.classList.toggle('at-caret', path === caretAt);
+      const n = Number(path.slice(open.length + 1).split('/')[0]); // of the part's own step it is in
+      row.classList.toggle('later', n > at);
+      row.classList.toggle('shown', n === at && !path.slice(open.length + 1).includes('/'));
+      row.classList.toggle('broke', n === broke);
     }
     marks.step?.clear();
     const step = byPath.get(pointed ?? chosen)?.step,
@@ -196,6 +208,8 @@ export function stepping(ctx) {
   return {
     refresh,
     draw,
+    mark,
+    opened: () => parts.find(p => p.label === open)?.owner,
     // a part was selected: its steps take the place of another's, but don't open by themselves
     part(label) {
       if (!open || label === open || !parts.some(p => p.label === label)) return;

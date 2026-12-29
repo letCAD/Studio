@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { page } from '../page.js';
 import { $, post } from '../helpers.js';
 import { fitRoot } from '../building/fit.js';
+import { steppedBack } from '../code/step-back.js';
 import { tintOf } from '../model/colours.js';
 import { requirementRoot } from '../model/requirements.js';
 import { changeMaterials } from '../instant-preview/changes.js';
@@ -199,7 +200,11 @@ export function arrange() {
   }
   for (const m of changeMaterials) m.clippingPlanes = axis ? [plane] : null;
   fitRoot.visible = requirementRoot.visible =
-    spread === 0 && !suggested.showing() && !tester.showing() && !page.pieces.some(p => p.moved.lengthSq()); // measured where the parts are put together
+    spread === 0 &&
+    !steppedBack() &&
+    !suggested.showing() &&
+    !tester.showing() &&
+    !page.pieces.some(p => p.moved.lengthSq()); // measured where the parts are put together
   for (const root of [fitRoot, requirementRoot, tester.bent])
     root.traverse(o => {
       if (o.material) o.material.clippingPlanes = axis ? [plane] : null;

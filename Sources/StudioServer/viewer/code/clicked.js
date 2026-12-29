@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 
-// ctx: { main, redraw, post, sizes(), line(file, line), look(file, line), inside(part), showInside(part), saved(), names }
+// ctx: { main, redraw, post, sizes(), at(part): the step it is shown at, line(file, line), look(file, line), inside(part), showInside(part), saved(), names }
 export function madeBy(ctx) {
   const card = Object.assign(document.createElement('div'), { id: 'made', hidden: true });
   card.setAttribute('role', 'status');
@@ -36,7 +36,11 @@ export function madeBy(ctx) {
       at = piece.solid.worldToLocal(hit.point.clone()).toArray(),
       out = hit.face.normal.toArray();
     const reply = await ctx
-      .post('/pick', { values: ctx.sizes(), pick: { part: piece.name, points: [at], reach: 0.5, makes: true } })
+      .post('/pick', {
+        values: ctx.sizes(),
+        at: ctx.at(piece.name),
+        pick: { part: piece.name, points: [at], reach: 0.5, makes: true },
+      })
       .catch(() => undefined);
     if (mine !== turn) return true; // clicked again since
     const answer = reply?.ok ? await reply.json() : undefined;
@@ -121,6 +125,7 @@ export function madeBy(ctx) {
         : [0.1, 0.5, 0.9].map(t => e[0].map((v, k) => v + (e[1][k] - v) * t)),
     );
     let shown;
+    if (ctx.at(piece.name)) return true; // what the sizes change is found for the whole part
     ctx.names().shaping(piece.name, at, out, rim, ({ items, edges, left }) => {
       const now = JSON.stringify([items, edges].map(list => list.map(i => [i.key, i.value])).concat(left));
       if (mine !== turn || now === shown) return;

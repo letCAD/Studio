@@ -2,12 +2,14 @@
 import { page } from '../page.js';
 import { post } from '../helpers.js';
 import { showCode } from '../code/code-pane.js';
+import { beforeWriting, expectNothing, expectStep, onlySketch, placeToWrite } from '../code/step-back.js';
 import { loadCode } from '../code/load-code.js';
 import { keepHistory, saveAll } from './history.js';
 
 // what a hole or a sketch needs to know of the code of a part, or what is wrong
 export async function holeLook(owner) {
-  const reply = await post('/hole', { owner }).catch(() => undefined);
+  if (onlySketch(owner)) return onlySketch(owner);
+  const reply = await post('/hole', { owner, after: placeToWrite(owner) }).catch(() => undefined);
   return !reply
     ? "The builder isn't running"
     : reply.ok
@@ -17,19 +19,27 @@ export async function holeLook(owner) {
         : 'Restart the viewer to change shapes';
 }
 
-// gives what is wrong, or nothing
+// gives what is wrong, or nothing. The call goes after the step the part is shown at, or at the end
 export async function writeShape(path, asked) {
   let problem;
   page.queue = page.queue
     .then(async () => {
-      if ((problem = await saveAll())) return;
-      const reply = await post(path, asked);
+      if ((problem = onlySketch(asked.owner) ?? (await saveAll()))) return;
+      const after = placeToWrite(asked.owner);
+      if (after) await beforeWriting(asked.owner);
+      const at = after && { owner: asked.owner, step: after.step + 1 };
+      if (at) expectStep(at.owner, at.step);
+      const reply = await post(path, { ...asked, after });
       if (!reply.ok) {
+        expectNothing();
         problem = reply.status === 409 ? await reply.text() : 'Restart the viewer to change shapes';
         return;
       }
       const { edits, file, find } = await reply.json();
-      keepHistory([...page.history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, bevel: true }], []);
+      keepHistory(
+        [...page.history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, bevel: true, at }],
+        [],
+      );
       await loadCode(page.codeVersion);
       showCode(file, find);
     })

@@ -28,6 +28,7 @@ struct ShapeEditor {
         let rule: String?  // none for all the edges, or no side left open
         let limit: Double?  // the size has to stay below it
         let variable: Bool?  // its size gets a name and a slider
+        let after: StepEdit.Place?  // the part is shown as it was after that step, and the call goes there
     }
 
     // `.chamfer(1, edges: .top)`, for edges clicked on the model
@@ -38,7 +39,8 @@ struct ShapeEditor {
         guard asked.size > 0, asked.size < 1000 else { throw Refusal(.notNow, "The size has to be above 0 and under 1000 mm, not \(asked.size)") }
         guard !(asked.rule ?? "").contains(where: \.isNewline) else { throw Refusal(.notNow, "The rule for these edges can't be written, choose others") }
         try builder.needCurrent()
-        let made = try EdgeEdit.edits(asked.step, asked.size, rule: asked.rule, named: asked.variable == true, below: asked.limit, to: asked.owner, in: files)
+        let made = try EdgeEdit.edits(
+            asked.step, asked.size, rule: asked.rule, named: asked.variable == true, below: asked.limit, to: asked.owner, after: asked.after, in: files)
         return try write((made.edits, made.file, made.call))
     }
 
@@ -47,18 +49,19 @@ struct ShapeEditor {
     struct HoleRequest: Decodable {
         let owner: String
         let hole: HoleEdit.Hole?
+        let after: StepEdit.Place?  // as for the edges
     }
 
     // what the page needs to know of the code to place one
-    func lookAtHoles(_ owner: String) throws -> HoleEdit.Look {
+    func lookAtHoles(_ owner: String, after place: StepEdit.Place?) throws -> HoleEdit.Look {
         try builder.needCurrent()
-        return try HoleEdit.look(owner, in: files)
+        return try HoleEdit.look(owner, after: place, in: files)
     }
 
     // `.cut(on: .front) { Circle(d: 5) }`, for a place clicked on the model
-    func hole(_ hole: HoleEdit.Hole, in owner: String) throws -> Written {
+    func hole(_ hole: HoleEdit.Hole, in owner: String, after place: StepEdit.Place?) throws -> Written {
         try builder.needCurrent()
-        return try write(HoleEdit.edits(hole, to: owner, in: files, package: code.sameBytes("Package.swift"), hasParts: code.hasParts))
+        return try write(HoleEdit.edits(hole, to: owner, after: place, in: files, package: code.sameBytes("Package.swift"), hasParts: code.hasParts))
     }
 
     // MARK: - sketches

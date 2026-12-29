@@ -11,7 +11,7 @@ const kinds = {
 };
 const sides = ['.top', '.bottom', '.front', '.back', '.left', '.right'];
 
-// ctx: { knows(tool), camera, renderer, redraw, post, sizes(), pieces(), owner(part), twins(part), hit(e), keepsEnter(e), entered(), apply(edit) gives what is wrong or nothing }
+// ctx: { knows(tool), camera, renderer, redraw, post, sizes(), at(part): the step it is shown at, pieces(), owner(part), twins(part), hit(e), keepsEnter(e), entered(), apply(edit) gives what is wrong or nothing }
 export function beveling(ctx) {
   const canvas = ctx.renderer.domElement;
   const bar = document.getElementById('bevel'),
@@ -344,6 +344,7 @@ export function beveling(ctx) {
     const reply = await ctx
       .post('/pick', {
         values: ctx.sizes(),
+        at: ctx.at(piece.name),
         pick: { file: `code2cad-${ctx.owner(piece.name)}`, line: 1, part: piece.name, points, reach },
       })
       .catch(() => undefined);

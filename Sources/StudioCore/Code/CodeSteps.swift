@@ -22,6 +22,7 @@ public enum CodeSteps {
         public let owner: String
         public let file: String
         public let steps: [Step]
+        public var back = false  // it can be shown as it was after one of them, see StepBack
     }
 
     // the layers whose code is a struct of the model with a body; the others have no steps to show

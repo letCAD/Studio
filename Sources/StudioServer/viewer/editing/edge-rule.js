@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { highlight, highlights } from '../view/edges.js';
 
-// ctx: { camera, renderer, redraw, post, editor, file(), text(file), saved(file), sizes() }
+// ctx: { camera, renderer, redraw, post, editor, file(), text(file), saved(file), sizes(), at(part): the step it is shown at }
 // Which call the caret is in and where the rule goes are worked out by the server, as the Mac app does
 export function picking(ctx) {
   const note = Object.assign(document.createElement('div'), { id: 'pick-note', role: 'status', hidden: true });
@@ -83,6 +83,7 @@ export function picking(ctx) {
     const reply = await ctx
       .post('/pick', {
         values: ctx.sizes(),
+        at: ctx.at(piece.name),
         pick: { file, line, part: piece.name, points: session.points, reach: reach(hit.point) },
       })
       .catch(() => undefined);
