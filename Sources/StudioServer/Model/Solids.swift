@@ -1,5 +1,5 @@
 import LetCAD
-import OCCTSwift
+import Kernel
 
 extension Assembly {
     // a model of letCAD solids only: every part it makes, each with the struct it's made by

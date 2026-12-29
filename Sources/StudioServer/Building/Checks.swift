@@ -1,5 +1,5 @@
 import Foundation
-import OCCTSwift
+import Kernel
 import LetCAD
 import StudioCore
 import MeshFit

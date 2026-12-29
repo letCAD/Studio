@@ -1,5 +1,0 @@
-// written here, as a project is compiled with it too, see StudioLibrary.swift
-module Parallel {
-    header "Parallel.h"
-    export *
-}

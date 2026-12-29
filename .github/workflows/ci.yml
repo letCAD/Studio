@@ -38,7 +38,7 @@ jobs:
           swift --version
           echo "version=$(swift --version 2>&1 | head -1 | shasum | cut -c1-8)" >> "$GITHUB_OUTPUT"
 
-      # OCCTSwift downloads a large OpenCascade xcframework, and each example compiles its own code:
+      # letCAD downloads a large OpenCascade xcframework, and each example compiles its own code:
       # keep both, and the SwiftPM download cache, between runs
       - name: Cache SwiftPM builds
         uses: actions/cache@v4

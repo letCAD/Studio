@@ -14,11 +14,12 @@ public struct StudioLibrary: Sendable {
     var viewer: URL? { name != nil && FileManager.default.isExecutableFile(atPath: program.path) ? program : nil }
     private var program: URL { code2cad.appendingPathComponent(".build/studio-viewer") }
     private var moduleMaps: [URL] {
-        var maps = [".build/checkouts/OCCTSwift/Sources/OCCTBridge/include", "Sources/Parallel/include"]
+        let letCAD = Self.letCADHome.map { URL(fileURLWithPath: $0) } ?? code2cad.appendingPathComponent(".build/checkouts/letCAD")
+        var maps = [letCAD.appendingPathComponent("Sources/KernelBridge/include")]
         #if os(Linux)
-        maps.append("Sources/Zlib")
+        maps.append(code2cad.appendingPathComponent("Sources/Zlib"))
         #endif
-        return maps.map { code2cad.appendingPathComponent("\($0)/module.modulemap") }
+        return maps.map { $0.appendingPathComponent("module.modulemap") }
     }
     // for Swift, to import them: Swift 6.4 puts the modules in that folder, the ones before in its Modules folder
     var importing: [String] { ["-I", folder.path, "-I", folder.appendingPathComponent("Modules").path] + moduleMaps.flatMap { ["-Xcc", "-fmodule-map-file=\($0.path)"] } }
@@ -67,7 +68,7 @@ public struct StudioLibrary: Sendable {
     }
 
     private func isOfThisCode(_ since: Date) -> Bool {
-        let parts = ["StudioServer", "StudioCore", "MeshFit", "Parallel", "Sockets", "Thumbnails", "Viewer", "Zlib"].map { code2cad.appendingPathComponent("Sources/\($0)") }
+        let parts = ["StudioServer", "StudioCore", "MeshFit", "Sockets", "Thumbnails", "Viewer", "Zlib"].map { code2cad.appendingPathComponent("Sources/\($0)") }
         let code = parts.flatMap { part in
             (FileManager.default.enumerator(at: part, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []).filter { !$0.path.contains("/viewer/") }
         }

@@ -1,7 +1,6 @@
 import Foundation
-import OCCTSwift
+import Kernel
 import StudioCore
-import Parallel
 
 // written last, so its presence means the folder is complete
 public struct Report: Codable {

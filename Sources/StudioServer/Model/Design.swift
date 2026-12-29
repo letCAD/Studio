@@ -1,6 +1,6 @@
 import StudioCore
 import Foundation
-import OCCTSwift
+import Kernel
 import LetCAD
 
 // What the generated runner adds to the project's model type. The project itself never sees it

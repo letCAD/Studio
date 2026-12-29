@@ -31,6 +31,19 @@ import Testing
         }
     }
 
+    @Test func importingOCCTSwiftSaysWhatToImportInstead() throws {
+        try inFolder { folder in
+            let root = folder.appendingPathComponent("cube")
+            try write("// swift-tools-version: 6.1\nimport PackageDescription\nlet package = Package(name: \"cube\", targets: [.target(name: \"cube\")])\n", "Package.swift", in: root)
+            let project = Project(root: root, folder: root, sources: root.appendingPathComponent("Sources/cube"), module: "cube")
+            for (line, asked) in [("import OCCTSwift", true), ("  @preconcurrency import struct OCCTSwift.Shape", true), ("import Kernel", false), ("// import OCCTSwift", false)] {
+                try write("import LetCAD\n\(line)\nstruct Cube: Solid {\n    var body: some Solid { Box(20) }\n}\n", "Sources/cube/Cube.swift", in: root)
+                let problems = try writeHarness(project, code2cad: folder)
+                #expect(problems.contains { $0.contains("Cube.swift imports OCCTSwift") && $0.contains("Import Kernel") } == asked)
+            }
+        }
+    }
+
     // what Swift keeps of the modules, which a Studio before kept in each project
     @Test func projectsShareWhatSwiftKeeps() throws {
         guard StudioLibrary.canShare else { return }

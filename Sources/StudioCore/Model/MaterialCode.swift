@@ -42,8 +42,7 @@ public enum MaterialCode {
         guard let start else { return nil }
         for (file, text) in lines.sorted(by: { $0.key < $1.key }) {
             guard let top = text.firstIndex(where: { $0.firstMatch(of: start) != nil }), let open = text[top...].firstIndex(where: { $0.contains("{") }) else { continue }
-            // OCCTSwift has a Material too
-            let typed = (text.contains { $0.trimmingCharacters(in: .whitespaces).hasPrefix("import OCCTSwift") } ? "LetCAD.Material." : "Material.") + code
+            let typed = "Material." + code
             var depth = 0, under: Int?
             for i in open..<text.count {
                 let line = text[i]
