@@ -1,5 +1,5 @@
 import Foundation
-import OCCTSwift
+import Kernel
 import StudioCore
 
 // The solid's own edges, for the viewers to draw as thin lines over the shaded faces, as CAD apps do. They come from

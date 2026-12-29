@@ -1,6 +1,6 @@
 import StudioCore
 import Foundation
-import OCCTSwift
+import Kernel
 
 // The generated runner: `build <folder> [--params file] [--draft [--then folder] [--beside folder]] [--quick] [--defaults file] [--numbers file]`, `view [port]` or `sketch`, in the project folder
 public func run<D: Design>(_ design: D.Type, project: String, folder: String, sources: String, module: String, code2cad: String, numbers: ToldNumbers? = nil) -> Never {

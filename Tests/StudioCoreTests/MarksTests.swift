@@ -321,7 +321,7 @@ import Testing
         #expect(scan.marks.map(\.label) == ["Side", "Rounding", "Open", "Count"] && scan.marks.map(\.value) == [34, 7.35, 0, 3])
         #expect(scan.marks.map(\.isWhole) == [false, false, false, true])
         // without LetCAD Swift makes the whole ones Int, which only `: Int` asks for
-        let plain = scanSizes(["Cube.swift": "import OCCTSwift\n" + code])
+        let plain = scanSizes(["Cube.swift": "import Kernel\n" + code])
         #expect(plain.marks.map(\.label) == ["Rounding", "Count"] && plain.problems.count == 1)
     }
 

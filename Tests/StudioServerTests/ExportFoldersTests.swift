@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import OCCTSwift
+import Kernel
 import StudioCore
 @testable import StudioServer
 

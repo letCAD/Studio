@@ -413,7 +413,7 @@ private struct Reader {
             return
         }
         if isMember(i) {
-            // a member in neither list is taken for another package's, such as OCCTSwift
+            // a member in neither list is taken for another module's, such as Kernel
             let system = SwiftColors.systemMembers.contains(t) || SwiftColors.systemGlobals.contains(t)
             if !quoted, ["init", "self", "Type"].contains(t) { kinds[i] = .keyword }
             else { kinds[i] = system && !names.members.contains(t) && !names.globals.contains(t) ? .system : .project }

@@ -1,10 +1,10 @@
 import Foundation
-import OCCTSwift
+import Kernel
 
 // One STEP of the whole model, for CAD apps: every part an instance named after it and coloured as the viewer paints it,
 // the bought parts in a "reference" sub-assembly. The parts are already where they belong, so every instance sits at
 // the origin. It is in millimetres like the part STEPs: OCCT writes a document with no unit of its own in millimetres,
-// which the tests read back. OCCTSwift 4.0.2's document writer only writes AP214; it has no setting for AP242
+// which the tests read back. Kernel writes OpenCascade's standard kind, AP214
 struct AssemblyItem {
     let name: String
     let shape: Shape

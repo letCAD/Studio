@@ -3,7 +3,7 @@ import Foundation
 // Whether new files of a model compile, without running anything of them: Swift only reads them, against Studio's
 // library. That takes a second, so an answer can be put right before anyone sees it
 public struct AskCheck: Sendable {
-    let library: StudioLibrary  // with letCAD's and OCCTSwift's modules
+    let library: StudioLibrary  // with letCAD's modules
     let named: String?
 
     public init(_ project: Project, code2cad: URL) {

@@ -265,7 +265,7 @@ export class PreviewView {
   }
 
   // tree: the builder's answer; looks: (part) => { color, clear, visible, offset: [x, y, z] }; clip: a THREE.Plane or null.
-  // Returns the names of the parts it shows: not the raw OCCTSwift ones or any too big for a shader, whose meshes stay
+  // Returns the names of the parts it shows: not the raw Kernel shapes or any too big for a shader, whose meshes stay
   show(tree, looks, clip) {
     for (const mesh of this.group.children) mesh.visible = false;
     const names = [];

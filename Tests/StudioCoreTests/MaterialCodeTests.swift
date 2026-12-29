@@ -21,7 +21,7 @@ import Testing
     @Test func withoutAColourItIsTheFirstLine() {
         #expect(edited("struct Lid: Solid {\n    var a = 1\n}", owner: "Lid") == "struct Lid: Solid {\n    let material = Material.petg\n    var a = 1\n}")
         #expect(edited("struct Lid: Solid {\n\n    var a = 1\n}", owner: "Lid") == "struct Lid: Solid {\n\n    let material = Material.petg\n\n    var a = 1\n}")
-        #expect(edited("import OCCTSwift\nimport LetCAD\nstruct Lid<T: Solid>: Solid\n{\n  var a = \"}\" // }\n}", owner: "Lid") == "import OCCTSwift\nimport LetCAD\nstruct Lid<T: Solid>: Solid\n{\n  let material = LetCAD.Material.petg\n  var a = \"}\" // }\n}")
+        #expect(edited("import Kernel\nimport LetCAD\nstruct Lid<T: Solid>: Solid\n{\n  var a = \"}\" // }\n}", owner: "Lid") == "import Kernel\nimport LetCAD\nstruct Lid<T: Solid>: Solid\n{\n  let material = Material.petg\n  var a = \"}\" // }\n}")
     }
 
     @Test func theOneInTheCodeIsChanged() {

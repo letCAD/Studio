@@ -1,5 +1,5 @@
 import Foundation
-import OCCTSwift
+import Kernel
 
 typealias Point = SIMD3<Double>
 
