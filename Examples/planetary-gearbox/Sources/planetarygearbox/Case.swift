@@ -7,7 +7,7 @@ struct Case {
 
     let gears: GearSet
 
-    var teeth: Double { gears.module * (gears.ring + 2.5) }  // the diameter to the bottom of the ring's teeth
+    var teeth: Double { gears.ring.outer }  // the diameter to the bottom of the ring's teeth
     var screws: [SIMD2<Double>] { Pattern.circle(6, d: teeth + 10, startingAt: 30) }
 
     var outline: some Profile {
@@ -48,7 +48,7 @@ struct Ring: Solid {
 
         shell.outline
             .subtracting {
-                Teeth(count: gears.ring, module: gears.module, play: gears.play, inside: true).outline
+                gears.ring
                 for p in shell.screws { Circle(d: Case.screw.clearance()).at(x: p.x, y: p.y) }
             }
             .extruded(h: height)

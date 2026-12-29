@@ -11,7 +11,7 @@
       "clamp / * arm", "main-plate / * arm", "main-plate / standoff *", "top-plate / standoff *", "* arm / motors",
       "arm screws", "stack screws", "nuts", "lower deck screws", "upper deck screws", "motor screws"
     ],
-    "pressed": ["standoff * / lower deck screws", "standoff * / upper deck screws", "motors / motor screws"]
+    "pressed": ["motors / motor screws"]
   },
   "parts": [
     { "match": "upper deck screws", "explode": [0, 0, 150] },
