@@ -12,7 +12,7 @@ import { editor, unsavedFiles } from './code/editor.js';
 import { libraryCodeOf, showInside } from './code/library-code.js';
 import { editPlace } from './code/number-field.js';
 import { placeOf } from './code/numbers.js';
-import { ahead, backToNow, stepMarks, steppedAt, stepsRead, stepTo } from './code/step-back.js';
+import { ahead, backToNow, stepMarks, steppedAt, stepsRead, stepTo, turnStep } from './code/step-back.js';
 import { stepping } from './code/steps.js';
 import { repeating } from './editing/copy.js';
 import { picking } from './editing/edge-rule.js';
@@ -485,6 +485,7 @@ export const codeSteps = stepping({
   steps: parts => stepsRead(parts),
   opened: () => ahead(),
   step: (owner, n) => stepTo(owner, n),
+  eye: (owner, n) => turnStep(owner, n),
   marks: owner => stepMarks(owner),
   look(file, n) {
     toggleCode(true);

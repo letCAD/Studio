@@ -64,6 +64,20 @@ struct ShapeEditor {
         return try write(HoleEdit.edits(hole, to: owner, after: place, in: files, package: code.sameBytes("Package.swift"), hasParts: code.hasParts))
     }
 
+    // MARK: - steps
+
+    struct StepsRequest: Decodable {
+        let owner: String
+        let off: [Int]  // from 0
+        let names: [String]  // of all its steps, as the page has them
+    }
+
+    // the steps that are off in the viewer become comments, and the others code again
+    func keepSteps(_ asked: StepsRequest) throws -> Written {
+        try builder.needCurrent()
+        return try write(StepOff.edits(asked.off, of: asked.owner, names: asked.names, in: files))
+    }
+
     // MARK: - sketches
 
     struct SketchRequest: Decodable {

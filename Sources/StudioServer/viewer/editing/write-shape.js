@@ -49,3 +49,29 @@ export async function writeShape(path, asked) {
   await page.queue;
   return problem;
 }
+
+// The steps that the eyes in the list turned off become comments, and those turned on again code: one step of the history.
+// writing: called just before, once what is typed is saved. Gives what is wrong, or nothing
+export async function keepSteps(asked, writing) {
+  let problem;
+  page.queue = page.queue
+    .then(async () => {
+      if ((problem = await saveAll())) return;
+      writing();
+      const reply = await post('/steps/off', asked);
+      if (!reply.ok) {
+        expectNothing();
+        problem = reply.status === 409 ? await reply.text() : 'Restart the viewer to keep it';
+        return;
+      }
+      const { edits, file, find } = await reply.json();
+      keepHistory([...page.history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, bevel: true }], []);
+      await loadCode(page.codeVersion);
+      showCode(file, find);
+    })
+    .catch(() => {
+      problem = "The builder isn't running";
+    });
+  await page.queue;
+  return problem;
+}

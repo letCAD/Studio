@@ -42,6 +42,8 @@ extension Requests {
         return .json(try shapes.hole(hole, in: asked.owner, after: asked.after))
     }
 
+    func keepSteps(_ request: Request) throws -> Answer { .json(try shapes.keepSteps(try request.json())) }
+
     func draw(_ request: Request) throws -> Answer { .json(try shapes.sketch(try request.json())) }
 
     func pull(_ request: Request) throws -> Answer {

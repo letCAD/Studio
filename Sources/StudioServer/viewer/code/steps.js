@@ -1,6 +1,8 @@
 // What a part's code does, step by step, in the order of the code: a list to read, folded out under the part's row in the list of
 // parts, one part at a time. Pointing at a step marks its code, a click goes there. The server reads the steps (StudioCore's CodeSteps), also from code that is typed and not saved yet.
 
+import { eyeIcon } from '../helpers.js';
+
 const icons = {
   shape: '<path d="M8 1.8 13.6 5v6L8 14.2 2.4 11V5zM2.4 5 8 8.2 13.6 5M8 8.2v6"/>',
   round: '<path d="M2.5 13.5v-11h4a7 7 0 0 1 7 7v4z"/>',
@@ -20,7 +22,7 @@ const element = (tag, props, ...children) => {
   return e;
 };
 
-// ctx: { rows(): [{ label, row }] of the parts, source: the painted code, post, steps(parts) tells what they are, opened(), step(owner, n) for a click on one of a part's own, marks(owner): { at, broke }, typed(): { file: text }, text(file), shown(): the file shown, look(file, line) }
+// ctx: { rows(): [{ label, row }] of the parts, source: the painted code, post, steps(parts) tells what they are, opened(), step(owner, n) for a click on one of a part's own, eye(owner, n) for one on its eye, marks(owner): { at, broke, off }, typed(): { file: text }, text(file), shown(): the file shown, look(file, line) }
 export function stepping(ctx) {
   let parts = [],
     open,
@@ -67,10 +69,18 @@ export function stepping(ctx) {
         ctx.step(part.owner, part.steps.indexOf(step));
       mark();
     };
-    byPath.set(path, { step, row });
-    const item = element('li', { className: step.starts ? 'starts' : '' });
+    const item = element('li', { className: step.starts ? 'starts' : '' }),
+      eye = step.switches && element('button', { type: 'button', className: 'eye', innerHTML: eyeIcon });
+    byPath.set(path, { step, row, eye });
+    if (eye) {
+      eye.setAttribute('aria-label', `Show the part with ${step.title}`);
+      eye.onclick = () => {
+        const part = parts.find(p => p.label === open);
+        if (part && !Object.keys(ctx.typed()).length) ctx.eye(part.owner, part.steps.indexOf(step));
+      };
+    }
     if (!step.steps.length) {
-      item.append(row);
+      item.append(row, ...(eye ? [eye] : []));
       return item;
     }
     const inner = listOf(step.steps, path),
@@ -85,7 +95,7 @@ export function stepping(ctx) {
       set(inner.hidden);
     };
     set(folds.get(path) ?? false); // at first folded, for a short list that leaves the model in sight
-    item.append(fold, row, inner);
+    item.append(fold, row, ...(eye ? [eye] : []), inner);
     return item;
   }
   const listOf = (steps, path) => element('ol', {}, ...steps.map((s, i) => rowOf(s, `${path}/${i}`)));
@@ -129,15 +139,20 @@ export function stepping(ctx) {
 
   function mark() {
     const part = parts.find(p => p.label === open),
-      { at, broke } = part ? ctx.marks(part.owner) : { at: Infinity };
+      { at, broke, off } = part ? ctx.marks(part.owner) : { at: Infinity, off: [] };
     if (at < Infinity && chosen?.split('/').length === open.split('/').length + 1) chosen = `${open}/${at}`; // a new step is shown
-    for (const [path, { row }] of byPath) {
+    for (const [path, { row, eye }] of byPath) {
       row.setAttribute('aria-current', path === chosen);
       row.classList.toggle('at-caret', path === caretAt);
       const n = Number(path.slice(open.length + 1).split('/')[0]); // of the part's own step it is in
       row.classList.toggle('later', n > at);
       row.classList.toggle('shown', n === at && !path.slice(open.length + 1).includes('/'));
       row.classList.toggle('broke', n === broke);
+      row.classList.toggle('off', off.includes(n));
+      if (!eye) continue;
+      const on = !off.includes(n);
+      eye.setAttribute('aria-pressed', on);
+      eye.title = on ? 'Show the part without this step' : 'Show the part with this step';
     }
     marks.step?.clear();
     const step = byPath.get(pointed ?? chosen)?.step,

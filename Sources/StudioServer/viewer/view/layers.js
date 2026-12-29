@@ -1,7 +1,7 @@
 // The list of parts, a row for each layer: its colour, opacity and whether it is shown
 import * as THREE from 'three';
 import { page } from '../page.js';
-import { $ } from '../helpers.js';
+import { $, eyeIcon } from '../helpers.js';
 import { showPart } from '../code/library-code.js';
 import { pickColor } from '../model/colours.js';
 import { codeSteps, renamer } from '../tools.js';
@@ -11,8 +11,6 @@ import { turnTo } from './scene.js';
 import { drawIsolation, drawSelection, isolate, select } from './selection.js';
 import { cubeFaces, paintCube } from './view-cube.js';
 
-const eyeIcon =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20 20 4"/></svg>';
 export const fadeRow = $('see-through'); // kept at the foot of the layer card, which is redrawn
 const aloneIcon =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle class="dot" cx="12" cy="12" r="1.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>';

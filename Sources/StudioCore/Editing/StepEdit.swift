@@ -21,7 +21,7 @@ public enum StepEdit {
 
     static func add(_ call: String, to owner: String, after place: Place, in files: [(path: String, text: String)]) throws -> (file: String, change: FileEdit.Change) {
         let (body, done) = try steps(owner, to: place, in: files), text = files.first { $0.path == body.file }!.text
-        let units = Units(EdgeEdit.masked(text)), end = done.last!.to
+        let units = Units(EdgeEdit.masked(text)), end = done.last!.to + (done.last!.off ? StepOff.closing.utf16.count : 0)
         func blank(_ i: Int) -> Bool { units.is(i, " ") || units.is(i, "\t") || units.is(i, "\r") }
         func lineStart(_ i: Int) -> Int { var i = i; while i > 0, !units.is(i - 1, "\n") { i -= 1 }; return i }
         func indent(_ i: Int) -> String { text.slice(utf16: lineStart(i), i).prefix { $0 == " " || $0 == "\t" }.description }
@@ -42,5 +42,5 @@ public enum StepEdit {
         return (body.file, .init(at: text.slice(utf16: 0, at).utf8.count, old: "", new: new))
     }
 
-    static func isHollow(_ step: CodeSteps.Step) -> Bool { step.kind == "hollow" }
+    static func isHollow(_ step: CodeSteps.Step) -> Bool { step.kind == "hollow" && !step.off }
 }

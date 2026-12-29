@@ -40,6 +40,7 @@ struct Requests {
             "GET /inside": .now(inside),
             "POST /steps": .now(steps),
             "POST /steps/at": .later(stepBack),
+            "POST /steps/off": .now(keepSteps),
             "POST /complete": .now(complete),
             "POST /colors": .now(colors),
             "GET /colors/names": .now(colorNames),

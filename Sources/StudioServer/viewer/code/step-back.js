@@ -1,5 +1,6 @@
-// A part as it was right after one of its steps: a click on a step in the list shows it in place of the part, with a bar that
-// says where that is. The code stays as it is. The server makes the shapes, see StepBuilder.swift
+// A part as it was right after one of its steps, or without some of them: a click on a step in the list, or on its eye, shows it
+// in place of the part, with a bar that says where that is and what is off. The code stays as it is, until "Keep in the code".
+// The server makes the shapes, see StepBuilder.swift
 import { page } from '../page.js';
 import { $, inURL, post } from '../helpers.js';
 import { loader } from '../building/show-model.js';
@@ -18,9 +19,10 @@ import {
   sketchTool,
   tester,
 } from '../tools.js';
+import { keepSteps } from '../editing/write-shape.js';
 import { arrange, makePiece, removePiece } from '../view/pieces.js';
 
-let place; // { owner, label, step } of the part that is stepped back, while one is
+let place; // { owner, label, step, off } of the part that is stepped back or has other steps off than its code, while one is
 let parts = []; // the steps of each part, as the list has them
 let shapes = new Map(), // name: { geometry, lines }, what is shown of that part
   base; // the build they are of
@@ -37,9 +39,19 @@ let checks = false, // the whole part is to be built with what was written
 
 const bar = $('stepped');
 const partOf = owner => parts.find(p => p.owner === owner);
+// the steps that are commented out in the code, from 0
+const offInCode = owner => (partOf(owner)?.steps ?? []).flatMap((s, i) => (s.off ? [i] : []));
+// those the eyes changed
+const turned = () => {
+  const now = offInCode(place.owner);
+  return { off: place.off.filter(i => !now.includes(i)), on: now.filter(i => !place.off.includes(i)) };
+};
+const isTurned = () => !!place && `${place.off}` !== `${offInCode(place.owner)}`;
+const atEnd = () => place.step >= partOf(place.owner).steps.length - 1;
 export const steppedBack = () => !!place;
 // where the server finds that part, for what is asked of it; undefined for a part that is whole
-export const steppedAt = name => (place && shapes.has(name) ? { owner: place.owner, step: place.step } : undefined);
+export const steppedAt = name =>
+  place && shapes.has(name) ? { owner: place.owner, step: place.step, off: place.off } : undefined;
 
 // where a tool writes its call, for the server: after the step shown, undefined for a part that is whole
 export const placeToWrite = owner => {
@@ -59,7 +71,22 @@ const withoutNumbers = () =>
 export function stepTo(owner, step) {
   const part = partOf(owner);
   if (!part?.back) return;
-  if (step >= part.steps.length - 1) return backToNow();
+  show(owner, Math.min(step, part.steps.length - 1), place?.owner === owner ? place.off : offInCode(owner));
+}
+
+// a click on its eye: the part without that step, or with it again
+export function turnStep(owner, step) {
+  const part = partOf(owner);
+  if (!part?.back) return;
+  const here = place?.owner === owner,
+    off = here ? place.off : offInCode(owner),
+    now = off.includes(step) ? off.filter(i => i !== step) : [...off, step].sort((a, b) => a - b);
+  show(owner, here ? place.step : part.steps.length - 1, now);
+}
+
+function show(owner, step, off) {
+  const part = partOf(owner);
+  if (step >= part.steps.length - 1 && `${off}` === `${offInCode(owner)}`) return backToNow();
   if (place?.owner !== owner) {
     putBack();
     forget();
@@ -69,7 +96,8 @@ export function stepTo(owner, step) {
     hidePreview();
   }
   clicked.clear();
-  place = { owner, label: part.label, step };
+  place = { owner, label: part.label, step, off };
+  if (isTurned()) for (const tool of [edgeTools, holeTool]) tool.stop();
   text = withoutNumbers();
   state = { flat: state.flat };
   draw();
@@ -112,7 +140,7 @@ async function ask() {
   }, 1500);
   do {
     again = false;
-    await show();
+    await load();
     if (checks && !again && place) await checkWhole();
   } while (again && place);
   clearTimeout(late);
@@ -122,20 +150,21 @@ async function ask() {
 }
 export const sizesOfStep = () => place && ask();
 
-const answerFor = async (owner, step) => {
-  const reply = await post('/steps/at', { at: { owner, step }, values: currentSizes() }).catch(() => undefined);
+// off: the steps it is made without, else those that are off in the code
+const answerFor = async (owner, step, off) => {
+  const reply = await post('/steps/at', { at: { owner, step, off }, values: currentSizes() }).catch(() => undefined);
   if (reply?.ok) return reply.json();
   return { error: reply ? await reply.text() : "The builder isn't running" };
 };
 
-async function show() {
-  const { owner, step } = place,
+async function load() {
+  const { owner, step, off } = place,
     mine = turn,
-    still = () => mine === turn && place?.owner === owner && place.step === step;
-  const answer = await answerFor(owner, step);
+    still = () => mine === turn && place?.owner === owner && place.step === step && place.off === off;
+  const answer = await answerFor(owner, step, off);
   if (!still() || answer.error === 'stopped') return;
   if (answer.error) {
-    Object.assign(state, { flat: false, problem: await firstWith([answer.error], owner, step, still) });
+    Object.assign(state, { flat: false, problem: await firstWith([answer.error], still) });
     return;
   }
   if (answer.base !== base) {
@@ -155,10 +184,10 @@ async function show() {
     takePlace();
     changed();
   }
-  Object.assign(state, { flat: answer.flat, problem: undefined });
+  Object.assign(state, { flat: answer.flat, needed: answer.needed, problem: undefined });
   if (!answer.problems.length) return;
   draw();
-  const problem = await firstWith(answer.problems, owner, step, still);
+  const problem = await firstWith(answer.problems, still);
   if (still()) state.problem = problem;
 }
 
@@ -177,13 +206,19 @@ async function wholeProblems(owner) {
 }
 
 // the step that broke the shape is the first one that says so
-async function firstWith(problems, owner, step, still) {
-  for (let i = 0; i < step && still(); i++) {
-    const before = await answerFor(owner, i);
-    if (before.error ? problems.includes(before.error) : problems.some(p => before.problems.includes(p)))
-      return { step: i, text: problems[0] };
+async function firstWith(problems, still) {
+  const { owner, step, off } = place;
+  let without = false; // it is only so without the steps that are off
+  if (isTurned()) {
+    const usual = await answerFor(owner, step);
+    without = !(usual.error ? problems.includes(usual.error) : problems.some(p => usual.problems.includes(p)));
   }
-  return { step, text: problems[0] };
+  for (let i = 0; i < step && still(); i++) {
+    const before = await answerFor(owner, i, off);
+    if (before.error ? problems.includes(before.error) : problems.some(p => before.problems.includes(p)))
+      return { step: i, text: problems[0], without };
+  }
+  return { step, text: problems[0], without };
 }
 
 function takePlace() {
@@ -230,6 +265,7 @@ export const beforeModel = putBack;
 export function afterModel() {
   if (!place) return ahead();
   if (!page.pieces.some(p => shapes.has(p.name)) && shapes.size) return backToNow(); // the part is gone
+  if (place.leaving && page.codeBuilt) return backToNow(); // the model is what was kept
   takePlace();
   ask();
 }
@@ -250,18 +286,21 @@ export function expectStep(owner, step, isBack = false) {
 // the code was read again
 export function codeOfStep() {
   if (!place || withoutNumbers() === text) return;
-  if (expected?.owner !== place.owner) return backToNow();
+  if (expected?.owner !== place.owner || (isTurned() && !expected.kept)) return backToNow();
   clicked.clear();
   place.step = expected.step;
+  place.leaving = expected.kept && atEnd(); // until the model is built without them
   text = withoutNumbers();
   [checks, broken, expected] = [expected.checks, undefined, undefined];
   state = { busy: state.busy, flat: state.flat };
 }
 // its steps, which come after that
 export function stepsRead(now) {
+  const same = !!place && !isTurned();
   parts = now;
   if (!place) return;
   if (!partOf(place.owner)?.back) return backToNow();
+  if (same) place.off = offInCode(place.owner);
   ask(); // they may be others now
 }
 
@@ -279,41 +318,81 @@ function draw() {
   codeSteps.mark();
   document.querySelector('main').classList.toggle('stepped-back', !!place);
   bar.hidden = !place;
+  const other = isTurned();
   for (const [tool, name] of [
     ['[data-draw]', 'Sketch'],
     ['[data-push]', 'Push and pull'],
     ['[data-move]', 'Move'],
+    ['[data-bevel=chamfer]', 'Chamfer'],
+    ['[data-bevel=fillet]', 'Round'],
+    ['[data-bevel=hollow]', 'Hollow'],
+    ['[data-hole]', 'Hole'],
   ]) {
-    const button = document.querySelector(tool);
+    const button = document.querySelector(tool),
+      isOff = !!place && (other || ['Sketch', 'Push and pull', 'Move'].includes(name));
     button.dataset.usual ??= button.dataset.tip;
-    button.setAttribute('aria-disabled', !!place);
-    button.dataset.tip = place ? `${name} works on the whole part: go back to now first` : button.dataset.usual;
+    button.setAttribute('aria-disabled', String(isOff));
+    button.dataset.tip = !isOff
+      ? button.dataset.usual
+      : other
+        ? `${name} works on the part as its code makes it: show all steps or keep it in the code first`
+        : `${name} works on the whole part: go back to now first`;
   }
   bar.classList.toggle('busy', !!place && !!state.busy);
   if (!place) return;
   const { steps } = partOf(place.owner),
     { problem } = state,
     several = page.groups.filter(g => g.printed).length > 1;
-  bar.classList.toggle('bad', !!problem || !!broken);
-  bar.querySelector('span').textContent =
-    `${several ? `${place.label} after` : 'After'} ${steps[place.step]?.title}, step ${place.step + 1} of ${steps.length}`;
+  bar.classList.toggle('turned', other);
+  bar.classList.toggle('bad', !!problem || !!broken || !!state.unkept);
+  const { off, on } = turned(),
+    named = some => (some.length > 2 ? `${some.length} steps` : some.map(i => steps[i]?.title).join(' and ')),
+    says = [
+      atEnd() ? '' : `after ${steps[place.step]?.title}, step ${place.step + 1} of ${steps.length}`,
+      [off.length && `without ${named(off)}`, on.length && `with ${named(on)}`].filter(Boolean).join(' and '),
+    ].filter(Boolean),
+    line = says.join(', ') || 'as it is in the code now';
+  bar.querySelector('span').textContent = several ? `${place.label} ${line}` : line[0].toUpperCase() + line.slice(1);
+  $('keep-off').hidden = $('all-steps').hidden = !other;
+  $('all-steps').textContent = offInCode(place.owner).length ? 'As in the code' : 'Show all';
+  $('to-now').hidden = atEnd() && other;
   const broke = problem && problem.step !== place.step ? `Step ${problem.step + 1}, ${steps[problem.step].title}` : '';
   bar.querySelector('small').title = problem?.text ?? broken ?? '';
-  bar.querySelector('small').textContent = problem
-    ? `${broke ? `${broke}, broke it` : 'This step broke it'}: ${firstSentence(problem.text)}`
-    : broken
-      ? `With this step the part can't be made to its end: ${firstSentence(broken)}. ${keys('⌘Z')} takes it back`
-      : state.slow
-        ? 'compiling its steps, this takes longest the first time'
-        : state.flat
-          ? 'only a sketch yet, shown as a thin sheet'
-          : '';
+  bar.querySelector('small').textContent = state.unkept
+    ? `Not kept: ${state.unkept}`
+    : problem
+      ? problem.without
+        ? `Without ${off.length > 1 ? 'them' : off.length ? 'it' : 'that change'}, step ${problem.step + 1}, ${steps[problem.step].title}, can't be made: ${firstSentence(problem.text)}`
+        : `${broke ? `${broke}, broke it` : 'This step broke it'}: ${firstSentence(problem.text)}`
+      : broken
+        ? `With this step the part can't be made to its end: ${firstSentence(broken)}. ${keys('⌘Z')} takes it back`
+        : state.slow
+          ? 'compiling its steps, this takes longest the first time'
+          : state.flat
+            ? 'only a sketch yet, shown as a thin sheet'
+            : state.needed
+              ? 'it makes the solid, so it stays'
+              : '';
 }
 // for the list: the steps after the one shown are dim, and which one broke the shape
 export const stepMarks = owner =>
-  place?.owner === owner ? { at: place.step, broke: state.problem?.step } : { at: Infinity };
+  place?.owner === owner
+    ? { at: atEnd() ? Infinity : place.step, broke: state.problem?.step, off: place.off }
+    : { at: Infinity, off: offInCode(owner) };
 
-bar.querySelector('button').onclick = () => backToNow();
+$('to-now').onclick = () => backToNow();
+$('all-steps').onclick = () => show(place.owner, place.step, offInCode(place.owner));
+$('keep-off').onclick = async () => {
+  if (!isTurned()) return;
+  const { owner, step, off } = place,
+    problem = await keepSteps({ owner, off, names: partOf(owner).steps.map(s => s.name) }, () => {
+      if (place?.owner === owner) expected = { owner, step, kept: true };
+    });
+  if (problem && place?.owner === owner) {
+    state.unkept = problem;
+    draw();
+  }
+};
 // typing changes the code, which the shape shown wouldn't follow
 $('source').addEventListener('input', e => {
   if (e.target.id === 'editor') backToNow();

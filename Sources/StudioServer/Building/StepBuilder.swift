@@ -9,6 +9,7 @@ final class StepBuilder: @unchecked Sendable {
     struct Place: Codable, Equatable {
         let owner: String
         let step: Int
+        var off: [Int]?  // the steps it is made without; nil: those that are off in the code
     }
 
     struct Asked: Decodable {
@@ -25,11 +26,12 @@ final class StepBuilder: @unchecked Sendable {
         let parts: [Part]
         let problems: [String]  // what couldn't be made, of this step and those before
         let flat: Bool  // there is only a sketch yet
+        let needed: Bool  // a step that is off is in it all the same: without it there is no solid
     }
     typealias Done = @Sendable (Result<Answer?, Refusal>) -> Void
 
     private let queue: DispatchQueue, builder: Builder, folder: URL, copy: URL, code2cad: URL
-    private var made: (code: SizeCode, project: Project)?  // what the program is of
+    private var made: (code: SizeCode, project: Project, noEyes: String?)?  // what the program is of, and why no step of it can be off
     private var failed: (code: SizeCode, problem: String)?
     private var compiling: (code: SizeCode, turn: Int, process: Process?, waiting: [@Sendable (Refusal?) -> Void])?
     private var current: (turn: Int, process: Process, done: Done)?
@@ -65,12 +67,14 @@ final class StepBuilder: @unchecked Sendable {
 
     // the program that answers for the part at that step, and the sizes in newer code than its own
     func setProgram(of process: Process, _ arguments: [String], at place: Place) throws -> [String: Double] {
-        guard let made, builder.code.latest.differsOnlyInSizes(from: made.code) else { throw Refusal(.notNow, "compiling") }
+        guard let made, case let now = code(eyes: made.noEyes == nil), now.differsOnlyInSizes(from: made.code) else { throw Refusal(.notNow, "compiling") }
+        let inCode = StepOff.off(place.owner, in: builder.code.swiftTexts), off = made.noEyes == nil ? place.off ?? inCode : []
+        if let why = made.noEyes, let asked = place.off, asked != inCode { throw Refusal(.impossible, "The steps of this model can't be switched off: \(why)") }
         process.executableURL = made.project.runner
         process.arguments = arguments
         process.currentDirectoryURL = made.project.folder
-        process.environment = ProcessInfo.processInfo.environment.merging([StepBack.asking: StepBack.asked(place.owner, place.step)]) { $1 }
-        return builder.code.latest.changes(from: made.code)
+        process.environment = ProcessInfo.processInfo.environment.merging([StepBack.asking: StepBack.asked(place.owner, place.step, off: off)]) { $1 }
+        return now.changes(from: made.code)
     }
 
     func stop() {
@@ -80,9 +84,15 @@ final class StepBuilder: @unchecked Sendable {
 
     // MARK: - its program
 
+    // the model's code as the program has it: a step that is commented out by its eye is in it, so that needs no compile
+    private func code(eyes: Bool) -> SizeCode {
+        guard eyes, builder.code.swiftTexts.contains(where: { $0.value.contains("/* off: ") }) else { return builder.code.latest }
+        return SizeCode(builder.code.texts().merging(StepOff.uncovered(builder.code.swiftTexts)) { $1 })
+    }
+
     private func ready(_ then: @escaping @Sendable (Refusal?) -> Void) {
-        let now = builder.code.latest
-        if let made, now.differsOnlyInSizes(from: made.code) { return then(nil) }
+        let now = code(eyes: true)
+        if let made, code(eyes: made.noEyes == nil).differsOnlyInSizes(from: made.code) { return then(nil) }
         if let failed, now.differsOnlyInSizes(from: failed.code) { return then(.init(.impossible, failed.problem)) }
         guard compiling.map({ now.differsOnlyInSizes(from: $0.code) }) != true else {
             compiling?.waiting.append(then)
@@ -91,24 +101,30 @@ final class StepBuilder: @unchecked Sendable {
         stopCompile()
         turns += 1
         compiling = (now, turns, nil, [then])
-        let turn = turns, project = builder.project, copy = self.copy, code2cad = code2cad
+        start(turns, noEyes: nil)
+    }
+
+    // noEyes: what Swift said about the code with every step in a switch of its own. Without those it still steps back
+    private func start(_ turn: Int, noEyes: String?) {
+        let project = builder.project, copy = self.copy, code2cad = code2cad
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let result = Result { try Self.write(project, to: copy, code2cad: code2cad) }
+            let result = Result { try Self.write(project, to: copy, eyes: noEyes == nil, code2cad: code2cad) }
             queue.async { [self] in
                 guard compiling?.turn == turn else { return }
                 switch result {
                 case .failure(let error): compiled("\(error)", nil)
-                case .success(let (project, code)): compile(project, code, turn)
+                case .success(let (project, code)): compile(project, code, turn, noEyes)
                 }
             }
         }
     }
 
     // the package with every step in its code, and the code as it was
-    private static func write(_ project: Project, to copy: URL, code2cad: URL) throws -> (Project, SizeCode) {
+    private static func write(_ project: Project, to copy: URL, eyes: Bool, code2cad: URL) throws -> (Project, SizeCode) {
         let made = try AskPreview.copy(project, to: copy)
-        let texts = made.texts(), code = SizeCode(ModelCode.texts(of: made))
-        for (name, text) in StepBack.switching(texts, path: { project.sources.appendingPathComponent($0).path }) where text != texts[name] {
+        let texts = made.texts(), all = ModelCode.texts(of: made)
+        let code = SizeCode(eyes ? all.merging(StepOff.uncovered(texts)) { $1 } : all)
+        for (name, text) in StepBack.switching(texts, eyes: eyes, path: { project.sources.appendingPathComponent($0).path }) where text != texts[name] {
             try text.write(to: made.sources.appendingPathComponent(name), atomically: true, encoding: .utf8)
         }
         try StepBack.choosing.write(to: made.sources.appendingPathComponent(StepBack.choosingFile), atomically: true, encoding: .utf8)
@@ -116,7 +132,7 @@ final class StepBuilder: @unchecked Sendable {
         return (made, code)
     }
 
-    private func compile(_ project: Project, _ code: SizeCode, _ turn: Int) {
+    private func compile(_ project: Project, _ code: SizeCode, _ turn: Int, _ noEyes: String?) {
         made = nil  // it is written over
         forget()
         let log = folder.appendingPathComponent("steps-compile.txt"), process = Process()
@@ -129,8 +145,11 @@ final class StepBuilder: @unchecked Sendable {
             let well = ended.terminationStatus == 0
             queue.async { [self] in
                 guard compiling?.turn == turn else { return }
-                if well { made = (code, project) }
-                compiled(well ? nil : Compiler.firstError((try? String(contentsOf: log, encoding: .utf8)) ?? ""), code)
+                let problem = well ? nil : Compiler.firstError((try? String(contentsOf: log, encoding: .utf8)) ?? "")
+                // the code itself may be fine
+                if let problem, noEyes == nil { return start(turn, noEyes: problem) }
+                if well { made = (code, project, noEyes) }
+                compiled(problem, code)
             }
         }
         do {
@@ -161,6 +180,8 @@ final class StepBuilder: @unchecked Sendable {
         guard StepBack.count(place.owner, in: builder.code.swiftTexts) > place.step, place.step >= 0 else {
             throw Refusal(.notNow, "The code changed in the meantime")
         }
+        var place = place
+        place.off = (place.off ?? StepOff.off(place.owner, in: builder.code.swiftTexts)).sorted()
         let key = Key(place: place, sizes: builder.code.latest.defaults.merging(values) { $1 }, parts: names)
         if let known = kept.first(where: { $0.key == key }) { return done(.success(known.answer)) }
 
@@ -194,7 +215,7 @@ final class StepBuilder: @unchecked Sendable {
                 }
                 let answer = Answer(
                     base: Served.address(of: out), parts: report.all.map { .init(name: $0.name, file: $0.file, edges: $0.edges) },
-                    problems: StepProblems.of(report.problems + report.notes), flat: said.contains(StepBack.isFlat))
+                    problems: StepProblems.of(report.problems + report.notes), flat: said.contains(StepBack.isFlat), needed: said.contains(StepBack.isNeeded))
                 kept.append((key, out, answer))
                 if kept.count > 40 { builder.removeLater(kept.removeFirst().folder) }
                 done(.success(answer))
