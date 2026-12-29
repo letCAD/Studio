@@ -1,0 +1,23 @@
+/* a sketch drawn on a face, see drawing.js */
+#drawing { position: absolute; z-index: 3; bottom: 14px; left: 14px; right: 140px; margin: 0 auto; width: fit-content; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-left: 3px solid #f97316; border-radius: 10px; background: var(--panel); backdrop-filter: blur(12px); box-shadow: var(--shadow); font-size: 12.5px; }
+#drawing[hidden], #drawing [hidden] { display: none; }
+#drawing p { flex-basis: 100%; margin: 0; max-width: 520px; overflow-wrap: anywhere; }
+#drawing p.bad { color: light-dark(#b91c1c, #f87171); }
+#drawing :is(span, label) { display: flex; align-items: center; gap: 6px; }
+#drawing span { gap: 8px; }
+#drawing > span > button { height: 28px; padding: 0 10px; }
+#drawing input[type=number] { width: 62px; height: 28px; }
+#drawing [type=submit] { background: var(--tint); border-color: var(--tint); color: #18181b; }
+#drawing [type=submit]:hover:enabled { background: color-mix(in srgb, var(--tint) 85%, #fff); }
+#drawing[data-stage=face] :is([data-for], [type=submit]), #drawing[data-stage=draw] [data-for=raise], #drawing[data-stage=raise] [data-for=draw] { display: none; }
+#drawing .words button { width: auto; padding: 0 12px; }
+#drawing [data-tip] { position: relative; }
+#drawing [data-tip]:is(:hover, :focus-visible):not(:disabled)::after { content: attr(data-tip); position: absolute; z-index: 2; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: max-content; padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); box-shadow: var(--shadow); color: var(--text); font-size: 12px; font-weight: 500; line-height: 1.4; pointer-events: none; }
+/* the timing and the 2D sketch are in the same place */
+main:has(#drawing:not([hidden])) :is(#timing, #drawn, #toggle-drawn) { display: none; }
+/* the dimensions, over the model */
+#drawing-labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+#drawing-labels label { position: absolute; top: 0; left: 0; display: flex; align-items: center; gap: 2px; padding: 0 5px; height: 22px; border: 1px solid #f97316; border-radius: 6px; background: var(--bg); color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: auto; cursor: text; }
+#drawing-labels .drafted { pointer-events: none; }
+#drawing-labels input { box-sizing: content-box; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; text-align: center; }
+#drawing-labels label:is(:focus-within, .typed) { background: light-dark(#fff7ed, #431407); box-shadow: 0 0 0 2px rgb(249 115 22 / .35); }
