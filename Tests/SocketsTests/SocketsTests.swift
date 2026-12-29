@@ -178,6 +178,20 @@ import Testing
         }
     }
 
+    // stopped at any moment, also just as it finishes: Foundation could end the whole program then
+    @Test func aRequestCanBeStoppedAsItFinishes() async throws {
+        let listener = try await serving(18818) { _ in [Self.answer("200 OK", "Content-Type: application/json", Data("{}".utf8))] }
+        defer { listener.cancel() }
+        let request = URLRequest(url: URL(string: "http://127.0.0.1:18818/v1/models")!)
+        for i in 0..<300 {
+            let task = Task { try await Asking.send(request).0 }
+            try await Task.sleep(for: .microseconds(i * 10))
+            task.cancel()
+            _ = try? await task.value
+        }
+        #expect(try await Asking.send(request).0 == Data("{}".utf8))
+    }
+
     private final class Asked: @unchecked Sendable {
         private let lock = NSLock()
         private var all: [String] = []

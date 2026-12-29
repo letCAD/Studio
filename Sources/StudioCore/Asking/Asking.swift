@@ -109,14 +109,12 @@ public struct Asking: Sendable {
 
     // MARK: - the network
 
+    #if !canImport(FoundationNetworking)  // where Arriving does it
     // never on to another address: the key would go along
     private final class Stay: NSObject, URLSessionTaskDelegate {
-        #if canImport(FoundationNetworking)
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
-        #else
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? { nil }
-        #endif
     }
+    #endif
 
     // One answer, told as it comes: whether it writes yet, and what it wrote or thought
     func write(_ messages: [AskProvider.Message], limit: Duration? = nil, told: @escaping @Sendable (Bool, String) -> Void) async throws -> AskProvider.Reply {
@@ -176,8 +174,13 @@ public struct Asking: Sendable {
 
     // nothing of it is kept on disk
     public static func send(_ request: URLRequest) async throws -> (Data, Int) {
+        #if canImport(FoundationNetworking)
+        let session = Arriving()
+        defer { session.invalidateAndCancel() }
+        #else
         let session = URLSession(configuration: .ephemeral, delegate: Stay(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
+        #endif
         do {
             let (data, response) = try await session.data(for: request)
             return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
