@@ -66,4 +66,9 @@ extension Requests {
     func rename(_ request: Request, _ reply: @escaping Reply) throws { try parts.rename(try request.json()) { reply($0.answer) } }
     func delete(_ request: Request, _ reply: @escaping Reply) throws { try parts.delete(try request.json("part")) { reply($0.answer) } }
     func reference(_ request: Request, _ reply: @escaping Reply) throws { try parts.reference(try request.json("part")) { reply($0.answer) } }
+
+    // MARK: - sketches drawn by rules
+
+    func outline(_ request: Request, _ reply: @escaping Reply) throws { try outlines.read(try request.json()) { reply($0.answer) } }
+    func outlineRule(_ request: Request, _ reply: @escaping Reply) throws { try outlines.add(try request.json()) { reply($0.answer) } }
 }

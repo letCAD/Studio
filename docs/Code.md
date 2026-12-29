@@ -54,10 +54,13 @@ A request goes through these files:
 | `ChangeFinder` | Which surfaces a size moves |
 | `CodeWriter` | Writes in the model's files, only where they still say what the page read |
 | `ShapeEditor`, `PartEditor`, `EdgePicker` | Chamfers, holes, sketches, push and pull; adding, copying and moving parts; which edges a click means |
+| `OutlineEditor` | Sketches drawn by rules: the names behind their sizes, and rules added to them |
 | `CodeHelp` | Colours, completion and steps of the code |
 | `TestRunner`, `Asker`, `Opener` | Bending tests, parts described in words, opening another model |
 
 They run on one queue, so none needs a lock. What takes long runs in a process of its own or beside the queue, and comes back to it. To say no, they throw a `Refusal` with a reason and words for the person; `HTTP.swift` gives each reason its status.
+
+`PartEditor` and `OutlineEditor` need the code read as Swift reads it. Only `letcad` has the Swift parser, so `EditingCommand` asks it: the questions and answers are types in `Sources/StudioCore/Editing`, and what works them out is in `Sources/StudioEditing`. The page doesn't read Swift for this: it sends where a side or a rule is written, as LetCAD says, and draws the answer.
 
 To add something the page can ask for, add its path to `Requests.swift`, a function to the file of its area, and what it does to one of these types.
 

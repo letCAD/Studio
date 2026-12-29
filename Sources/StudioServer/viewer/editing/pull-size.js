@@ -2,11 +2,11 @@
 import { page } from '../page.js';
 import { $ } from '../helpers.js';
 import { drawCode, showCode, showSizeCode } from '../code/code-pane.js';
+import { declaration } from '../code/declaration.js';
 import { unsavedFiles } from '../code/editor.js';
 import { saveNumbers } from '../code/numbers.js';
 import { keepHistory } from './history.js';
 import { drawSizes, inputs, sizesChanged } from '../model/sizes.js';
-import { declaration } from '../instant-preview/flat-sketch.js';
 import { preview } from '../instant-preview/show-preview.js';
 import { sizeLabels } from '../tools.js';
 import { toggleCode } from '../view/panels.js';

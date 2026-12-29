@@ -63,6 +63,7 @@ func startRunner(_ project: Project, _ arguments: [String], ready: ReadyExamples
     setenv("CODE2CAD_REFERENCES", "1", 1)  // nor `reference`
     setenv("CODE2CAD_MOVES", "1", 1)  // nor `move`
     setenv("CODE2CAD_COPIES", "1", 1)  // nor `copy`
+    setenv("CODE2CAD_OUTLINES", "1", 1)  // nor `outline`
     let program = ready?.program ?? viewer ?? project.runner
     let told = ready?.arguments(for: project, code2cad: code2cad) ?? (viewer == nil ? [] : Prebuilt.arguments(for: project, code2cad: code2cad))
     become(program.path, told + arguments)

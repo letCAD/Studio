@@ -13,6 +13,7 @@ struct Requests {
     let writer: CodeWriter
     let shapes: ShapeEditor
     let parts: PartEditor
+    let outlines: OutlineEditor
     let help: CodeHelp
     let tests: TestRunner
     let asker: Asker
@@ -63,6 +64,8 @@ struct Requests {
             "POST /rename": .later(rename),
             "POST /delete": .later(delete),
             "POST /reference": .later(reference),
+            "POST /outline": .later(outline),
+            "POST /outline/rule": .later(outlineRule),
 
             "GET /folders": .now(folders),
             "GET /file": .now(file),

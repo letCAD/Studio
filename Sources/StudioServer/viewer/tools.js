@@ -8,6 +8,7 @@ import { lookAtSuggested, showProposed, showWriting, useAnswer } from './asking/
 import { closeTiming } from './building/timing.js';
 import { madeBy } from './code/clicked.js';
 import { showCode } from './code/code-pane.js';
+import { declaration } from './code/declaration.js';
 import { editor, unsavedFiles } from './code/editor.js';
 import { libraryCodeOf, showInside } from './code/library-code.js';
 import { editPlace } from './code/number-field.js';
@@ -30,8 +31,8 @@ import { drawRequirements, lookAtRequirement, requirementRoot } from './model/re
 import { currentSizes, inputs, layerOf } from './model/sizes.js';
 import { comparing } from './instant-preview/before.js';
 import { foundChanges, pointAt, shownModel, tryLarger } from './instant-preview/changes.js';
-import { addRule, editFromSketch, lookFromSketch } from './instant-preview/flat-sketch-edits.js';
-import { declaration, drawnSketches } from './instant-preview/flat-sketch.js';
+import { addRule, editFromSketch, lookFromSketch, readSketch } from './instant-preview/flat-sketch-edits.js';
+import { drawnSketches } from './instant-preview/flat-sketch.js';
 import { askFlatSketch } from './instant-preview/show-preview.js';
 import { influence } from './instant-preview/size-labels.js';
 import { testing } from './testing/test.js';
@@ -519,11 +520,11 @@ export const exploder = exploding({
 // the 2D sketches come with the preview, and are asked for alone when nothing in 3D needs drawing: after a build or a compile
 export const flatSketch = drawnSketches({
   ask: () => askFlatSketch(),
-  text: (file, line) => page.code.get(file)?.split('\n')[line - 1],
-  lines: file => page.code.get(file)?.split('\n'),
+  version: () => page.codeVersion,
+  read: sketch => readSketch(sketch),
   look: (file, line) => lookFromSketch(file, line),
   edit: size => editFromSketch(size),
-  add: (rule, sides) => addRule(rule, sides),
+  add: (rule, sides, names) => addRule(rule, sides, names),
 });
 
 // the model on screen as it was before the change that begins now, see instant-preview/before.js
