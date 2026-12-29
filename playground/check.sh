@@ -56,8 +56,8 @@ built 60 "A sketch extruded on the model"
 # the page itself, and nobody else's
 ask / | grep -q '<html'
 ask /viewer.js >/dev/null
-# no Ask, so nobody leaves a key on the machine
-for request in "GET /ask" "GET /ask/models" "POST /ask" "POST /ask/settings"; do
+# no Ask, so nobody leaves a key on the machine, and no tests or other folders
+for request in "GET /simulation" "POST /open" "POST /open/start" "GET /ask" "GET /ask/models" "POST /ask" "POST /ask/settings"; do
   read -r method path <<< "$request"
   status=$(inside curl -s -o /dev/null -w '%{http_code}' -X "$method" -H "Host: $site" -H "Content-Type: application/json" -d '{"provider": "openai", "key": "not-a-key"}' "http://localhost:8787$path")
   [ "$status" = 404 ] || { echo "It answers $request: $status"; exit 1; }

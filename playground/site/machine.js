@@ -1,8 +1,8 @@
 // The visitors' machines on Vercel Sandbox: a snapshot with Studio and the examples, and one started from it
 import { Sandbox, Snapshot } from '@vercel/sandbox';
+import { minutes } from './limits.js';
 
 const port = 8787;
-export const minutes = 10;
 // The machine is for arm64, which a Mac makes without emulating. Vercel has that in this region only
 const region = 'iad1';
 
@@ -30,16 +30,16 @@ export async function prepare(archive) {
   }
 }
 
-// each is about 5 GB, and only the newest is used
+// each is about 2 GB
 export async function deleteOthers(kept) {
   for await (const { id, status } of await Snapshot.list()) {
-    if (id !== kept && status !== 'deleted') await (await Snapshot.get({ snapshotId: id })).delete();
+    if (!kept.includes(id) && status !== 'deleted') await (await Snapshot.get({ snapshotId: id })).delete();
   }
 }
 
 // A machine for one visitor with an example open, once the model is there. Their Swift code runs on it, so it has no way
-// out to the internet, no secrets, and it's gone after ten minutes
-export async function start(snapshotId, example) {
+// out to the internet, no secrets, and it's gone after ten minutes. visitor: who it is counted for, see limits.js
+export async function start(snapshotId, example, visitor) {
   const began = Date.now();
   const sandbox = await Sandbox.create({
     source: { type: 'snapshot', snapshotId },
@@ -49,6 +49,7 @@ export async function start(snapshotId, example) {
     networkPolicy: 'deny-all',
     timeout: minutes * 60_000,
     persistent: false,
+    tags: visitor ? { visitor } : undefined,
   });
   try {
     const times = { machine: Date.now() - began };

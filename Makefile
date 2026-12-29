@@ -29,13 +29,11 @@ publish-examples:
 	gh release upload examples "$$(ls -t $(READY)/*.tar.xz | head -n 1)" --clobber --repo letCAD/Studio
 	.build/release/c2c fetch-examples
 
-# Makes the machine of the online playground and publishes it, in a file named after the commit: Vercel takes the one of the
-# commit it deploys, see playground/README.md. So commit, make this, then push. It is for arm64, as a Mac is. It needs Apple's
-# `container`, from https://github.com/apple/container/releases, and `gh`, signed in with access to the repository. Only the
-# newest is used, so the older ones are deleted
-MACHINE = .build/$(shell git rev-parse HEAD).tar.gz
+# Makes the machine of the online playground and publishes it, in a file named after the code it is made from: Vercel takes
+# the one of the code it deploys, see playground/README.md. It is for arm64, as a Mac is. It needs Apple's `container`, from
+# https://github.com/apple/container/releases, and `gh`, signed in with access to the repository. The last three are kept
+playground: MACHINE = .build/$(shell playground/version.sh).tar.gz
 playground:
-	@test -z "$$(git status --porcelain -- Package.swift Package.resolved Sources Tests Examples playground)" || { echo "Commit your changes first: the machine is named after the commit"; exit 1; }
 	mkdir -p .build
 	container system start
 	container builder stop  # one that runs keeps its size, 2 GB at first, which is too little for Swift
@@ -44,7 +42,7 @@ playground:
 	container run --rm --cpus 4 --platform linux/arm64 letcad-playground tar cz --one-file-system -C / . > $(MACHINE)
 	gh release view playground --repo letCAD/Studio >/dev/null 2>&1 || gh release create playground --repo letCAD/Studio --prerelease --title "The online playground's machine" --notes "The online playground takes this by itself. There is nothing to install here."
 	gh release upload playground $(MACHINE) --clobber --repo letCAD/Studio
-	gh release view playground --repo letCAD/Studio --json assets --jq '.assets[].name' | { grep -vxF "$(notdir $(MACHINE))" || true; } | \
+	gh release view playground --repo letCAD/Studio --json assets --jq '.assets | sort_by(.createdAt) | reverse | .[3:][].name' | \
 	  while read -r old; do gh release delete-asset playground "$$old" --yes --repo letCAD/Studio; done
 	rm -f $(MACHINE)
 

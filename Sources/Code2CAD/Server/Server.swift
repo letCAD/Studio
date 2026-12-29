@@ -45,7 +45,7 @@ final class Server: @unchecked Sendable {
             shapes: ShapeEditor(builder: builder, writer: writer),
             parts: PartEditor(queue, builder, writer) { help.libraryNames.globals }, help: help, tests: tests, asker: asker, opener: opener,
             viewer: code2cad.appendingPathComponent("Sources/Code2CAD/viewer"))
-        let routes = address.isPublic ? requests.routes : requests.routes.merging(requests.askRoutes) { first, _ in first }
+        let routes = address.isPublic ? requests.routes : requests.routes.merging(requests.localRoutes) { first, _ in first }
         router = Router(routes, at: address, files: requests.files)
     }
 

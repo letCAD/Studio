@@ -6,6 +6,6 @@ out/
 node_modules/
 playground/site/prepared.json
 playground/site/public/examples/
-playground/site/public/examples.json
+playground/site/public/machine.json
 playground/site/.vercel/
 playground/site/package-lock.json
