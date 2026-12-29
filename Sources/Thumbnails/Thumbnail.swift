@@ -2,7 +2,7 @@
 // or built for it: a project that was never built has none, unless it is one of the ReadyExamples. It's drawn once and kept in the package's .build, until the
 // model is built again or its code, which has its colours, changes.
 
-import Code2CADCore
+import StudioCore
 import Foundation
 
 public enum Thumbnail {

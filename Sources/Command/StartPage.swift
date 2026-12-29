@@ -1,4 +1,4 @@
-import Code2CADCore
+import StudioCore
 import Foundation
 import Thumbnails
 #if canImport(Network)
@@ -41,7 +41,7 @@ final class StartPage: @unchecked Sendable {
         examples = code2cad.appendingPathComponent("Examples").standardizedFileURL
         // Studio's own examples have their pictures, which open as copies. The app's icon asks for that folder
         top = from.map(\.standardizedFileURL).flatMap { [examples] in $0.path == examples.path ? nil : $0 }
-        viewer = code2cad.appendingPathComponent("Sources/Code2CAD/viewer").standardizedFileURL
+        viewer = code2cad.appendingPathComponent("Sources/StudioServer/viewer").standardizedFileURL
     }
 
     func run() throws -> Never {

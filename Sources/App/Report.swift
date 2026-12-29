@@ -1,4 +1,4 @@
-import Code2CADCore
+import StudioCore
 import Foundation
 
 // What the viewer server answers on /state, the same JSON the browser viewer reads.

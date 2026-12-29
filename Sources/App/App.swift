@@ -1,5 +1,5 @@
 import AppKit
-import Code2CADCore
+import StudioCore
 import SwiftUI
 import UniformTypeIdentifiers
 

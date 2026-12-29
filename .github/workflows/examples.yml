@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths: [.github/workflows/examples.yml, Package.resolved, Sources/Command/**, Sources/Code2CADCore/Building/Harness.swift, Sources/Code2CADCore/Building/ReadyExamples.swift, Sources/Code2CAD/Building/Run.swift, Sources/Code2CAD/Server/**]
+    paths: [.github/workflows/examples.yml, Package.resolved, Sources/Command/**, Sources/StudioCore/Building/Harness.swift, Sources/StudioCore/Building/ReadyExamples.swift, Sources/StudioServer/Building/Run.swift, Sources/StudioServer/Server/**]
   workflow_dispatch:
 
 concurrency:

@@ -1,4 +1,4 @@
-import Code2CADCore
+import StudioCore
 import Foundation
 import Thumbnails
 

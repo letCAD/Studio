@@ -8,7 +8,7 @@ const { VERCEL_ENV, VERCEL_GIT_REPO_OWNER, VERCEL_GIT_REPO_SLUG, VERCEL_PROJECT_
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
 // each has its picture
-const pictures = '../../Sources/Code2CAD/viewer/examples';
+const pictures = '../../Sources/StudioServer/viewer/examples';
 const examples = readdirSync('../../Examples').filter((name) => !name.startsWith('.')).sort();
 cpSync(pictures, 'public/examples', { recursive: true });
 

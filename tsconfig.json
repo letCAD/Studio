@@ -11,6 +11,6 @@
     "skipLibCheck": true,
     "types": []
   },
-  "include": ["Sources/Code2CAD/viewer/**/*.js", "Sources/Code2CAD/viewer/types.d.ts"],
-  "exclude": ["Sources/Code2CAD/viewer/vendor"]
+  "include": ["Sources/StudioServer/viewer/**/*.js", "Sources/StudioServer/viewer/types.d.ts"],
+  "exclude": ["Sources/StudioServer/viewer/vendor"]
 }

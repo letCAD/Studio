@@ -2,7 +2,7 @@ import Foundation
 import FoundationNetworking
 import Sockets
 import Testing
-@testable import Code2CADCore
+@testable import StudioCore
 
 // The server's sockets and the reading of an AI's reply, which Linux has of its own. Each test listens on a port of its own
 @Suite(.timeLimit(.minutes(1))) struct SocketsTests {
