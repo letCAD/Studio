@@ -1,28 +1,41 @@
-// Changes made on the flat sketch: a rule for the sides picked, and a size clicked
+// What the flat sketch asks the server of its code, and the changes made on it: a rule for the sides picked, and a size clicked
 import { page } from '../page.js';
-import { $ } from '../helpers.js';
+import { $, post } from '../helpers.js';
 import { showCode } from '../code/code-pane.js';
 import { unsavedFiles } from '../code/editor.js';
 import { editPlace } from '../code/number-field.js';
-import { keepHistory, saveLines } from '../editing/history.js';
-import { declaration, ruled } from './flat-sketch.js';
+import { keepHistory } from '../editing/history.js';
 import { flatSketch } from '../tools.js';
 import { toggleCode } from '../view/panels.js';
 
+const place = ({ file, line, column }) => (file ? { file, line, column } : null); // an older letCAD doesn't say it for a rule
+const placed = side => ({ name: side.name, kind: side.kind, at: place(side) });
+
+// the names behind its sizes and what its sides are called, as { read }, or { problem }
+export async function readSketch(sketch) {
+  const asked = { sides: sketch.sides.map(placed), rules: sketch.rules.map(place) };
+  const reply = await post('/outline', asked).catch(() => undefined);
+  if (reply?.ok) return reply.json();
+  return { problem: reply?.status === 409 ? await reply.text() : 'Restart the viewer to add rules' };
+}
+
 // a rule for the sides picked on the sketch, written at the end of its rules; says what went wrong, if anything
-export async function addRule(rule, sides) {
+export async function addRule(rule, sides, names) {
   if (unsavedFiles.size || page.editing) return 'Save the code you are typing first';
   const { file } = sides[0],
-    lines = page.code.get(file)?.split('\n');
-  const { shown: at, ...place } = (lines && ruled(sides, lines, rule)) || {};
-  if (at === undefined) return 'No place found for it in the code';
-  const edit = { lines: true, file, ...place };
-  if (!(await saveLines(edit, 'added'))) return page.notice;
-  keepHistory([...page.history.undo, edit], []);
-  lines.splice(edit.at, edit.remove.length, ...edit.insert);
+    code = page.code.get(file);
+  if (code === undefined) return 'No place found for it in the code';
+  page.notice = '';
+  const reply = await post('/outline/rule', { sides: sides.map(placed), names, rule, code }).catch(() => undefined);
+  if (!reply) return "Not added, the builder isn't running";
+  if (!reply.ok) return reply.status === 409 ? reply.text() : 'Not added, restart the viewer first';
+  const { at, remove, insert, shown } = (await reply.json()).added;
+  keepHistory([...page.history.undo, { lines: true, file, at, remove, insert }], []);
+  const lines = code.split('\n');
+  lines.splice(at, remove.length, ...insert);
   page.code.set(file, lines.join('\n'));
   toggleCode(true);
-  showCode(file, lines[at].trim(), at);
+  showCode(file, lines[shown].trim(), shown);
   flatSketch.late('Compiling your code…');
 }
 export function lookFromSketch(file, line) {
@@ -34,24 +47,11 @@ export function lookFromSketch(file, line) {
 }
 
 // a size clicked on the sketch: the line that sets it is shown in the code, and its number is typed on the sketch
-export function editFromSketch({ name, number, file, line, column, value, over, anchor, hold }) {
-  let at = name ? undefined : { file, line: line - 1, column, old: number };
-  if (name && page.code.has(file)) {
-    const here = declaration(page.code.get(file).split('\n'), line - 1, name);
-    if (here) at = { file, ...here };
-    else {
-      // in another file: its type's other half, or outside any type. Only when no two have it
-      const others = [...page.code].flatMap(([other, text]) =>
-        text.split('\n').flatMap((l, n) => {
-          const found =
-            new RegExp(`\\b(let|var)\\s[^/]*(?<![\\p{L}\\p{N}_.])${name}\\s*[:=]`, 'u').test(l) &&
-            declaration(l.split('\n'), 0, name);
-          return found ? [{ ...found, file: other, line: n }] : [];
-        }),
-      );
-      if (others.length === 1) at = others[0];
-    }
-  }
-  if (!at || !page.code.has(at.file)) return lookFromSketch(file, line);
-  editPlace({ at, name, value, over, anchor, hold, within: $('drawn') });
+export function editFromSketch({ size, piece, value, over, anchor, hold }) {
+  const at = piece ? piece.at : size.number,
+    line = at && page.code.get(at.file)?.split('\n')[at.line];
+  // not clear where it is declared, or typed over a moment ago
+  if (line === undefined || (at.old && !line.startsWith(at.old, at.column)))
+    return lookFromSketch(size.line.file, size.line.line + 1);
+  editPlace({ at, name: piece?.name, value, over, anchor, hold, within: $('drawn') });
 }

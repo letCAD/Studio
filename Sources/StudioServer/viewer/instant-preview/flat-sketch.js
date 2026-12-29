@@ -144,71 +144,11 @@ export function rightAngles(sketch) {
     });
 }
 
-// ---- the names behind the sizes, `depth` in `base.length == depth`, read from the code: LetCAD only gets the number
+// ---- what the code has for the sketch, from the server: LetCAD only gets the numbers
 
-// the statement or the list in brackets at the start of this text, cut where `ends` says when outside brackets
-function cut(text, ends) {
-  const pieces = [''];
-  let depth = 0,
-    quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"') quoted = !quoted;
-    if (!quoted) {
-      if (!depth && (c === ';' || text.startsWith('//', i))) break;
-      if ('([{'.includes(c)) depth++;
-      if (')]}'.includes(c) && --depth < 0) break;
-      if (!depth && text.startsWith(ends, i)) {
-        pieces.push('');
-        i += ends.length - 1;
-        continue;
-      }
-    }
-    pieces[pieces.length - 1] += c;
-  }
-  return depth > 0 ? [] : pieces.map(p => p.trim()); // goes on on the next line
-}
-
-// it has a constant or a variable in it, not only numbers, functions and `.pi`
-const hasName = text =>
-  /(?<![.\w"])[\p{L}_][\p{L}\p{N}_]*(?![\p{L}\p{N}_]|\s*\()/u.test(
-    text.replaceAll('self.', '').replace(/\bDouble\.\w+/g, ''),
-  );
-
-// { sides, rules }: rules has what the code has across from the line or arc in each rule, where that has a name in it. sides has it for
-// each side's size with its place, as { text, file, line }, or { number, file, line, column } where the code has only a number: the column
-// from 0, the line from 1. text: (file, line) => that line of the code
-export function names(sketch, text) {
-  const line = at => (at.column ? text(at.file, at.line) : undefined);
-  const tidy = expression => (expression && hasName(expression) ? expression.replaceAll('self.', '') : undefined);
-  const called = sketch.sides
-    .map(
-      s =>
-        line(s)
-          ?.slice(0, s.column - 1)
-          .match(/([\p{L}_][\p{L}\p{N}_]*)\s*=\s*(?:Line|Arc)$/u)?.[1],
-    )
-    .filter(Boolean);
-  const drawn = expression =>
-    (expression.match(/(?<![.\p{L}\p{N}_])[\p{L}_][\p{L}\p{N}_]*(?=\.)/gu) ?? []).some(n => called.includes(n));
-  const across = sketch.rules.map(rule => {
-    const parts = cut(line(rule)?.slice(rule.column - 1) ?? '', '==');
-    if (parts.length !== 2 || drawn(parts[0]) === drawn(parts[1])) return;
-    return drawn(parts[0]) ? parts[1] : parts[0];
-  });
-  const rules = across.map(tidy);
-  // the column is looked for from where the statement starts
-  const size = (expression, { file, line: n, column }) => {
-    if (!expression) return;
-    const text = tidy(expression);
-    if (text) return { text, file, line: n };
-    const at = /^\d+(\.\d+)?$/.test(expression)
-      ? line({ file, line: n, column })
-          .slice(column - 1)
-          .search(new RegExp(`(?<![\\w."])${expression.replace('.', '\\.')}(?![\\w.])`))
-      : -1;
-    return at < 0 ? undefined : { number: expression, file, line: n, column: column - 1 + at };
-  };
+// The names behind the sizes, `depth` in `base.length == depth`. read: { sides, rules }, see StudioCore's OutlineAnswer.
+// As { sides, rules }: for each side what its size is in the code, and the text of each rule that has a name in it
+export function names(sketch, read) {
   const sides = sketch.sides.map((side, i) => {
     const straight = isStraight(side),
       is = `${side.name} ${straight ? 'length' : 'radius'} = `,
@@ -216,143 +156,35 @@ export function names(sketch, text) {
     // only while the rule holds: a side that has another size isn't named after it
     const rule = sketch.rules.findIndex(
       (r, n) =>
-        across[n] &&
+        read.rules[n] &&
         r.sides.includes(i) &&
         r.label.startsWith(is) &&
         Math.abs(Math.abs(Number(r.label.slice(is.length))) - now) < 2e-3,
     );
-    if (rule >= 0) return size(across[rule], sketch.rules[rule]);
-    const made = straight ? undefined : line(side)?.slice(side.column - 1); // from its bracket: `("bend", r: rounding)`
-    return made?.startsWith('(')
-      ? size(
-          cut(made.slice(1), ',')
-            .find(p => /^r\s*:/.test(p))
-            ?.replace(/^r\s*:\s*/, ''),
-          side,
-        )
-      : undefined;
+    return rule >= 0 ? read.rules[rule] : straight ? undefined : read.sides[i]?.radius;
   });
-  return { sides, rules };
+  return { sides, rules: read.rules.map(r => r?.pieces.map(p => p.text).join('') || undefined) };
 }
 
-// an expression in pieces, { text, name }, a name of its own where there is one to look up; cut short after `most` letters
-function pieces(expression, most = Infinity) {
+// the pieces of an expression, cut short after `most` letters
+function short(pieces, most) {
   const out = [];
-  let end = 0;
-  const add = (text, name) => {
-    if (text) out.push({ text, name });
-  };
-  for (const m of expression.matchAll(/(?<![.\p{L}\p{N}_"])[\p{L}_][\p{L}\p{N}_]*(?![\p{L}\p{N}_.]|\s*\()/gu)) {
-    if (m.index + m[0].length > most) break;
-    add(expression.slice(end, m.index));
-    add(m[0], m[0]);
-    end = m.index + m[0].length;
+  for (const p of pieces) {
+    if (p.text.length > most) return [...out, { text: `${p.text.slice(0, most)}…` }];
+    out.push(p);
+    most -= p.text.length;
   }
-  const rest = expression.slice(end);
-  add(expression.length > most ? `${rest.slice(0, Math.max(most - end, 0))}…` : rest);
   return out;
 }
 
-// where a name used on a line of the file is declared, as { line, column, old }, from 0, with the number it is set to; { line } when that
-// isn't a number. The innermost of the braces around that line that has it wins, as in Swift
-export function declaration(lines, used, name) {
-  const word = `(?<![\\p{L}\\p{N}_.])${name}`,
-    sets = new RegExp(`${word}\\s*(?::\\s*[\\p{L}\\p{N}_.]+\\s*)?=(?!=)\\s*`, 'u'),
-    typed = new RegExp(`${word}\\s*:`, 'u');
-  const found = [],
-    around = [0];
-  let scopes,
-    next = 1;
-  lines.forEach((full, line) => {
-    const text = full.replace(/"(?:[^"\\]|\\.)*"/g, s => ' '.repeat(s.length)).replace(/\/\/.*/, '');
-    if (line === used) scopes = [...around];
-    const keyword = text.search(/\b(let|var)\s/),
-      at = keyword < 0 ? null : (sets.exec(text) ?? typed.exec(text));
-    const name = at && at.index > keyword ? at.index : -1;
-    for (let i = 0; i < text.length; i++) {
-      if (i === name) {
-        const column = i + at[0].length,
-          old = at[0].includes('=') ? /^\d+(\.\d+)?(?=\s*($|[,;}]))/.exec(text.slice(column))?.[0] : undefined;
-        found.push({ scope: around.at(-1), line, ...(old && { column, old }) });
-      }
-      if (text[i] === '{') around.push(next++);
-      else if (text[i] === '}' && around.length > 1) around.pop();
-    }
-  });
-  for (const scope of scopes?.reverse() ?? []) {
-    const here = found.find(f => f.scope === scope);
-    if (here) {
-      const { scope: _, ...place } = here;
-      return place;
-    }
-  }
+// what the picked sides are called in the code, or will be; nothing when one can't have a name
+function calledAs(sides) {
+  const called = [];
+  for (const side of sides) called.push(side?.called ?? side?.free.find(name => !called.includes(name)));
+  return called.every(Boolean) ? called : undefined;
 }
 
 // ---- a rule added by picking one side or two
-
-// what a side is called in the code, `base` in `let base = Line("base")`; nothing for one made in a list or a loop
-export function calledIn(side, text) {
-  return text(side.file, side.line)
-    ?.slice(0, side.column - 1)
-    .match(/([\p{L}_][\p{L}\p{N}_]*)\s*(?::\s*(?:Line|Arc)\s*)?=\s*(?:Line|Arc)$/u)?.[1];
-}
-
-const reserved = new Set(
-  'in is as if else for while repeat do let var func return guard switch case default where self Self super init true false nil try throw catch break continue import struct class enum static some any'.split(
-    ' ',
-  ),
-);
-
-// What the sides are called in the code, one without a name given one: `Line("small end")` becomes `let smallEnd = Line("small end")`.
-// As { called, lines, made }: the lines with the new names, and where the sides are in them, { line, column } from 0. Nothing when
-// a side can't have a name of its own: made in a list or a loop, or with more written after it
-export function naming(sides, code) {
-  const lines = [...code],
-    made = sides.map(s => ({ line: s.line - 1, column: s.column - 1 }));
-  const called = sides.map(s => calledIn(s, (_, line) => code[line - 1]));
-  for (const [n, side] of sides.entries()) {
-    if (called[n]) continue;
-    const { line, column } = made[n],
-      text = lines[line] ?? '',
-      before = /^((?:.*[;{])?\s*)(?:Line|Arc)$/.exec(text.slice(0, column));
-    if (!before || !/^\((?:[^()"]|"(?:[^"\\]|\\.)*"|\([^()]*\))*\)\s*(?:[;}]|\/\/|$)/.test(text.slice(column))) return;
-    if (/^\s*[.?]/.test(lines[line + 1] ?? '')) return; // it goes on on the next line
-    const words = side.name.normalize('NFC').match(/[\p{L}\p{N}]+/gu) ?? [side.kind];
-    let name = words.map((w, i) => (i ? w[0].toUpperCase() + w.slice(1) : w[0].toLowerCase() + w.slice(1))).join('');
-    if (/^\p{N}/u.test(name)) name = side.kind + name;
-    const used = new Set(
-      lines
-        .join('\n')
-        .replace(/"(?:[^"\\\n]|\\.)*"/g, '')
-        .match(/[\p{L}_][\p{L}\p{N}_]*/gu),
-    );
-    let free = name;
-    for (let i = 2; used.has(free) || reserved.has(free); i++) free = `${name}${i}`;
-    const start = before[1].length,
-      put = `let ${free} = `;
-    lines[line] = text.slice(0, start) + put + text.slice(start);
-    for (const m of made) if (m.line === line && m.column >= start) m.column += put.length;
-    called[n] = free;
-  }
-  return { called, lines, made };
-}
-
-// The edit that names the sides and adds the rule, one so that one undo takes both back. Nothing when there is no place for it
-export function ruled(sides, code, rule) {
-  const named = naming(sides, code),
-    place = named && added(named.lines, named.made, rule);
-  if (!place) return;
-  const lines = [...named.lines];
-  lines.splice(place.at, place.remove.length, ...place.insert);
-  const first = Math.min(place.at, ...named.lines.flatMap((l, n) => (l === code[n] ? [] : [n]))),
-    last = Math.max(place.at + place.remove.length, first);
-  return {
-    at: first,
-    remove: code.slice(first, last),
-    insert: lines.slice(first, last - place.remove.length + place.insert.length),
-    shown: place.at + place.insert.length - 1,
-  };
-}
 
 // The rules that can be asked of the picked sides, as { kind, title, code, there }: there when the sketch has it already.
 // called: what each picked side is called in the code
@@ -406,54 +238,14 @@ export function choices(sketch, picked, called) {
   return out;
 }
 
-// Where a rule about these sides goes: at the end of the braces they are made in, as an edit { at, remove, insert } of whole lines.
-// made: the places of the sides, { line, column } from 0. Nothing when they aren't made in the same braces or in ones inside
-export function added(lines, made, code) {
-  const open = [],
-    braces = [],
-    around = made.map(() => undefined);
-  lines.forEach((full, line) => {
-    const text = full.replace(/"(?:[^"\\]|\\.)*"/g, s => ' '.repeat(s.length)).replace(/\/\/.*/, '');
-    for (let column = 0; column <= text.length; column++) {
-      made.forEach((m, n) => {
-        if (m.line === line && m.column === column) around[n] = [...open];
-      });
-      if (text[column] === '{') {
-        const brace = { line, column };
-        open.push(brace);
-        braces.push(brace);
-      } else if (text[column] === '}') Object.assign(open.pop() ?? {}, { end: { line, column } });
-    }
-  });
-  if (around.some(a => !a?.length)) return;
-  const deepest = around.reduce((a, b) => (b.length > a.length ? b : a)),
-    brace = deepest.at(-1);
-  if (!brace.end || around.some(a => a.some((b, n) => deepest[n] !== b))) return;
-  const { line, column } = brace.end,
-    before = lines[line].slice(0, column);
-  if (before.trim()) {
-    // all on one line
-    const said = before.trimEnd();
-    return {
-      at: line,
-      remove: [lines[line]],
-      insert: [`${said}${said.endsWith('{') || said.endsWith(';') ? '' : ';'} ${code} ${lines[line].slice(column)}`],
-    };
-  }
-  let at = line;
-  while (at > brace.line + 1 && !lines[at - 1].trim()) at--;
-  const last = lines.slice(brace.line + 1, at).findLast(l => l.trim()),
-    indent = /^\s*/.exec(lines[made.at(-1).line])[0];
-  return { at, remove: [], insert: [`${made.at(-1).line > brace.line ? indent : /^\s*/.exec(last ?? '')[0]}${code}`] };
-}
-
 const icon = kind => {
   const e = svg('svg', { viewBox: '0 0 12 12', class: 'glyph', 'aria-hidden': true });
   if (kind) e.append(svg('path', { d: glyphs[kind] }));
   return e;
 };
 
-// ctx: { ask(), look(file, line), lines(file), add(code, sides) which answers with what went wrong, text(file, line), edit({ name, number, file, line, column, value, over, anchor(), hold(on) }) }
+// ctx: { ask(), version() of the code, read(sketch) which answers with { read } or { problem }, look(file, line), add(code, sides, names) which
+// answers with what went wrong, edit({ size, piece, value, over, anchor(), hold(on) }) }
 export function drawnSketches(ctx) {
   const panel = document.querySelector('#drawn'),
     button = document.querySelector('#toggle-drawn'),
@@ -467,8 +259,11 @@ export function drawnSketches(ctx) {
     open = false;
   let view; // what of the sketch's plane is seen: { x, y, scale }, its middle and the pixels to a millimetre
   let named = { sides: [], rules: [] }; // the names behind the sizes of the chosen one
+  let read, readOf, unread; // what the code has for it, what that was asked for, and why there is none
+  let reading = Promise.resolve();
   let held; // the side whose size is being typed, over its label
   let picked = []; // the sides clicked, one or two, for a rule to add
+  let refused; // why one wasn't added, { text, version }: said until the code is another
   const offer = panel.querySelector('.drawn-offer');
   let lit = new Set(),
     litRule; // the sides pointed at, and the rule when it is one
@@ -599,9 +394,9 @@ export function drawnSketches(ctx) {
       });
       text.append(
         svg('tspan', {}, `${side.name} `),
-        ...(named.sides[i]?.text
+        ...(named.sides[i]?.pieces.length
           ? [
-              ...pieces(named.sides[i].text, 25).map(p =>
+              ...short(named.sides[i].pieces, 25).map(p =>
                 svg('tspan', { class: 'var', ...(p.name && { 'data-edit': `${i}.${p.name}` }) }, p.text),
               ),
               svg('tspan', { class: 'size var-is' }, ' = '),
@@ -853,7 +648,7 @@ export function drawnSketches(ctx) {
   // what a click on a side's number changes, as `side.name`, or `side.` for a number written in the rule; nothing for a sum of names
   const editOf = i => {
     const size = named.sides[i],
-      [first, ...more] = size?.text ? pieces(size.text) : [];
+      [first, ...more] = size?.pieces ?? [];
     return size?.number ? `${i}.` : first?.name && !more.length ? `${i}.${first.name}` : undefined;
   };
   const editable = (e, what) => {
@@ -865,15 +660,16 @@ export function drawnSketches(ctx) {
   };
 
   // the size of a side, changed where it is shown
-  function edit(what, within) {
+  async function edit(what, within) {
+    await reading; // the code may have changed since its places were read
     const [i, name] = [+what.slice(0, what.indexOf('.')), what.slice(what.indexOf('.') + 1)],
       side = sketches[chosen]?.sides[i],
       size = named.sides[i];
     if (!side || !size) return;
     const over = editOf(i) === what; // the field takes the label's place; else it goes under it, and the sum stays in sight
     ctx.edit({
-      ...size,
-      name,
+      size,
+      piece: size.pieces.find(p => p.name === name),
       over,
       value: over ? (isStraight(side) ? side.length : 1 / Math.abs(side.curvature)) : undefined,
       anchor: () => {
@@ -893,26 +689,31 @@ export function drawnSketches(ctx) {
     offer.hidden = !picked.length || !sketch;
     if (offer.hidden) return;
     const sides = picked.map(i => sketch.sides[i]),
-      lines = ctx.lines(sides[0].file) ?? [],
+      known = picked.map(i => read?.sides[i]),
       apart = sides.some(s => s.file !== sides[0].file);
     const shared = sides.find(s =>
       sketch.sides.some(o => o !== s && o.file === s.file && o.line === s.line && o.column === s.column),
     );
-    const names = apart || shared ? undefined : naming(sides, lines),
-      unnamed = shared ?? (!apart && !names && sides.find(s => !naming([s], lines)));
-    const added = names?.called.filter((n, i) => n !== calledIn(sides[i], ctx.text)) ?? [];
-    const can = names ? choices(sketch, picked, names.called) : [];
-    const say = unnamed
-      ? `${unnamed.name} can't be given a name in the code: it is made in a list, a loop or a longer line`
-      : !can.length
-        ? 'No rule fits these two'
-        : added.length
-          ? `A rule names it in the code: let ${added.join(', let ')}`
-          : picked.length === 1
-            ? 'Click another side for a rule between the two'
-            : sketch.solved && !sketch.ways
-              ? 'All is decided already: take another rule out for a new one'
-              : '';
+    const names = apart || shared ? undefined : calledAs(known),
+      unnamed = shared ?? (!apart && read && sides.find((_, i) => !calledAs([known[i]])));
+    const added = names?.filter((n, i) => n !== known[i].called) ?? [];
+    const can = names ? choices(sketch, picked, names) : [];
+    const bad = refused?.version === ctx.version() ? refused.text : undefined;
+    const say = bad
+      ? bad
+      : unnamed
+        ? `${unnamed.name} can't be given a name in the code: it is made in a list, a loop or a longer line`
+        : !read && !apart
+          ? (unread ?? '')
+          : !can.length
+            ? 'No rule fits these two'
+            : added.length
+              ? `A rule names it in the code: let ${added.join(', let ')}`
+              : picked.length === 1
+                ? 'Click another side for a rule between the two'
+                : sketch.solved && !sketch.ways
+                  ? 'All is decided already: take another rule out for a new one'
+                  : '';
     offer.replaceChildren(
       element('b', { textContent: sides.map(s => s.name).join(' and ') }),
       ...can.map(c => {
@@ -922,7 +723,7 @@ export function drawnSketches(ctx) {
             type: 'button',
             disabled: c.there,
             title: c.there ? 'It has this rule already' : c.code,
-            onclick: () => add(c.code),
+            onclick: () => add(c.code, names),
           },
           c.kind && icon(c.kind),
           element('span', { textContent: c.title }),
@@ -937,22 +738,22 @@ export function drawnSketches(ctx) {
         textContent: '×',
         onclick: () => pick(),
       }),
-      say && element('small', { textContent: say }),
+      say && element('small', { className: bad ? 'bad' : '', textContent: say }),
     );
   }
   function pick(i) {
+    refused = undefined;
     picked = i === undefined ? [] : picked.includes(i) ? picked.filter(p => p !== i) : [...picked, i].slice(-2);
     drawOffer();
     drawPicture();
   }
-  async function add(code) {
+  async function add(code, names) {
     const sides = picked.map(i => sketches[chosen].sides[i]);
     for (const b of offer.querySelectorAll('button')) b.disabled = true;
-    const problem = await ctx.add(code, sides);
-    if (!problem) return pick();
+    const text = await ctx.add(code, sides, names);
+    if (!text) return pick();
+    refused = { text, version: ctx.version() };
     drawOffer();
-    offer.querySelector('small')?.remove();
-    offer.append(element('small', { className: 'bad', textContent: problem }));
   }
 
   // where a rule is written; the line its first side is made on with a letCAD that doesn't say
@@ -993,9 +794,9 @@ export function drawnSketches(ctx) {
         element(
           'b',
           {},
-          ...(named.sides[i]?.text
+          ...(named.sides[i]?.pieces.length
             ? [
-                ...pieces(named.sides[i].text).map(p =>
+                ...named.sides[i].pieces.map(p =>
                   editable(element('i', { textContent: p.text }), p.name && `${i}.${p.name}`),
                 ),
                 ' = ',
@@ -1034,8 +835,30 @@ export function drawnSketches(ctx) {
     );
   }
 
+  // Asked again when the code or what the sketch is made of changes, not for another size. Until the answer is there the
+  // sketch has only its numbers, or the names it had when it's the same sketch
+  function readCode() {
+    const sketch = sketches[chosen];
+    if (!sketch) {
+      read = readOf = undefined;
+      return;
+    }
+    const at = o => [o.file, o.line, o.column],
+      made = JSON.stringify([sketch.sides.map(s => [s.name, s.kind, ...at(s)]), sketch.rules.map(at)]),
+      asked = `${ctx.version()} ${made}`;
+    if (readOf === asked) return;
+    if (!readOf?.endsWith(` ${made}`)) read = undefined;
+    readOf = asked;
+    reading = ctx.read(sketch).then(answer => {
+      if (readOf !== asked) return;
+      ({ read, problem: unread } = answer);
+      draw();
+    });
+  }
+
   function draw() {
     if (!open) return;
+    readCode();
     const labels = sketches.map(label);
     if ([...choice.options].map(o => o.textContent).join('\n') !== labels.join('\n'))
       choice.replaceChildren(...labels.map((name, i) => element('option', { value: i, textContent: name })));
@@ -1053,7 +876,7 @@ export function drawnSketches(ctx) {
     if (picked.some(i => !sketches[chosen]?.sides[i])) picked = [];
     drawOffer();
     // the list is made again only when it says something else, so a click on it isn't lost while a slider moves
-    named = sketches[chosen] ? names(sketches[chosen], ctx.text) : { sides: [], rules: [] };
+    named = read ? names(sketches[chosen], read) : { sides: [], rules: [] };
     const says = JSON.stringify([sketches[chosen], named]);
     if (list.dataset.says !== says) {
       list.dataset.says = says;

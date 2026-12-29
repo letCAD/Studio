@@ -43,7 +43,8 @@ final class Server: @unchecked Sendable {
         let requests = Requests(
             news: news, builder: builder, previewer: previewer, finder: finder, picker: picker, writer: writer,
             shapes: ShapeEditor(builder: builder, writer: writer),
-            parts: PartEditor(queue, builder, writer) { help.libraryNames.globals }, help: help, tests: tests, asker: asker, opener: opener,
+            parts: PartEditor(queue, builder, writer) { help.libraryNames.globals },
+            outlines: OutlineEditor(builder: builder, writer: writer, command: EditingCommand(queue: queue, code2cad: code2cad)), help: help, tests: tests, asker: asker, opener: opener,
             viewer: code2cad.appendingPathComponent("Sources/StudioServer/viewer"))
         let routes = address.isPublic ? requests.routes : requests.routes.merging(requests.localRoutes) { first, _ in first }
         router = Router(routes, at: address, files: requests.files)

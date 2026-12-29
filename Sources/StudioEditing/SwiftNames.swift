@@ -100,7 +100,7 @@ struct SwiftNames {
     func places(of name: String) -> [(file: Int, token: TokenSyntax)] { tokens(name) }
 
     // the innermost of these scopes around a place
-    private func nearest(_ place: Syntax, in scopes: Set<Scope>) -> Scope? {
+    func nearest(_ place: Syntax, in scopes: Set<Scope>) -> Scope? {
         var node: Syntax? = place
         while let at = node {
             if scopes.contains(.node(at.id)) { return .node(at.id) }
