@@ -422,6 +422,10 @@ The arrow beside a part in the list of parts folds out its steps: what its code 
 
 **Add a step in between.** While you are stepped back, **Chamfer**, **Round**, **Hollow** and **Hole** work on the part as you see it, and write their call right after that step instead of at the end. So you can round an edge before the part is hollowed. The new step is shown, with the later ones still after it, and ⌘Z takes it out. When a later step can't be made any more, the bar says so. **Sketch**, **Push and pull** and **Move** work on the whole part only.
 
+**Switch a step off.** Point at a step and click its eye to see the part without it, to compare the two or to find out what a line does. Several can be off at once, also while you are stepped back. The bar says what is missing, and **Show all** or Escape brings it back. Your code isn't changed, sliders still work, and if another step can't be made without the one that is off, the bar says which. The first shape of a solid has no eye, nor do a sketch's steps, since there is no solid without them, nor a colour, a material or a name. The shape tools wait meanwhile, as they write for the part as its code makes it. The eyes work on one part at a time.
+
+**Keep in the code** makes comments of the steps that are off, `/* off: .fillet(3) */`, and ⌘Z puts them back. They stay in the list, dimmed, so a click on the eye shows the part with one of them again, and **Keep in the code** then makes it code again. A step with a `/* */` comment in it can't be kept off this way, comment it out yourself.
+
 ### Picking edges in the viewer
 
 Writing an edge rule by hand is fiddly, so let the viewer write it. Put the caret in a `.fillet(…)` or `.chamfer(…)` call, then ⌥-click (Option-click) the model: on an edge, that edge; inside a face, the edges round it. ⇧⌥-click adds more to the same rule. The call's `edges:` is replaced with the shortest rule that takes exactly those edges, and they're drawn in orange on the model; ⌘S saves it. With the caret anywhere else nothing is written.

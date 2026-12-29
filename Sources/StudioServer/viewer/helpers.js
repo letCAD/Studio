@@ -27,3 +27,7 @@ export const post = (path, values) =>
   fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(values) });
 
 export const escape = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+// shown or not, with a slash that is hidden while it is
+export const eyeIcon =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20 20 4"/></svg>';

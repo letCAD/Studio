@@ -55,7 +55,7 @@ import Testing
         #expect(made.contains("switch Code2CADStep.of(\"Cup\") { case 0: code2cadStep0; default: code2cadStep1 }"))
         // what comes after the body is on its own line again
         let parts = made.components(separatedBy: "#sourceLocation(file: \"/x/Cup.swift\", line: ")
-        #expect(parts.count == 4 && parts.last!.hasPrefix("9)\n     \n    var after"))
+        #expect(parts.count == 5 && parts.last!.hasPrefix("9)\n     \n    var after"))
         #expect(scanSizes(["Cup.swift": made]).marks.map(\.field) == ["wall"])
     }
 

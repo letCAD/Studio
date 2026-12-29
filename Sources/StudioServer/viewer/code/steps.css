@@ -145,13 +145,85 @@
   background: none;
   box-shadow: none;
 }
+/* its eye, left of the arrow: only while it is pointed at, or when the step is off */
+.steps li > .eye {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+}
+.steps .fold ~ .eye {
+  right: 26px;
+}
+.steps .eye:not(:hover, :focus-visible) {
+  opacity: 0.7;
+}
+.steps .eye:hover {
+  background: light-dark(#e4e4e7, #3f3f46);
+}
+.steps .eye svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.steps .eye[aria-pressed='true'] .slash {
+  display: none;
+}
+.steps .step:has(+ .eye) {
+  padding-right: 28px;
+}
+.steps .fold + .step:has(+ .eye) {
+  padding-right: 54px;
+}
+@media (hover: hover) {
+  .steps li:not(:hover, :focus-within) > .eye[aria-pressed='true'],
+  .steps li:has(ol :hover) > .eye[aria-pressed='true'] {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .steps li:not(:hover, :focus-within) > .step:has(+ .eye[aria-pressed='true']) {
+    padding-right: 6px;
+  }
+  .steps li:not(:hover, :focus-within) > .fold + .step:has(+ .eye[aria-pressed='true']) {
+    padding-right: 28px;
+  }
+}
+.steps .step.off :is(svg, b, code) {
+  opacity: 0.42;
+}
+.steps .step.off b {
+  text-decoration: line-through;
+}
 @media (pointer: coarse) {
   .steps .step {
     min-height: 44px;
   }
-  .steps .fold {
+  .steps :is(.fold, li > .eye) {
     width: 44px;
     height: 44px;
+  }
+  .steps .fold ~ .eye {
+    right: 44px;
+  }
+  .steps .step:has(+ .eye) {
+    padding-right: 46px;
+  }
+  .steps .fold + .step:has(+ .eye) {
+    padding-right: 90px;
   }
 }
 /* over the line's own mark, which a click leaves on one line */
@@ -187,6 +259,22 @@
 #stepped small:empty {
   display: none;
 }
+/* with more buttons it stays beside the view cube, on two lines if it has to */
+#stepped.turned {
+  left: 16px;
+  right: 126px;
+  width: fit-content;
+  max-width: none;
+  margin-inline: auto;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  border-radius: 18px;
+  transform: none;
+}
+#stepped.turned span {
+  flex: 1 1 auto;
+  white-space: normal;
+}
 /* what went wrong takes lines of its own */
 #stepped.bad {
   z-index: 1;
@@ -204,8 +292,17 @@
   padding-right: 7px;
   color: var(--bad);
 }
+#stepped > div {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
 #stepped button {
   flex: none;
+}
+#stepped button[hidden] {
+  display: none;
 }
 /* only when it takes a while: the first one waits for a compile */
 #stepped.busy span {

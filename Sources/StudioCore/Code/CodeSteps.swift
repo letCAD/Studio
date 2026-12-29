@@ -15,13 +15,15 @@ public enum CodeSteps {
         public let line: Int  // from 1
         public let starts: Bool  // a new solid, not a change to the one before
         public var steps: [Step]
+        public var switches = false  // the part can be shown without it, see StepOff
+        public var off = false  // it is commented out in the code, by the eye in the list
     }
 
     public struct Part: Codable, Sendable, Equatable {
         public let label: String  // of its layer
         public let owner: String
         public let file: String
-        public let steps: [Step]
+        public var steps: [Step]
         public var back = false  // it can be shown as it was after one of them, see StepBack
     }
 

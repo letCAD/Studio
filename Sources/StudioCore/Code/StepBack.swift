@@ -7,7 +7,8 @@ public enum StepBack {
     struct Body {
         let owner, file: String
         let open, close: Int  // its braces, UTF-16
-        let steps: [CodeSteps.Step]
+        let steps: [CodeSteps.Step]  // the ones that are off in the code too
+        let text: String  // the file, with those in it as if they were on
     }
 
     // how many steps the part's body has, 0 when it can't be shown at one of them
@@ -17,15 +18,23 @@ public enum StepBack {
         body(of: owner, in: texts).flatMap { $0.steps.indices.contains(step) ? $0.steps[step].name : nil }
     }
 
+    // the steps for the list, as body(of:) has them
+    public static func steps(_ owner: String, in texts: [String: String]) -> [CodeSteps.Step]? { body(of: owner, in: texts)?.steps }
+
     // nil when it isn't clear what the body is made of: there are several, or it isn't only solids one after the other
     static func body(of owner: String, in texts: [String: String]) -> Body? {
         let found = texts.filter { $0.key.hasSuffix(".swift") }.flatMap { file, text in bodies(text).filter { $0.owner == owner }.map { (file, text, $0.open, $0.close) } }
-        guard found.count == 1, let part = CodeSteps.parts(texts: texts, layers: [(owner, nil, "struct \(owner)")]).first, part.file == found[0].0 else { return nil }
-        let (file, text, open, close) = found[0], clean = EdgeEdit.masked(text)
+        guard found.count == 1 else { return nil }
+        let (file, written, open, close) = found[0]
+        func read(_ text: String) -> [CodeSteps.Step]? {
+            CodeSteps.parts(texts: texts.merging([file: text]) { $1 }, layers: [(owner, nil, "struct \(owner)")]).first.flatMap { $0.file == file ? $0.steps : nil }
+        }
+        guard let (text, steps) = StepOff.uncovered(written, open, close, read) else { return nil }
+        let clean = EdgeEdit.masked(text)
         // the compiled copy collects the solids itself, which Swift doesn't do in a body with these
         guard !clean.slice(utf16: open, close).contains(/\b(?:func|struct|class|enum|guard)\b/),
-              part.steps.allSatisfy({ $0.from > open && $0.to < close && !($0.kind == "logic" && clean.slice(utf16: $0.from, $0.to).contains(/\breturn\b/)) }) else { return nil }
-        return Body(owner: owner, file: file, open: open, close: close, steps: part.steps)
+              steps.allSatisfy({ $0.from > open && $0.to < close && !($0.kind == "logic" && clean.slice(utf16: $0.from, $0.to).contains(/\breturn\b/)) }) else { return nil }
+        return Body(owner: owner, file: file, open: open, close: close, steps: StepOff.marked(steps), text: text)
     }
 
     private static func bodies(_ text: String) -> [(owner: String, open: Int, close: Int)] {
@@ -40,7 +49,7 @@ public enum StepBack {
     // the file with the part's body, as the part was after that step
     public static func blanked(_ texts: [String: String], _ owner: String, after step: Int) -> (file: String, text: String)? {
         guard let body = body(of: owner, in: texts), body.steps.indices.contains(step) else { return nil }
-        return (body.file, blanked(texts[body.file]!, body, after: step))
+        return (body.file, blanked(body.text, body, after: step))
     }
 
     // its colour, its material and its name are kept when they come later, as they don't change the shape
@@ -68,23 +77,37 @@ public enum StepBack {
     // The code with each part's body after each of its steps beside the whole one. Which of them is made is asked when the
     // program starts, so another step or size needs no compile. Lines and columns said by the code are those of the files.
     // path: of a file, for Swift's messages
-    public static func switching(_ texts: [String: String], path: (String) -> String) -> [String: String] {
+    // eyes: each step can be left out too, see StepOff
+    public static func switching(_ texts: [String: String], eyes: Bool = true, path: (String) -> String) -> [String: String] {
         var out = texts
         for (file, text) in texts where file.hasSuffix(".swift") && text.contains(letCADImport) {
             let found = bodies(text).compactMap { body(of: $0.owner, in: texts) }.filter { $0.steps.count > 1 }.sorted { $0.open > $1.open }
-            for body in found { out[file] = switching(out[file]!, body, written: text, path(file)) }
+            for body in found { out[file] = switching(out[file]!, body, eyes, path(file)) }
         }
         return out
     }
 
-    // text: the file with the bodies further down done already, written: as it was
-    private static func switching(_ text: String, _ body: Body, written: String, _ path: String) -> String {
-        func place(_ at: Int) -> String {  // goes on there: its line, and spaces up to its column
+    // text: the file with the bodies further down done already
+    private static func switching(_ text: String, _ body: Body, _ eyes: Bool, _ path: String) -> String {
+        let written = eyes ? body.text : text
+        func place(_ at: Int, _ first: String = "") -> String {  // goes on there: its line, and spaces up to its column
             let before = written.slice(utf16: 0, at)
             return "\n#sourceLocation(file: \"\(path.replacing("\\", with: "\\\\").replacing("\"", with: "\\\""))\", line: \(before.utf8.count { $0 == 10 } + 1))\n"
-                + String(repeating: " ", count: before.utf8.reversed().prefix { $0 != 10 }.count)
+                + String(repeating: " ", count: max(0, before.utf16.reversed().prefix { $0 != 10 }.count - first.utf16.count)) + first
         }
-        let kept = body.steps.indices.map { blanked(written, body, after: $0).slice(utf16: body.open + 1, body.close) }
+        let kept = body.steps.indices.map { last in
+            // without eyes, a step that is commented out stays so: the part is as after the one before
+            let last = eyes ? last : body.steps[...last].lastIndex { !$0.off } ?? 0, code = blanked(written, body, after: last)
+            guard eyes else { return code.slice(utf16: body.open + 1, body.close) }
+            var out = "", at = body.open + 1
+            for (k, step) in body.steps.enumerated() where k <= last && step.switches {
+                let isChange = !step.starts
+                out += code.slice(utf16: at, step.from) + (isChange ? ".code2cadStep(\"\(body.owner)\", \(k)) {" : "if Code2CADStep.isOn(\"\(body.owner)\", \(k)) {") + place(step.from, isChange ? "$0" : "")
+                    + code.slice(utf16: step.from, step.to) + (isChange ? "}" : "\n}")
+                at = step.to
+            }
+            return out + code.slice(utf16: at, body.close)
+        }
         let choices = body.steps.indices.map { "\($0 == body.steps.count - 1 ? "default" : "case \($0)"): code2cadStep\($0)" }.joined(separator: "; ")
         let bodies = kept.enumerated().map { "\n@Code2CADStepBuilder var code2cadStep\($0.offset): some Solid {" + place(body.open + 1) + $0.element + "}" }.joined()
         return text.slice(utf16: 0, body.open + 1) + " switch Code2CADStep.of(\"\(body.owner)\") { \(choices) } }" + bodies
@@ -92,8 +115,9 @@ public enum StepBack {
     }
 
     public static let asking = "CODE2CAD_STEP"  // the program's environment has the struct and the step
-    public static func asked(_ owner: String, _ step: Int) -> String { "\(owner) \(step)" }
+    public static func asked(_ owner: String, _ step: Int, off: [Int] = []) -> String { ([owner, "\(step)"] + off.map(String.init)).joined(separator: " ") }
     public static let isFlat = "STEP\tflat"  // printed when there is only a sketch at that step
+    public static let isNeeded = "STEP\tneeded"  // a step that is off, but makes the solid or changes its sketch
     public static let choosingFile = "code2cadStep.swift"
 
     // Compiled with them. A step can leave only a sketch, `Circle(d: 5)` before `.extruded(h: 3)`, which is shown as a thin
@@ -105,7 +129,21 @@ public enum StepBack {
 
     enum Code2CADStep {
         static let asked = (ProcessInfo.processInfo.environment["\(asking)"] ?? "").split(separator: " ").map(String.init)
-        static func of(_ owner: String) -> Int { asked.count == 2 && asked[0] == owner ? Int(asked[1]) ?? -1 : -1 }
+        static func of(_ owner: String) -> Int { asked.count > 1 && asked[0] == owner ? Int(asked[1]) ?? -1 : -1 }
+        static let off = Set(asked.dropFirst(2).compactMap { Int($0) })
+        static func isOn(_ owner: String, _ step: Int) -> Bool { !(off.contains(step) && asked[0] == owner) }
+    }
+
+    extension Solid {
+        func code2cadStep(_ owner: String, _ step: Int, _ change: (Self) -> some Solid) -> Group {
+            SolidBuilder.buildFinalResult([Code2CADStep.isOn(owner, step) ? change(self) as any Solid : self])
+        }
+    }
+    extension Profile {
+        func code2cadStep<Changed>(_ owner: String, _ step: Int, _ change: (Self) -> Changed) -> Changed {
+            if !Code2CADStep.isOn(owner, step) { print("\(isNeeded.replacing("\t", with: "\\t"))") }
+            return change(self)
+        }
     }
 
     @resultBuilder
