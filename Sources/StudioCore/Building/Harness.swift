@@ -415,6 +415,7 @@ private func solidsMain(_ project: Project, _ root: String, _ config: Config, pl
     import StudioServer
     import LetCAD
     @testable import \(live ? project.liveModule : project.module)
+    @testable import struct \(live ? project.liveModule : project.module).\(root)  // by its name, as letCAD may have one with the same
 
     private func code2cadRoot() -> \(root) { \(root)() }
 
