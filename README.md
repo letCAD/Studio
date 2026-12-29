@@ -4,7 +4,10 @@
 
 # letCAD Studio
 
-**Write parts in Swift, drag sliders, watch the solid change.** The live viewer and Mac app for [letCAD](https://github.com/letCAD/letCAD).
+**Simple, code-first CAD, ready for AI.**
+
+Drag the model or type the code, and each follows the other.<br>
+The live viewer and Mac app for [letCAD](https://github.com/letCAD/letCAD).
 
 [![CI](https://github.com/letCAD/Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/letCAD/Studio/actions/workflows/ci.yml)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
