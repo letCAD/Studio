@@ -14,6 +14,8 @@ const icons = {
   logic: '<path d="M4 2.5v11M4 6.5h4.5a3 3 0 0 0 3-3v-.5M9.5 4.5l2-2 2 2"/>',
   code: '<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/>',
 };
+const bin =
+  '<path d="M2.5 4.2h11M6 4.2V2.8a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8v1.4M4 4.2l.6 8.7a1.1 1.1 0 0 0 1.1 1h4.6a1.1 1.1 0 0 0 1.1-1l.6-8.7M6.7 7v4M9.3 7v4"/>';
 const svg = (paths, name = '') => `<svg viewBox="0 0 16 16" class="${name}" aria-hidden="true">${paths}</svg>`;
 const chevron = svg('<path d="M6 3.5 10.5 8 6 12.5"/>');
 const element = (tag, props, ...children) => {
@@ -23,6 +25,7 @@ const element = (tag, props, ...children) => {
 };
 
 // ctx: { rows(): [{ label, row }] of the parts, source: the painted code, post, steps(parts) tells what they are, opened(), step(owner, n) for a click on one of a part's own, eye(owner, n) for one on its eye, sketch(step, rules) for one that is flat, with where its `Outline { rules }` is, solid() for one that isn't, marks(owner): { at, broke, off }, typed(): { file: text }, text(file), shown(): the file shown, look(file, line) }
+// remove(owner, n), move(owner, from, to) to try that, order(owner): of the rows while one is moved
 export function stepping(ctx) {
   let parts = [],
     open,
@@ -52,7 +55,7 @@ export function stepping(ctx) {
     return step.starts && step.steps.length ? rulesOf(step.steps.at(-1)) : undefined;
   }
 
-  function rowOf(step, path) {
+  function rowOf(step, path, n) {
     const name = element('b', { textContent: step.title });
     const row = element('button', {
       type: 'button',
@@ -85,7 +88,11 @@ export function stepping(ctx) {
       mark();
     };
     const item = element('li', { className: step.starts ? 'starts' : '' }),
-      eye = step.switches && element('button', { type: 'button', className: 'eye', innerHTML: eyeIcon });
+      eye = step.switches && element('button', { type: 'button', className: 'eye', innerHTML: eyeIcon }),
+      remove = step.removes && element('button', { type: 'button', className: 'remove', innerHTML: svg(bin) }),
+      buttons = [remove, eye].filter(Boolean),
+      acts = buttons.length ? [element('span', { className: 'acts' }, ...buttons)] : [];
+    item.style.setProperty('--acts', String(buttons.length));
     byPath.set(path, { step, row, eye });
     if (eye) {
       eye.setAttribute('aria-label', `Show the part with ${step.title}`);
@@ -95,8 +102,17 @@ export function stepping(ctx) {
         if (part && !Object.keys(ctx.typed()).length) ctx.eye(part.owner, part.steps.indexOf(step));
       };
     }
+    if (remove) {
+      remove.title = `Remove ${step.title} from the code`;
+      remove.setAttribute('aria-label', remove.title);
+      remove.onclick = () => {
+        ctx.solid();
+        ctx.remove(parts.find(p => p.label === open).owner, n);
+      };
+    }
+    if (step.moves) movable(item, row, step, n);
     if (!step.steps.length) {
-      item.append(row, ...(eye ? [eye] : []));
+      item.append(row, ...acts);
       return item;
     }
     const inner = listOf(step.steps, path),
@@ -111,10 +127,112 @@ export function stepping(ctx) {
       set(inner.hidden);
     };
     set(folds.get(path) ?? false); // at first folded, for a short list that leaves the model in sight
-    item.append(fold, row, ...(eye ? [eye] : []), inner);
+    item.append(fold, row, ...acts, inner);
     return item;
   }
-  const listOf = (steps, path) => element('ol', {}, ...steps.map((s, i) => rowOf(s, `${path}/${i}`)));
+  const listOf = (steps, path, order = steps.map((_, i) => i)) =>
+    element('ol', {}, ...order.map(i => rowOf(steps[i], `${path}/${i}`, i)));
+
+  // A drag of its row, or ⌥ and an arrow, tries it in another place. n: its place in the code
+  let refocus; // the row that had the focus, after they are drawn again
+  function movable(item, row, step, n) {
+    const [first, last] = step.moves,
+      rows = () => [...item.parentElement.children],
+      now = () => rows().indexOf(item),
+      owner = () => parts.find(p => p.label === open)?.owner;
+    const can = () => {
+      const { moved } = ctx.marks(owner());
+      return (moved === undefined || moved === n) && !Object.keys(ctx.typed()).length; // one at a time, of the saved code
+    };
+    const go = to => {
+      ctx.solid();
+      chosen = `${open}/${n}`;
+      ctx.move(owner(), n, to);
+    };
+    row.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+    row.addEventListener('keydown', e => {
+      const by = { ArrowUp: -1, ArrowDown: 1 }[e.key],
+        to = now() + by;
+      if (!by || !e.altKey || !can()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (to < first || to > last) return;
+      refocus = `${open}/${n}`;
+      go(to);
+    });
+    row.addEventListener('pointerdown', down => {
+      if (down.button || down.pointerType === 'touch' || !can()) return; // a finger scrolls the list
+      drag(down, `${open}/${n}`, first, last, now(), go);
+    });
+  }
+
+  // The list can be drawn again meanwhile, when a build is ready, so its rows are looked up at each move
+  let drawn = () => {};
+  function drag(down, path, first, last, from, go) {
+    const page = document.documentElement,
+      over = new AbortController(),
+      item = () => byPath.get(path)?.row.parentElement;
+    let to, y, scrolling;
+    const mark = () => {
+      const moved = item();
+      if (to === undefined || !moved) return;
+      const others = [...moved.parentElement.children].filter(r => r !== moved);
+      const above = others.filter(r => {
+        const { top, bottom } = r.getBoundingClientRect();
+        return (top + bottom) / 2 < y;
+      }).length;
+      to = Math.min(last, Math.max(first, above));
+      list.classList.add('dragging');
+      moved.classList.add('dragged');
+      for (const [i, r] of others.entries()) r.classList.toggle('drop', i === to - 1);
+    };
+    const scroll = () => {
+      const { top, bottom } = list?.getBoundingClientRect() ?? {},
+        by = y < top + 18 ? -6 : y > bottom - 18 ? 6 : 0;
+      if (by) {
+        list.scrollTop += by;
+        mark();
+      }
+      scrolling = requestAnimationFrame(scroll);
+    };
+    const move = e => {
+      y = e.clientY;
+      if (to === undefined) {
+        if (Math.abs(y - down.clientY) < 5) return;
+        to = from;
+        page.setPointerCapture(e.pointerId);
+        scroll();
+      }
+      mark();
+    };
+    const end = e => {
+      cancelAnimationFrame(scrolling);
+      over.abort();
+      drawn = () => {};
+      if (to === undefined) return;
+      list?.classList.remove('dragging');
+      for (const r of list?.querySelectorAll('.dragged, .drop') ?? []) r.classList.remove('dragged', 'drop');
+      // the click that comes with it isn't one on a step
+      const still = new AbortController();
+      addEventListener('click', c => c.stopImmediatePropagation(), { capture: true, signal: still.signal });
+      setTimeout(() => still.abort());
+      if (e.type === 'pointerup' && to !== from && item()) go(to);
+    };
+    drawn = mark;
+    const heard = { capture: true, signal: over.signal };
+    addEventListener('pointermove', move, heard);
+    addEventListener('pointerup', end, heard);
+    addEventListener('pointercancel', end, heard);
+    addEventListener(
+      'keydown',
+      e => {
+        if (e.key !== 'Escape' || to === undefined) return;
+        e.stopImmediatePropagation();
+        end(e);
+      },
+      heard,
+    );
+  }
 
   // an arrow in each part's row, and the steps after the open one's
   function draw() {
@@ -139,12 +257,15 @@ export function stepping(ctx) {
         ctx.opened();
       };
       if (!on) continue;
-      list = element('div', { className: 'steps' }, listOf(part.steps, label));
+      list = element('div', { className: 'steps' }, listOf(part.steps, label, ctx.order(part.owner)));
       list.dataset.part = label;
       row.after(list);
       list.scrollTop = top;
     }
+    if (refocus) byPath.get(refocus)?.row.focus();
+    refocus = undefined;
     mark();
+    drawn();
   }
   const show = () => list?.scrollIntoView({ block: 'nearest' });
 
@@ -155,7 +276,7 @@ export function stepping(ctx) {
 
   function mark() {
     const part = parts.find(p => p.label === open),
-      { at, broke, off } = part ? ctx.marks(part.owner) : { at: Infinity, off: [] };
+      { at, broke, off, moved } = part ? ctx.marks(part.owner) : { at: Infinity, off: [] };
     if (at < Infinity && !byPath.get(chosen)?.step.sketch && chosen?.split('/').length === open.split('/').length + 1)
       chosen = `${open}/${at}`; // a new step is shown
     for (const [path, { row, eye }] of byPath) {
@@ -166,6 +287,7 @@ export function stepping(ctx) {
       row.classList.toggle('shown', n === at && !path.slice(open.length + 1).includes('/'));
       row.classList.toggle('broke', n === broke);
       row.classList.toggle('off', off.includes(n));
+      row.classList.toggle('moved', n === moved && !path.slice(open.length + 1).includes('/'));
       if (!eye) continue;
       const on = !off.includes(n);
       eye.setAttribute('aria-pressed', on);

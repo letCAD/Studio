@@ -426,6 +426,12 @@ The arrow beside a part in the list of parts folds out its steps: what its code 
 
 **Keep in the code** makes comments of the steps that are off, `/* off: .fillet(3) */`, and ⌘Z puts them back. They stay in the list, dimmed, so a click on the eye shows the part with one of them again, and **Keep in the code** then makes it code again. A step with a `/* */` comment in it can't be kept off this way, comment it out yourself.
 
+**Move a step.** Drag a step up or down in the list to see the part with it in another place, such as a rounding before the part is hollowed instead of after. ⌥↑ and ⌥↓ do the same for the step that has the focus. Your code isn't changed yet: the bar says where the step would go, and what goes wrong when it does, such as another step that can't be made any more. **Apply** moves it in the code, with ⌘Z to put it back, and **Cancel** or Escape leaves everything as it was. The first look at a new order takes a few seconds, as the steps are compiled that way. A step stays in its own solid, and what is still flat stays before the step that makes it a solid. The first shape of a solid and an `if` or a loop can't be moved, nor can steps in braces.
+
+**Remove a step.** Point at a step and click its bin to take it out of the code. ⌘Z brings it back.
+
+A step on lines of its own takes along the comment at its end, and the comment lines right above it. The rest of your code stays as it is written. When a comment is in the way, such as one over several lines, the viewer says so and changes nothing.
+
 ### Picking edges in the viewer
 
 Writing an edge rule by hand is fiddly, so let the viewer write it. Put the caret in a `.fillet(…)` or `.chamfer(…)` call, then ⌥-click (Option-click) the model: on an edge, that edge; inside a face, the edges round it. ⇧⌥-click adds more to the same rule. The call's `edges:` is replaced with the shortest rule that takes exactly those edges, and they're drawn in orange on the model; ⌘S saves it. With the caret anywhere else nothing is written.

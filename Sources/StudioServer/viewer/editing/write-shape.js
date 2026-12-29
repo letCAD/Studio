@@ -50,18 +50,22 @@ export async function writeShape(path, asked) {
   return problem;
 }
 
-// The steps that the eyes in the list turned off become comments, and those turned on again code: one step of the history.
-// writing: called just before, once what is typed is saved. Gives what is wrong, or nothing
-export async function keepSteps(asked, writing) {
+// The steps that the eyes in the list turned off become comments, and those turned on again code
+export const keepSteps = (asked, writing) => writeSteps('/steps/off', asked, writing);
+export const removeStep = (asked, writing) => writeSteps('/steps/remove', asked, writing);
+export const moveStep = (asked, writing) => writeSteps('/steps/move', asked, writing);
+
+// One step of the history. writing: called just before, once what is typed is saved. Gives what is wrong, or nothing
+async function writeSteps(path, asked, writing) {
   let problem;
   page.queue = page.queue
     .then(async () => {
       if ((problem = await saveAll())) return;
       writing();
-      const reply = await post('/steps/off', asked);
+      const reply = await post(path, asked);
       if (!reply.ok) {
         expectNothing();
-        problem = reply.status === 409 ? await reply.text() : 'Restart the viewer to keep it';
+        problem = reply.status === 409 ? await reply.text() : 'Restart the viewer to change the steps';
         return;
       }
       const { edits, file, find } = await reply.json();

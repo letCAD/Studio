@@ -145,12 +145,18 @@
   background: none;
   box-shadow: none;
 }
-/* its eye, left of the arrow: only while it is pointed at, or when the step is off */
-.steps li > .eye {
+/* what can be done with it, left of the arrow: its eye, and to remove it. Only while it is pointed at, or when it is off */
+.steps .acts {
   position: absolute;
   z-index: 1;
   right: 0;
   top: 0;
+  display: flex;
+}
+.steps .fold ~ .acts {
+  right: 26px;
+}
+.steps .acts button {
   display: grid;
   place-items: center;
   width: 26px;
@@ -162,16 +168,16 @@
   box-shadow: none;
   color: var(--text);
 }
-.steps .fold ~ .eye {
-  right: 26px;
-}
-.steps .eye:not(:hover, :focus-visible) {
+.steps .acts button:not(:hover, :focus-visible) {
   opacity: 0.7;
 }
-.steps .eye:hover {
+.steps .acts button:hover {
   background: light-dark(#e4e4e7, #3f3f46);
 }
-.steps .eye svg {
+.steps .acts .remove:hover {
+  color: var(--bad);
+}
+.steps .acts svg {
   width: 15px;
   height: 15px;
   fill: none;
@@ -180,27 +186,62 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.steps .remove svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.3;
+}
 .steps .eye[aria-pressed='true'] .slash {
   display: none;
 }
-.steps .step:has(+ .eye) {
-  padding-right: 28px;
+.steps .step:has(+ .acts) {
+  padding-right: calc(var(--acts) * 26px + 2px);
 }
-.steps .fold + .step:has(+ .eye) {
-  padding-right: 54px;
+.steps .fold + .step:has(+ .acts) {
+  padding-right: calc(var(--acts) * 26px + 28px);
 }
 @media (hover: hover) {
-  .steps li:not(:hover, :focus-within) > .eye[aria-pressed='true'],
-  .steps li:has(ol :hover) > .eye[aria-pressed='true'] {
+  .steps li:not(:hover, :focus-within) > .acts > :not([aria-pressed='false']),
+  .steps li:has(ol :hover) > .acts > :not([aria-pressed='false']),
+  .steps.dragging .acts {
     opacity: 0;
     pointer-events: none;
   }
-  .steps li:not(:hover, :focus-within) > .step:has(+ .eye[aria-pressed='true']) {
+  .steps li:not(:hover, :focus-within) > .step:has(+ .acts) {
     padding-right: 6px;
   }
-  .steps li:not(:hover, :focus-within) > .fold + .step:has(+ .eye[aria-pressed='true']) {
+  .steps li:not(:hover, :focus-within) > .fold + .step:has(+ .acts) {
     padding-right: 28px;
   }
+  .steps li:not(:hover, :focus-within) > .step:has(+ .acts > [aria-pressed='false']) {
+    padding-right: 28px;
+  }
+  .steps li:not(:hover, :focus-within) > .fold + .step:has(+ .acts > [aria-pressed='false']) {
+    padding-right: 54px;
+  }
+}
+/* dragged to another place, which the line shows */
+.steps.dragging,
+.steps.dragging .step {
+  cursor: grabbing;
+}
+.steps .dragged {
+  opacity: 0.4;
+}
+.steps .drop::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset: auto 4px -1px 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.steps .step.moved {
+  background: var(--accent-soft);
+  outline: 1px dashed var(--accent);
+  outline-offset: -1px;
 }
 .steps .step.off :is(svg, b, code) {
   opacity: 0.42;
@@ -212,18 +253,18 @@
   .steps .step {
     min-height: 44px;
   }
-  .steps :is(.fold, li > .eye) {
+  .steps :is(.fold, .acts button) {
     width: 44px;
     height: 44px;
   }
-  .steps .fold ~ .eye {
+  .steps .fold ~ .acts {
     right: 44px;
   }
-  .steps .step:has(+ .eye) {
-    padding-right: 46px;
+  .steps .step:has(+ .acts) {
+    padding-right: calc(var(--acts) * 44px + 2px);
   }
-  .steps .fold + .step:has(+ .eye) {
-    padding-right: 90px;
+  .steps .fold + .step:has(+ .acts) {
+    padding-right: calc(var(--acts) * 44px + 46px);
   }
 }
 /* over the line's own mark, which a click leaves on one line */

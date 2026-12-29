@@ -34,7 +34,7 @@ public enum StepBack {
         // the compiled copy collects the solids itself, which Swift doesn't do in a body with these
         guard !clean.slice(utf16: open, close).contains(/\b(?:func|struct|class|enum|guard)\b/),
               steps.allSatisfy({ $0.from > open && $0.to < close && !($0.kind == "logic" && clean.slice(utf16: $0.from, $0.to).contains(/\breturn\b/)) }) else { return nil }
-        return Body(owner: owner, file: file, open: open, close: close, steps: StepOff.marked(steps), text: text)
+        return Body(owner: owner, file: file, open: open, close: close, steps: StepMove.marked(StepOff.marked(steps)), text: text)
     }
 
     private static func bodies(_ text: String) -> [(owner: String, open: Int, close: Int)] {

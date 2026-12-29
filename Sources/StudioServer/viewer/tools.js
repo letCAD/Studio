@@ -13,7 +13,18 @@ import { editor, unsavedFiles } from './code/editor.js';
 import { libraryCodeOf, showInside } from './code/library-code.js';
 import { editPlace } from './code/number-field.js';
 import { placeOf } from './code/numbers.js';
-import { ahead, backToNow, stepMarks, steppedAt, stepsRead, stepTo, turnStep } from './code/step-back.js';
+import {
+  ahead,
+  backToNow,
+  stepMarks,
+  stepOrder,
+  steppedAt,
+  stepsRead,
+  stepTo,
+  takeOut,
+  tryMove,
+  turnStep,
+} from './code/step-back.js';
 import { stepping } from './code/steps.js';
 import { repeating } from './editing/copy.js';
 import { picking } from './editing/edge-rule.js';
@@ -493,6 +504,9 @@ export const codeSteps = stepping({
   opened: () => ahead(),
   step: (owner, n) => stepTo(owner, n),
   eye: (owner, n) => turnStep(owner, n),
+  remove: (owner, n) => takeOut(owner, n),
+  move: (owner, from, to) => tryMove(owner, from, to),
+  order: owner => stepOrder(owner),
   sketch: (step, rules) => flatSketch.openStep(step, rules),
   solid: () => flatSketch.close(),
   marks: owner => stepMarks(owner),

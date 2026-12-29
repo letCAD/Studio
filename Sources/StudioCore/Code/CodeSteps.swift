@@ -17,6 +17,8 @@ public enum CodeSteps {
         public var steps: [Step]
         public var switches = false  // the part can be shown without it, see StepOff
         public var off = false  // it is commented out in the code, by the eye in the list
+        public var removes = false  // it can be taken out of the code, see StepMove
+        public var moves: [Int]?  // the first and the last place it can go to, among the steps of the body
         public var isSketch = false  // it is flat still: an outline, or a change to one
         public var sketch: StepSketch.Place?  // how it is asked for then
     }
