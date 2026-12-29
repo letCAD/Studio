@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "lineLength": 160,
+  "indentation": { "spaces": 4 },
+  "respectsExistingLineBreaks": true,
+  "lineBreakBeforeEachArgument": false,
+  "rules": {
+    "OneVariableDeclarationPerLine": false,
+    "UseTripleSlashForDocumentationComments": false,
+    "OrderedImports": false,
+    "NeverUseImplicitlyUnwrappedOptionals": false,
+    "ReplaceForEachWithForLoop": false
+  }
+}

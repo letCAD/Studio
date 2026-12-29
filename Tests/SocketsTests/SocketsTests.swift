@@ -170,6 +170,14 @@ import Testing
         #expect(start.duration(to: .now) < .seconds(5))
     }
 
+    @Test func aReplyCanBeStoppedBeforeItIsAskedFor() async throws {
+        for _ in 0..<200 {
+            let task = Task { try await asking(18817).write([.init(.user, "a lid")]) { _, _ in } }
+            task.cancel()
+            await #expect(throws: (any Error).self) { try await task.value }
+        }
+    }
+
     private final class Asked: @unchecked Sendable {
         private let lock = NSLock()
         private var all: [String] = []

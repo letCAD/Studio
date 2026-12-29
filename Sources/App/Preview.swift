@@ -3,7 +3,7 @@ import Metal
 import SceneKit
 
 // The instant preview in Metal: each part a box whose fragment shader marches a ray through the signed distance
-// function that Code2CADCore's SketchShader makes of the part, the same one the browser draws with WebGL.
+// function that Code2CADCore's PreviewShader makes of the part, the same one the browser draws with WebGL.
 // The parts are measured in the model's millimetres, Z up; the box's own node puts them where SceneKit shows them.
 @MainActor
 final class Preview {
@@ -34,14 +34,14 @@ final class Preview {
 
     // the parts it draws; the rest, raw shapes and parts that can't compile, keep their meshes
     @discardableResult
-    func show(_ tree: SketchTree?, device: MTLDevice?, model: SCNNode, pixels: CGFloat, colors: [String: Int], hidden: Set<String>, cut: SIMD4<Float>?) -> Set<String> {
+    func show(_ tree: PreviewTree?, device: MTLDevice?, model: SCNNode, pixels: CGFloat, colors: [String: Int], hidden: Set<String>, cut: SIMD4<Float>?) -> Set<String> {
         var names: Set<String> = []
         for piece in pieces.values { piece.node.isHidden = true }
         guard let tree, let device else { shown = []; return [] }
         let toWorld = model.simdWorldTransform
         for part in tree.parts ?? [] {
             guard part.opaque != true, let b = part.bounds, b.count == 6 else { continue }
-            let compiled = SketchShader.compile(part.node, for: .metal)
+            let compiled = PreviewShader.compile(part.node, for: .metal)
             guard let library = library(compiled.source, device) else { continue }
             names.insert(part.name)
             let piece = self.piece(part.name)

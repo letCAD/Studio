@@ -1,5 +1,5 @@
 // Holes and cutouts made on the model: a mode in which a click on a surface places one, a drag moves it, and Apply writes it in the
-// code of the part it is on, as `.cut(on: .front) { Circle(d: 5).at(x: 10) }` (Code2CADCore's HoleStep). Until the model
+// code of the part it is on, as `.cut(on: .front) { Circle(d: 5).at(x: 10) }` (Code2CADCore's HoleEdit). Until the model
 // is built with it, the page only draws its outline.
 import * as THREE from 'three';
 

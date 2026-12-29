@@ -715,6 +715,6 @@ enum Running {
 // a preview to show, numbered so the view redraws only for a new one
 struct Sketch: Equatable {
     let id: Int
-    let tree: SketchTree
+    let tree: PreviewTree
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 }

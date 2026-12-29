@@ -52,8 +52,8 @@ let package = Package(
         letcad,
     ] + parser,
     targets: [
-        // reads the project's comments and code2cad.json, and writes the package that runs it. Its Viewer folder is what
-        // both viewers show, worked out once: the browser page asks the server for it, the Mac app calls it directly
+        // reads the project's comments and code2cad.json, and writes the package that runs it. What both viewers
+        // show is worked out here once: the browser page asks the server for it, the Mac app calls it directly
         .target(name: "Code2CADCore", dependencies: zip),
         // the quick clash check, on the parts' meshes: always optimized, since a project builds this package for debugging.
         // Unsafe flags are allowed as projects depend on this package by its path

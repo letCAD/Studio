@@ -32,6 +32,34 @@ The addresses `/preview/` and `/out/` are the server's, for models it built, so 
 
 To add something, put it in the file of its area, or in a new file there with a first line that says what it does. A tool is a function that is given what it needs and returns what can be done with it; make it in `tools.js`.
 
+## The server
+
+It is in `Sources/Code2CAD`, with what it shares with the Mac app and `letcad` in `Sources/Code2CADCore`. Both have the page's areas as folders: `Model/`, `Code/`, `Editing/`, `Preview/`, `Building/`, `Testing/` and `Asking/`. Two more are `Server/`, the only one that knows about the web, and `System/`, for what differs between a Mac and Linux.
+
+A request goes through these files:
+
+- `Server/Server.swift` listens, and makes the types below once.
+- `Server/HTTP.swift` reads a request and writes an answer.
+- `Server/Router.swift` finds the function for its path. The list of paths is in `Server/Requests.swift`.
+- `Server/ModelRequests.swift`, `EditRequests.swift` and the others have one short function per path. It reads what was asked, asks one of the types below, and makes the answer.
+
+| Type | What it does |
+| --- | --- |
+| `Builder` | Builds the model: which code and sizes, the draft, the exact model, what is shown |
+| `Compiler`, `Programs` | Compile the model's code, and run the programs that come out |
+| `ModelCode` | The model's files, as they are now |
+| `GitChanges` | What differs from the last commit |
+| `Previewer` | The instant preview |
+| `ChangeFinder` | Which surfaces a size moves |
+| `CodeWriter` | Writes in the model's files, only where they still say what the page read |
+| `ShapeEditor`, `PartEditor`, `EdgePicker` | Chamfers, holes, sketches, push and pull; adding, copying and moving parts; which edges a click means |
+| `CodeHelp` | Colours, completion and steps of the code |
+| `TestRunner`, `Asker`, `Opener` | Bending tests, parts described in words, opening another model |
+
+They run on one queue, so none needs a lock. What takes long runs in a process of its own or beside the queue, and comes back to it. To say no, they throw a `Refusal` with a reason and words for the person; `HTTP.swift` gives each reason its status.
+
+To add something the page can ask for, add its path to `Requests.swift`, a function to the file of its area, and what it does to one of these types.
+
 ## Words
 
 One word for each thing, in the page and in the code.
@@ -63,4 +91,4 @@ npm run format
 
 The types are in comments, `/** @type {string | undefined} */`, and TypeScript only reads them. `types.d.ts` has what the browser's own types are too strict about. GitHub runs the same check on each pull request.
 
-The Swift code has `swift build` and `swift test`.
+The Swift code has `swift build` and `swift test`. The server's new files are formatted with `swift format -i <file>`, which reads `.swift-format`.

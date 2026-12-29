@@ -1,6 +1,6 @@
 // Faces pulled out or pushed in on the model: a mode in which a click takes a face, and its arrow or the face itself is dragged.
 // What moves it is a number: a size with a name, changed as its slider or its arrow would, or one written in the code. Or the face
-// goes alone, and letting go adds an `.extrude` or a `.cut` with its outline to the code of the part (Code2CADCore's PullStep).
+// goes alone, and letting go adds an `.extrude` or a `.cut` with its outline to the code of the part (Code2CADCore's PushPullEdit).
 import * as THREE from 'three';
 import { covers } from '../instant-preview/size-labels.js';
 import { describe } from './face.js';
@@ -9,7 +9,7 @@ const least = 0.12; // mm a face goes for one more of a number: less, and pullin
 const alone = 'alone';
 
 // ctx: { knows(), camera, renderer, controls, scene, redraw, pieces(), owner(part), twins(part), hit(e), keepsEnter(e), entered(), face(piece, triangle), axes(piece, look),
-//        sizing: { model(), state(), find(key, next), busy(), pulls(key), pull(item) }, made(piece, at) gives the line that made it, look(asked) gives PullStep's answer or a text,
+//        sizing: { model(), state(), find(key, next), busy(), pulls(key), pull(item) }, made(piece, at) gives the line that made it, look(asked) gives PushPullEdit's answer or a text,
 //        write(number) as pull, apply(owner, face) gives what is wrong or nothing }
 export function pushing(ctx) {
   const canvas = ctx.renderer.domElement,

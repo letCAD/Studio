@@ -302,13 +302,13 @@ final class Engine: ObservableObject {
     }
 
     // the instant preview: the model's LetCAD tree for these sizes, described without OpenCascade, see Workspace.sketch
-    enum SketchResult { case tree(SketchTree), none, notNow }
+    enum SketchResult { case tree(PreviewTree), none, notNow }
 
     // drafts: the files typed in and not saved, shown too when only numbers changed in them
     func sketch(_ values: [String: Double], drafts: [String: String]) async -> SketchResult {
         struct Asked: Encodable { let values: [String: Double]; let drafts: [String: String] }
         guard let (status, data) = await send("/sketch", Asked(values: values, drafts: drafts)), status == 200,
-              let tree = try? JSONDecoder().decode(SketchTree.self, from: data) else { return .notNow }
+              let tree = try? JSONDecoder().decode(PreviewTree.self, from: data) else { return .notNow }
         return tree.none == true ? .none : .tree(tree)
     }
 

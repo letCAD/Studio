@@ -280,7 +280,7 @@ const rough = shape =>
     v => Math.abs(v * 100 - Math.round(v * 100)) > 0.01,
   );
 
-// One face of a part, in its code's own axes, as the server's PullStep.Face without `by`, or a text that says why letCAD has no words for it.
+// One face of a part, in its code's own axes, as the server's PushPullEdit.Face without `by`, or a text that says why letCAD has no words for it.
 // faces: the part's flat ones, [{ normal, positions, area }], the first is the one meant. box: { min, max } of the part
 export function describe(faces, box) {
   const seen = faces.map(({ normal, positions }) => {

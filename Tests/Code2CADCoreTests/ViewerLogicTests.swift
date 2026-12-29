@@ -371,9 +371,9 @@ private let model = """
     let tree = #"{"op":"subtract","a":{"op":"box","size":[10,20,5],"round":[0,0,0]},"b":{"op":"place","m":[1,0,0,2,0,1,0,0,0,0,1,1],"child":{"op":"cylinder","r":2,"h":10,"round":[0,0,0]}}}"#
 
     @Test func glslAsTheBrowserHadIt() throws {
-        let compiled = SketchShader.compile(try JSONDecoder().decode(SketchNode.self, from: Data(tree.utf8)))
+        let compiled = PreviewShader.compile(try JSONDecoder().decode(PreviewNode.self, from: Data(tree.utf8)))
         for empty in [#"{"op":"extrude","points":[],"h":5}"#, #"{"op":"revolve","points":[]}"#, #"{"op":"loft","z":[0,5],"sections":[[],[]]}"#] {
-            let nothing = SketchShader.compile(try JSONDecoder().decode(SketchNode.self, from: Data(empty.utf8)))
+            let nothing = PreviewShader.compile(try JSONDecoder().decode(PreviewNode.self, from: Data(empty.utf8)))
             #expect(nothing.numbers.allSatisfy(\.isFinite) && nothing.source.contains("return 1e5;"))
         }
         #expect(compiled.source == "float n1(vec3 p) {\n  return sdBox(xf(0, p), vec3(U[3].x, U[3].y, U[3].z), vec3(U[3].w, U[4].x, U[4].y));\n}\n"
@@ -383,9 +383,9 @@ private let model = """
     }
 
     @Test func metalReadsTheSameNumbers() throws {
-        let node = try JSONDecoder().decode(SketchNode.self, from: Data(tree.utf8))
-        let metal = SketchShader.compile(node, for: .metal)
-        #expect(metal.numbers == SketchShader.compile(node).numbers)
+        let node = try JSONDecoder().decode(PreviewNode.self, from: Data(tree.utf8))
+        let metal = PreviewShader.compile(node, for: .metal)
+        #expect(metal.numbers == PreviewShader.compile(node).numbers)
         #expect(metal.source.contains("float n0(float3 p, constant float4* U) {\n  float d = n1(p, U); return d > 0.5 ? d : max(d, -n3(p, U));\n}"))
         #expect(metal.source.contains("sdBox(xf(U, 0, p), float3(U[3].x, U[3].y, U[3].z)"))
         #expect(metal.source.hasSuffix("float shape(float3 p, constant float4* U) { return n0(p, U); }"))
@@ -405,16 +405,16 @@ private let model = """
 @Suite struct TwistedShaderTests {
     @Test func aTwistIsTurnedBackToTheOutline() throws {
         let tree = #"{"op":"extrude","points":[-5,-1,5,-1,5,1,-5,1],"h":20,"degrees":90,"scale":0.5}"#
-        let node = try JSONDecoder().decode(SketchNode.self, from: Data(tree.utf8))
-        let compiled = SketchShader.compile(node)
+        let node = try JSONDecoder().decode(PreviewNode.self, from: Data(tree.utf8))
+        let compiled = PreviewShader.compile(node)
         #expect(compiled.source.contains("cos(") && compiled.source.contains("sdOutline("))
         #expect(compiled.numbers.contains { abs($0 - .pi / 2) < 1e-6 })
-        #expect(SketchShader.compile(node, for: .metal).numbers == compiled.numbers)
+        #expect(PreviewShader.compile(node, for: .metal).numbers == compiled.numbers)
         // only a size changed: the same shader with other numbers
-        let more = try JSONDecoder().decode(SketchNode.self, from: Data(tree.replacingOccurrences(of: "90", with: "45").utf8))
-        #expect(SketchShader.compile(more).source == compiled.source && SketchShader.compile(more) != compiled)
+        let more = try JSONDecoder().decode(PreviewNode.self, from: Data(tree.replacingOccurrences(of: "90", with: "45").utf8))
+        #expect(PreviewShader.compile(more).source == compiled.source && PreviewShader.compile(more) != compiled)
         // and a straight one stays as it was
-        let straight = try JSONDecoder().decode(SketchNode.self, from: Data(#"{"op":"extrude","points":[-5,-1,5,-1,5,1],"h":20}"#.utf8))
-        #expect(!SketchShader.compile(straight).source.contains("cos("))
+        let straight = try JSONDecoder().decode(PreviewNode.self, from: Data(#"{"op":"extrude","points":[-5,-1,5,-1,5,1],"h":20}"#.utf8))
+        #expect(!PreviewShader.compile(straight).source.contains("cos("))
     }
 }
