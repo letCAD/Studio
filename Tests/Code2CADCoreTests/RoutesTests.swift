@@ -1,10 +1,14 @@
 import Foundation
 import Testing
 
-// Swift takes the first case that matches and says nothing: a path used twice in a server's switch sends one ask to the other's code
-@Test(arguments: ["Code2CAD/Server/Server.swift", "Command/StartPage.swift"]) func eachPathIsAnsweredOnce(_ file: String) throws {
-    let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources")
-    let routes = try String(contentsOf: sources.appendingPathComponent(file), encoding: .utf8).matches(of: /case \(("[A-Z]+", "[^"]+")\)/).map { String($0.1) }
-    #expect(!routes.isEmpty)
+// Swift takes the first case that matches and says nothing, so a path used twice sends one ask to the other's code. The
+// viewer's server has a dictionary, which stops the program when a path is there twice
+@Test(arguments: [("Code2CAD/Server/Requests.swift", #""([A-Z]+ /[^"]*)": \."#), ("Command/StartPage.swift", #"case \(("[A-Z]+", "[^"]+")\)"#)])
+func eachPathIsAnsweredOnce(_ file: String, _ route: String) throws {
+    let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(
+        "Sources")
+    let text = try String(contentsOf: sources.appendingPathComponent(file), encoding: .utf8)
+    let routes = text.matches(of: try Regex<(Substring, Substring)>(route)).map { String($0.output.1) }
+    #expect(routes.count > 5)
     #expect(Dictionary(grouping: routes) { $0 }.filter { $1.count > 1 }.keys.sorted() == [])
 }

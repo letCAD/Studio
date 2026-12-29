@@ -1,8 +1,5 @@
 import Code2CADCore
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 import OCCTSwift
 
 // The generated runner: `build <folder> [--params file] [--draft [--then folder] [--beside folder]] [--quick] [--defaults file] [--numbers file]`, `view [port]` or `sketch`, in the project folder
@@ -46,7 +43,7 @@ func run<D: Design>(_ design: D.Type, _ place: Project, code2cad: URL, arguments
             let asked = arguments.dropFirst().first.flatMap(UInt16.init) ?? 8787
             let port = keeps ? asked : viewerPort(for: place, from: asked)
             if port != asked { print("Port \(asked) shows another model, this one is on \(port)") }
-            try Server<D>(project: place, code2cad: code2cad, ready: ready, last: last, compiled: compiled, open: open, port: port, keeps: keeps).run()
+            try Server(project: place, code2cad: code2cad, ready: ready, last: last, compiled: compiled, open: open, port: port, keeps: keeps).run()
         case "build":
             Messenger.setDefaultTraceLevel(.warning)
             let out = URL(fileURLWithPath: arguments.dropFirst().first ?? "out")
@@ -215,46 +212,3 @@ private func pick<D: Design>(_ design: D.Type) -> Never {
     }
     exit(0)
 }
-
-// The port to show the model on: the one asked for when it's free or already shows this model (the server then
-// just opens it), otherwise the next one that is, so `c2c` in another model doesn't open the one already running
-func viewerPort(for project: Project, from asked: UInt16) -> UInt16 {
-    let folder = project.folder.standardizedFileURL.path
-    var port = asked
-    while port < asked &+ 20 {
-        switch portUse(port) {
-        case .free: return port
-        case .model(let other) where other == folder: return port
-        default: port += 1
-        }
-    }
-    return asked
-}
-
-enum PortUse: Equatable {
-    case free
-    case model(String)  // a code2CAD viewer, showing the model in this folder
-    case other  // something else: the start page, another server
-}
-
-// asks the viewer that may be running there which model it shows
-func portUse(_ port: UInt16) -> PortUse {
-    guard let url = URL(string: "http://localhost:\(port)/folders") else { return .other }
-    let answer = Answer()
-    let done = DispatchSemaphore(value: 0)
-    URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 2)) { data, _, error in
-        if let error = error as? URLError, error.code == .cannotConnectToHost {
-            answer.use = .free
-        } else if let data, let folders = try? JSONDecoder().decode(Shown.self, from: data) {
-            answer.use = .model(URL(fileURLWithPath: folders.current).standardizedFileURL.path)
-        }
-        done.signal()
-    }.resume()
-    done.wait()
-    return answer.use
-}
-
-private struct Shown: Decodable { let current: String }
-
-// set once by the request, read after it has finished
-private final class Answer: @unchecked Sendable { var use = PortUse.other }
