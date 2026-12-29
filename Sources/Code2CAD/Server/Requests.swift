@@ -62,26 +62,14 @@ struct Requests {
             "POST /delete": .later(delete),
             "POST /reference": .later(reference),
 
-            "GET /simulation": .now(simulation),
-            "POST /simulation": .now(saveSimulation),
-            "POST /simulate": .now(simulate),
-            "POST /simulate/stop": .now(stopSimulating),
-            "POST /simulation/install": .now(install),
-            "POST /simulation/install/stop": .now(stopInstalling),
-
             "GET /folders": .now(folders),
             "GET /file": .now(file),
-            "GET /recent": .now(recent),
             "GET /thumbnail": .later(thumbnail),
-            "POST /open": .later(open),
-            "POST /open/start": .now(openStart),
-            "POST /open/choose": .later(chooseFolder),
-            "POST /reveal": .now(reveal),
         ]
     }
 
-    // left out behind a site, see WebAddress. The page then shows no Ask
-    var askRoutes: [String: Route] {
+    // Left out behind a site, see WebAddress: what needs a person's own computer. The page then shows no Ask, Tests or Open
+    var localRoutes: [String: Route] {
         [
             "GET /ask": .later(askPage),
             "POST /ask": .now(ask),
@@ -89,6 +77,19 @@ struct Requests {
             "POST /ask/clear": .now(clearAsking),
             "POST /ask/settings": .later(askSettings),
             "GET /ask/models": .later(askModels),
+
+            "GET /simulation": .now(simulation),
+            "POST /simulation": .now(saveSimulation),
+            "POST /simulate": .now(simulate),
+            "POST /simulate/stop": .now(stopSimulating),
+            "POST /simulation/install": .now(install),
+            "POST /simulation/install/stop": .now(stopInstalling),
+
+            "GET /recent": .now(recent),
+            "POST /open": .later(open),
+            "POST /open/start": .now(openStart),
+            "POST /open/choose": .later(chooseFolder),
+            "POST /reveal": .now(reveal),
         ]
     }
 

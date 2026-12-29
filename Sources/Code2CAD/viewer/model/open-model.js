@@ -153,7 +153,7 @@ $('open-start').onclick = async () => {
 let askingFolder = false;
 export async function chooseFolder() {
   showOpenMenu(false);
-  if (page.switching || askingFolder) return;
+  if ($('open').hidden || page.switching || askingFolder) return;
   askingFolder = true;
   const reply = await post('/open/choose', {}).catch(() => undefined);
   askingFolder = false;
@@ -169,6 +169,11 @@ export async function chooseFolder() {
   if (path) switchTo({ path: path.replace(/(.)\/$/, '$1'), name: path.split('/').filter(Boolean).pop() ?? '/' });
 }
 $('open-folder').onclick = chooseFolder;
+// on a website there is only this model
+fetch('/recent').then(
+  reply => ($('open').hidden = reply.status === 404),
+  () => {},
+);
 
 // the page follows the viewer on its port again, showing the same model or a new one
 function stayOnPage() {

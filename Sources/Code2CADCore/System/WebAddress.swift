@@ -12,7 +12,8 @@ public struct WebAddress: Sendable {
         self.site = site.flatMap { $0.isEmpty ? nil : $0.lowercased() }
     }
 
-    // whether it is behind a site. Ask is left out there: a visitor's own key would be on a machine whoever knows its name can use
+    // Whether it is behind a site. Ask is left out there, as a visitor's own key would be on a machine whoever knows its
+    // name can use, and so are the tests, whose programs aren't on it, and opening other folders
     public var isPublic: Bool { site != nil }
 
     // where to listen

@@ -96,6 +96,9 @@ h1 {
   padding: 0 9px;
   font-size: 12.5px;
 }
+#open[hidden] {
+  display: none;
+}
 #open svg {
   width: 14px;
   height: 14px;

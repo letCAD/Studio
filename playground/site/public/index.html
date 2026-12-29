@@ -2,14 +2,15 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>letCAD playground, trial</title>
+<title>letCAD playground</title>
+<meta name="description" content="Open an example of letCAD Studio in your browser: drag the model or type the Swift code, and each follows the other">
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; height: 100dvh; display: flex; flex-direction: column; font: 15px/1.5 system-ui, sans-serif; color: #e8e8ea; background: #1c1d22; }
   header { padding: 10px 16px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
   h1 { font-size: 15px; margin: 0; }
   a { color: #f2b500; }
-  #status { color: #a5a6ad; }
+  #status { color: #a5a6ad; flex: 1; }
   main { flex: 1; min-height: 0; overflow: auto; }
   iframe { display: block; width: 100%; height: 100%; border: 0; }
   ul { list-style: none; margin: 0; padding: 8px 16px 24px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
@@ -20,9 +21,10 @@
   img { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; margin-bottom: 8px; }
 </style>
 <header>
-  <h1>letCAD playground, trial</h1>
-  <a href="/" hidden>All examples</a>
-  <span id="status" role="status">Open an example to edit it</span>
+  <h1>letCAD playground</h1>
+  <a id="back" href="/" hidden>All examples</a>
+  <span id="status" role="status">Open an example, then drag the model or type the code: each follows the other</span>
+  <a href="https://github.com/letCAD/Studio#install">Get letCAD Studio</a>
 </header>
 <main><ul></ul></main>
 <script type="module">
@@ -52,17 +54,20 @@
     }
     // it is theirs alone, so it stops when they leave
     addEventListener('pagehide', () => navigator.sendBeacon('/api/stop', reply.machine));
-    document.querySelector('a').hidden = false;
+    document.querySelector('#back').hidden = false;
     const frame = document.createElement('iframe');
     frame.title = `${title(example)} in letCAD Studio`;
-    frame.onload = () => {
-      status.textContent = `${title(example)}: machine ${seconds(reply.times.machine)}, model ${seconds(reply.times.model)}, page ${seconds(performance.now() - began)}. It stops after ${reply.minutes} minutes.`;
-    };
+    console.log(`Machine ${seconds(reply.times.machine)}, model ${seconds(reply.times.model)}`);
+    status.textContent = `${title(example)} is yours for ${reply.minutes} minutes. Changes aren't kept`;
+    setTimeout(() => {
+      status.textContent = `The ${reply.minutes} minutes are over. Open an example again, or install Studio to keep your models`;
+      frame.remove();
+    }, reply.minutes * 60_000 - reply.times.model);
     frame.src = reply.url;
     document.querySelector('main').replaceChildren(frame);
   }
 
-  for (const example of await (await fetch('examples.json')).json()) {
+  for (const example of (await (await fetch('machine.json')).json()).examples) {
     const button = document.createElement('button');
     const picture = Object.assign(document.createElement('img'), { src: `examples/${example}.png`, alt: '', loading: 'lazy' });
     button.append(picture, title(example));

@@ -9,6 +9,8 @@
 Drag the model or type the code, and each follows the other.<br>
 The live viewer and Mac app for [letCAD](https://github.com/letCAD/letCAD).
 
+**[Try it in your browser](https://letcad-playground.vercel.app)**, with nothing to install
+
 [![CI](https://github.com/letCAD/Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/letCAD/Studio/actions/workflows/ci.yml)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-1c1d22?logo=apple&logoColor=white)
@@ -118,7 +120,9 @@ It builds the `letcad` command and the app of the last release, and prints how t
 
 ## Try it
 
-Open **letCAD Studio**, or run `letcad` in a new terminal window, and choose an example or press New. An example opens as a copy, saved with your new projects in `~/letCAD-Projects`.
+To look around first, open an example in the [playground](https://letcad-playground.vercel.app). It runs Studio on a machine of your own for 10 minutes, and doesn't keep your changes.
+
+Once it's installed, open **letCAD Studio**, or run `letcad` in a new terminal window, and choose an example or press New. An example opens as a copy, saved with your new projects in `~/letCAD-Projects`.
 
 The first time may take some seconds, while it compiles. `cube` is the smallest model to start from, `cube-in-box` the smallest with two parts, `bottle` shows most of what letCAD can do.
 
