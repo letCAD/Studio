@@ -1876,6 +1876,13 @@ final class Server<D: Design>: @unchecked Sendable {
         case ("GET", "/view"):
             // what the page shows beside the model, worked out in Code2CADCore as the Mac app does
             send(connection, 200, "application/json", (try? JSONEncoder().encode(viewState())) ?? Data())
+        case ("POST", "/steps"):
+            // what each part's code does, step by step; with the code as it is typed, which the files don't have yet
+            guard let asked = try? JSONDecoder().decode(StepsRequest.self, from: body) else { return send(connection, 400, "text/plain", Data("bad request".utf8)) }
+            var texts = asked.typed.filter { code[$0.key] != nil }
+            for name in code.keys where name.hasSuffix(".swift") && texts[name] == nil { texts[name] = try? String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8) }
+            let layers = (shownReport()?.layers ?? []).map { (label: $0.label, file: $0.file, find: $0.find) }
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(CodeSteps.parts(texts: texts, layers: layers))) ?? Data())
         case ("GET", "/fits"):
             let gap = URLComponents(string: request[1])?.queryItems?.first { $0.name == "gap" }?.value.flatMap(Double.init)
             guard let clearance = shownReport()?.clearance else { return send(connection, 200, "application/json", Data("null".utf8)) }
@@ -2210,6 +2217,10 @@ private struct MaterialRequest: Decodable {
 
 private struct SimulationEdit: Decodable {
     let old, new: SimulationFile
+}
+
+private struct StepsRequest: Decodable {
+    let typed: [String: String]  // file: its text, for those with typing that isn't saved
 }
 
 private struct ColorsRequest: Decodable {

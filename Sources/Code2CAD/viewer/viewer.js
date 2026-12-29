@@ -20,6 +20,7 @@ import { exploding } from './explode.js';
 import { apart } from './apart.js';
 import { besides, crosses, repeating } from './copy.js';
 import { asking as askPanel } from './ask.js';
+import { stepping } from './steps.js';
 
 const $ = id => document.getElementById(id);
 
@@ -463,6 +464,7 @@ function select(name) {
   pointAt();
   drawSelection();
   offerInside(name);
+  codeSteps.part(pieces.find(p => p.name === name)?.group.label);
 }
 
 // ---- the code of a part that comes from letCAD's Parts library, such as HexNut's: read-only, in a tab beside the model's own files
@@ -704,7 +706,7 @@ const maker = madeBy({
   main: document.querySelector('main'), redraw, post: (...a) => post(...a), sizes: () => current(), names: () => sizeNames,
   line: (file, n) => drafts.has(file) ? undefined : code.get(file)?.split('\n')[n - 1],
   inside, showInside,
-  look(file, n) { const text = code.get(file)?.split('\n')[n - 1]; if (text !== undefined) { toggleCode(true); showCode(file, text.trim(), n - 1); } },
+  look(file, n) { const text = code.get(file)?.split('\n')[n - 1]; if (text !== undefined) { toggleCode(true); showCode(file, text.trim(), n - 1); codeSteps.line(file, n, pieces.find(p => p.name === selected)?.group.label); } },
 });
 
 // chamfers, roundings and hollows made by clicking the model: the call is written in the code of the part, one step of the undo history (see bevel.js)
@@ -810,6 +812,14 @@ const asker = askPanel({
   ready: () => { let problem; steps = steps.then(async () => { problem = await saveAll(); }).catch(() => { problem = "The builder isn't running"; }); return steps.then(() => problem); },
   show: file => { toggleCode(true); showProposed(file); }, hide: () => showProposed(),
   use: (id, edits, file) => useAnswer(id, edits, file), taken: id => history.undo.some(step => step.asked === id),
+});
+
+// the steps of a part's code, in its order, folded out under its row in the list of parts (see steps.js)
+const codeSteps = stepping({
+  rows: () => groups.filter(g => g.row), source: $('source'), post: (...a) => post(...a),
+  typed: () => Object.fromEntries([...drafts].map(([file, draft]) => [file, draft.text])),
+  text: file => drafts.get(file)?.text ?? code.get(file), shown: () => shownFile,
+  look(file, n) { toggleCode(true); showCode(file, (drafts.get(file)?.text ?? code.get(file)).split('\n')[n - 1].trim(), n - 1); },
 });
 
 // ---- the left panel: one thing at a time, chosen by its icon
@@ -2397,6 +2407,7 @@ async function loadView() {
   const reply = await fetch('/view').catch(() => undefined);
   if (!reply?.ok) return;
   view = await reply.json();
+  codeSteps.refresh();
   paintColors();  // also the sliders' colours
   filterSizes();
   mark();  // changed or not comes from the last commit
@@ -2738,6 +2749,7 @@ $('save-code').onclick = () => saveDraft();
 $('discard-code').onclick = () => {
   drafts.delete(shownFile);
   drawCode();
+  codeSteps.refresh();
   sketch(true);
   editor.focus({ preventScroll: true });
 };
@@ -3191,6 +3203,7 @@ function makeLayers(report) {
     }
   }
   $('layers').replaceChildren(Object.assign(document.createElement('h2'), { textContent: 'Parts' }), rows, fadeRow, addButton);
+  codeSteps.draw();
   drawIsolation();
   // views along an axis name a cube face, the first is the home button, the rest stay buttons
   cubeLabels = ['Right', 'Left', 'Top', 'Bottom', 'Front', 'Back'];
