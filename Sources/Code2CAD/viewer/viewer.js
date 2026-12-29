@@ -82,12 +82,22 @@ renderer.setAnimationLoop(now => {
   drawnAt = dirty ? now : 0;
   if (!dirty) return;
   dirty = false;
+  reach();
   renderer.render(scene, camera);
   sizeNames?.place();
   measure.place();
 });
 
 const corners = (box = bounds) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => new THREE.Vector3(...['x', 'y', 'z'].map((axis, n) => box[i >> n & 1 ? 'max' : 'min'][axis])));
+
+// What the camera draws goes from in front of the model to well behind it, however large it is or far it's zoomed out. The
+// start moves along, as from 1 mm to many metres there aren't enough steps of depth to tell close faces apart
+function reach() {
+  const size = bounds.getSize(new THREE.Vector3()).length(), gap = bounds.distanceToPoint(camera.position);
+  camera.near = Math.max((gap - size) / 2, 1);
+  camera.far = Math.max((gap + size) * 3, 3000);
+  camera.updateProjectionMatrix();
+}
 
 // how far away the whole model is in view from there, clear of the icons on the right
 function fitDistance(direction, box = bounds) {
