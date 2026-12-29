@@ -4,6 +4,7 @@ import { $, post } from '../helpers.js';
 import { showCode } from '../code/code-pane.js';
 import { unsavedFiles } from '../code/editor.js';
 import { editPlace } from '../code/number-field.js';
+import { currentSizes } from '../model/sizes.js';
 import { keepHistory } from '../editing/history.js';
 import { flatSketch } from '../tools.js';
 import { toggleCode } from '../view/panels.js';
@@ -17,6 +18,15 @@ export async function readSketch(sketch) {
   const reply = await post('/outline', asked).catch(() => undefined);
   if (reply?.ok) return reply.json();
   return { problem: reply?.status === 409 ? await reply.text() : 'Restart the viewer to add rules' };
+}
+
+// the sides of a flat step's sketch with the sizes shown, as { sketches, isMore, isOlder }, or { problem }
+export async function stepSketch(at) {
+  const typed = Object.fromEntries([...unsavedFiles].map(([file, draft]) => [file, draft.text]));
+  const reply = await post('/steps/sketch', { at, values: currentSizes(), typed }).catch(() => undefined);
+  if (reply?.ok) return reply.json();
+  if (!reply) return { problem: "The builder isn't running" };
+  return { problem: reply.status === 404 ? 'Restart the viewer to see its sketch' : await reply.text() };
 }
 
 // a rule for the sides picked on the sketch, written at the end of its rules; says what went wrong, if anything

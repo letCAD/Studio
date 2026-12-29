@@ -35,6 +35,7 @@ final class StepBuilder: @unchecked Sendable {
     private var failed: (code: SizeCode, problem: String)?
     private var compiling: (code: SizeCode, turn: Int, process: Process?, waiting: [@Sendable (Refusal?) -> Void])?
     private var current: (turn: Int, process: Process, done: Done)?
+    private var drawing: (turn: Int, process: Process, done: Drawn)?
     private var turns = 0
     private var kept: [(key: Key, folder: URL, answer: Answer)] = []  // built already, the last ones
 
@@ -49,7 +50,7 @@ final class StepBuilder: @unchecked Sendable {
         (self.queue, self.builder, self.folder, self.copy, self.code2cad) = (queue, builder, folder, copy, code2cad)
     }
 
-    var running: [Process] { [compiling?.process, current?.process].compactMap { $0 } }
+    var running: [Process] { [compiling?.process, current?.process, drawing?.process].compactMap { $0 } }
 
     private static let stopped = Refusal(.notNow, "stopped")
 
@@ -80,6 +81,7 @@ final class StepBuilder: @unchecked Sendable {
     func stop() {
         stopCompile()
         stopBuild()
+        stopDrawing()
     }
 
     // MARK: - its program
@@ -124,7 +126,8 @@ final class StepBuilder: @unchecked Sendable {
         let made = try AskPreview.copy(project, to: copy)
         let texts = made.texts(), all = ModelCode.texts(of: made)
         let code = SizeCode(eyes ? all.merging(StepOff.uncovered(texts)) { $1 } : all)
-        for (name, text) in StepBack.switching(texts, eyes: eyes, path: { project.sources.appendingPathComponent($0).path }) where text != texts[name] {
+        let marked = eyes ? StepSketch.marked(StepOff.uncovered(texts)) : texts
+        for (name, text) in StepBack.switching(marked, eyes: eyes, path: { project.sources.appendingPathComponent($0).path }) where text != texts[name] {
             try text.write(to: made.sources.appendingPathComponent(name), atomically: true, encoding: .utf8)
         }
         try StepBack.choosing.write(to: made.sources.appendingPathComponent(StepBack.choosingFile), atomically: true, encoding: .utf8)
@@ -228,6 +231,75 @@ final class StepBuilder: @unchecked Sendable {
     private func stopBuild() {
         guard let old = current else { return }
         current = nil
+        old.process.terminate()
+        old.done(.failure(Self.stopped))
+    }
+
+    // MARK: - the 2D sketch of a step
+
+    struct Sketch: Decodable {
+        let at: StepSketch.Place
+        let values: [String: Double]
+        let typed: [String: String]  // file: its text, for those with typing that isn't saved
+    }
+
+    struct Drawing: Encodable {
+        let sketches: [[StepSketch.Side]]  // more than one when it is another each time it is made
+        let isMore: Bool  // and there are others
+        let isOlder: Bool  // of the saved code: what is typed needs a compile
+    }
+    typealias Drawn = @Sendable (Result<Drawing, Refusal>) -> Void
+
+    func draw(_ asked: Sketch, _ done: @escaping Drawn) {
+        ready { [self] problem in
+            if let problem { return done(.failure(problem)) }
+            do { try drawNow(asked, done) } catch { done(.failure(error as? Refusal ?? .init(.broken, "\(error)"))) }
+        }
+    }
+
+    private func drawNow(_ asked: Sketch, _ done: @escaping Drawn) throws {
+        guard let made else { throw Refusal(.notNow, "compiling") }
+        if let why = made.noEyes { throw Refusal(.impossible, "The sketches of this model can't be shown: \(why)") }
+        let saved = builder.code.texts()
+        func code(_ texts: [String: String]) -> SizeCode { SizeCode(texts.merging(StepOff.uncovered(texts.filter { $0.key.hasSuffix(".swift") })) { $1 }) }
+        let typed = code(saved.merging(asked.typed.filter { saved[$0.key] != nil }) { $1 }), isOlder = !typed.differsOnlyInSizes(from: made.code)
+        guard StepSketch.has(asked.at, in: StepOff.uncovered(builder.code.swiftTexts)) else { throw Refusal(.notNow, "The code has other shapes now, click the step again") }
+
+        stopDrawing()
+        turns += 1
+        let turn = turns, process = Process(), input = Pipe(), log = folder.appendingPathComponent("sketch-\(turn).txt")
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let output = try FileHandle(forWritingTo: log)
+        process.executableURL = made.project.runner
+        process.arguments = ["sketch"]  // it only describes the model, so nothing but the outline is made
+        process.currentDirectoryURL = made.project.folder
+        process.environment = ProcessInfo.processInfo.environment.merging([StepSketch.asking: StepSketch.asked(asked.at)]) { $1 }
+        (process.standardInput, process.standardOutput, process.standardError) = (input, output, FileHandle.nullDevice)
+        process.terminationHandler = { [self] ended in
+            let well = ended.terminationStatus == 0
+            queue.async { [self] in
+                let said = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+                try? FileManager.default.removeItem(at: log)
+                guard drawing?.turn == turn else { return }
+                drawing = nil
+                let sketches = said.compactMap(StepSketch.sides), drawn = sketches.filter { !$0.isEmpty }
+                guard !drawn.isEmpty else {
+                    return done(.failure(.init(.impossible, !well ? "The sketch can't be drawn, the model stopped" : sketches.isEmpty ? "The model doesn't use this sketch with these sizes" : "This sketch can't be made with these sizes")))
+                }
+                done(.success(Drawing(sketches: drawn, isMore: drawn.count >= StepSketch.most, isOlder: isOlder)))
+            }
+        }
+        struct Line: Encodable { let values, defaults: [String: Double] }
+        let line = try JSONEncoder().encode(Line(values: asked.values, defaults: (isOlder ? self.code(eyes: true) : typed).changes(from: made.code)))
+        try process.run()
+        drawing = (turn, process, done)
+        try? input.fileHandleForWriting.write(contentsOf: line + Data("\n".utf8))
+        try? input.fileHandleForWriting.close()
+    }
+
+    private func stopDrawing() {
+        guard let old = drawing else { return }
+        drawing = nil
         old.process.terminate()
         old.done(.failure(Self.stopped))
     }

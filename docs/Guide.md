@@ -440,7 +440,11 @@ When a model uses an `Outline { … }` drawn by rules, a **Sketch** button appea
 - A rule that can't hold with the others is **red**, with the sides it is about. The sketch is still drawn as far as the solver got, also when no model can be made from it.
 - The mirrored half of an `Outline(mirroredAcross:)` is dashed.
 
-Point at a side or a rule to find it in the drawing, and click a side to see where it is made in the code. A model with several sketches has a menu to choose one. It is the sketch as written, before a `fillet`, a cut or a move changes it. An outline drawn from point to point has no rules, so it isn't listed. The Mac app doesn't have this view yet.
+Point at a side or a rule to find it in the drawing, and click a side to see where it is made in the code. A model with several sketches has a menu to choose one. It is the sketch as written, before a `fillet`, a cut or a move changes it. An outline drawn from point to point has no rules, so the **Sketch** button doesn't list it: open it from the list of parts, as below. The Mac app doesn't have this view yet.
+
+**From the list of parts.** Click a step that is still flat to see it as a 2D sketch, with its code marked: an `Outline`, a `Rectangle`, `Circle`, `Slot`, `Arch` or `Text`, also inside the braces of a cut, or a name that stands for one, such as `halfSection`. After a `.fillet(3)`, `.subtracting { … }`, `.offset(by: 1)` or `.at(x: 5)` it is the sketch as it is then, with its holes. The list stays beside it, so you can go from one step to the next. **3D model** or Escape goes back to the model as it was, and a click on a step that makes a solid shows that one.
+
+One drawn without rules says so, and shows the length of each line and the radius or diameter of each arc and circle. It follows the sliders; another change in the code shows once you save. One that is made in a loop, and is another each time, has a menu to go through them. The first one you open takes a few seconds, while the steps are compiled.
 
 ### Instant preview
 

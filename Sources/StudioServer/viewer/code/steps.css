@@ -319,3 +319,48 @@
 #shapes button[aria-disabled='true'] {
   opacity: 0.4;
 }
+
+/* a sketch opened from the list: the list stays beside it, and the sketch's own is on the other side */
+.sketch-beside #left {
+  z-index: 3;
+}
+.sketch-beside #stepped {
+  display: none;
+}
+.sketch-beside #drawn header {
+  padding-left: calc(var(--under) + 14px);
+}
+.sketch-beside #drawn select {
+  min-width: 0;
+  max-width: none;
+  text-overflow: ellipsis;
+}
+.sketch-beside .drawn-state {
+  white-space: nowrap;
+}
+.sketch-beside #drawn > div {
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 210px;
+}
+.sketch-beside .drawn-picture {
+  grid-area: 2 / 1;
+}
+.sketch-beside .drawn-list {
+  grid-area: 2 / 2;
+  border: 0;
+  border-left: 1px solid var(--line);
+}
+@container drawn (max-width: 860px) {
+  /* its buttons are above it */
+  .sketch-beside #drawn header {
+    padding-top: 50px;
+    padding-right: 14px;
+  }
+}
+@container drawn (max-width: 760px) {
+  .sketch-beside #drawn > div {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .sketch-beside .drawn-list {
+    display: none;
+  }
+}

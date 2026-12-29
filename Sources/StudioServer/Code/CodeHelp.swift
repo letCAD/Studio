@@ -44,7 +44,7 @@ final class CodeHelp: @unchecked Sendable {
             guard let steps = StepBack.steps(parts[i].owner, in: texts), steps.count > 1 else { continue }
             (parts[i].steps, parts[i].back) = (steps, true)
         }
-        return parts
+        return StepSketch.placed(parts, in: texts)
     }
 
     // MARK: - letCAD's code

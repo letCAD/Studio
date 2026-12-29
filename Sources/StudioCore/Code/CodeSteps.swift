@@ -17,6 +17,8 @@ public enum CodeSteps {
         public var steps: [Step]
         public var switches = false  // the part can be shown without it, see StepOff
         public var off = false  // it is commented out in the code, by the eye in the list
+        public var isSketch = false  // it is flat still: an outline, or a change to one
+        public var sketch: StepSketch.Place?  // how it is asked for then
     }
 
     public struct Part: Codable, Sendable, Equatable {
@@ -36,6 +38,17 @@ public enum CodeSteps {
             return steps.isEmpty ? nil : Part(label: layer.label, owner: owner, file: body.file, steps: steps)
         }
     }
+
+    // the steps that are flat, wherever they are in the code of the model's structs
+    static func sketches(_ texts: [String: String]) -> [Step] {
+        let reader = StepReader(texts)
+        func all(_ steps: [Step]) -> [Step] { steps.flatMap { ($0.isSketch ? [$0] : []) + all($0.steps) } }
+        return reader.members.values.compactMap { $0["body"] }.flatMap { all(reader.steps(in: $0, seen: [])) }
+    }
+
+    // letCAD's flat shapes, and what gives a flat one again
+    static let flat: Set = ["Outline", "Rectangle", "Circle", "Slot", "Arch", "Text", "Countersink"]
+    static let keepsFlat: Set = ["fillet", "chamfer", "adding", "subtracting", "intersecting", "offset", "at", "rotated"]
 
     // what a call is called in the list, and its icon; the others go by their own name
     static let words: [String: (title: String, kind: String)] = [
@@ -171,10 +184,14 @@ private struct StepReader {
         let made = call(t, i, last), name = names.joined(separator: ".")
         i = made.end
         var inside = made.closures.flatMap { block(path, $0.open, $0.close, owner, seen, locals) }
-        let isOwn = members[name]?["body"] != nil
+        let isOwn = members[name]?["body"] != nil, isFlat = CodeSteps.flat.contains(names[0]) && members[names[0]] == nil
         if inside.isEmpty { inside = named(name, path, owner, seen, locals) }
         if !isOwn { inside = references(made, path, owner, seen, locals) + inside }
         var out = [step(path, name, name, "shape", made.args.map { brief(path, $0.0, $0.1) } ?? "", from, made.end, true, inside)]
+        // a name stands for what it ends with
+        var flat = isFlat || (!isOwn && names.last?.first?.isUppercase == false && inside.last?.isSketch == true)
+        out[0].isSketch = flat
+        i = afterMark(t, i, last)
 
         while true {
             var dot = i
@@ -186,8 +203,16 @@ private struct StepReader {
             let (title, kind) = CodeSteps.words[name] ?? (name, "code")
             let inside = references(made, path, owner, seen, locals) + made.closures.flatMap { block(path, $0.open, $0.close, owner, seen, locals) }
             out.append(step(path, name, title, kind, made.args.map { brief(path, $0.0, $0.1) } ?? "", dot, made.end, false, inside))
-            i = made.end
+            flat = flat && CodeSteps.keepsFlat.contains(name)
+            out[out.count - 1].isSketch = flat
+            i = afterMark(t, made.end, last)
         }
+    }
+
+    // the compiled copy has a call after each flat step, see StepSketch
+    private func afterMark(_ t: Units, _ i: Int, _ limit: Int) -> Int {
+        guard t.is(i, "."), word(t, i + 1, limit) == StepSketch.mark else { return i }
+        return EdgeRules.closing(t, i + 1 + StepSketch.mark.utf16.count) + 1
     }
 
     // what a name of the model stands for: a `let` above, a property or function of the struct, or another struct
@@ -197,6 +222,12 @@ private struct StepReader {
             return seen.contains(id) ? [] : expression(path, local.from, local.to, owner, seen.union([id]), locals.filter { $0.key != name })
         }
         if let member = members[owner]?[name], isShape(member.type) { return steps(in: member, seen: seen) }
+        // `shell.outline`, when only one struct has it
+        let parts = name.split(separator: ".")
+        if parts.count == 2, parts[0].first?.isUppercase == false {
+            let same = members.values.compactMap { $0[String(parts[1])] }.filter { isShape($0.type) }
+            if same.count == 1 { return steps(in: same[0], seen: seen) }
+        }
         return members[name]?["body"].map { steps(in: $0, seen: seen) } ?? []
     }
 
@@ -204,19 +235,26 @@ private struct StepReader {
     private func references(_ call: Call, _ path: String, _ owner: String, _ seen: Set<String>, _ locals: [String: Local]) -> [CodeSteps.Step] {
         guard let args = call.args else { return [] }
         let file = files[path]!
-        return EdgeRules.split(file.units, args.0, args.1).compactMap { arg in
+        return EdgeRules.split(file.units, args.0, args.1).flatMap { arg -> [CodeSteps.Step] in
             let code = file.clean.slice(utf16: arg[0], arg[1])
-            guard let m = code.wholeMatch(of: /\s*(?:\w+\s*:\s*)?((\w+)(?:\(.*\))?)\s*/.dotMatchesNewlines()) else { return nil }
+            // written there, as in `Revolved(Outline(…))`
+            if let m = code.prefixMatch(of: /\s*(?:\w+\s*:\s*)?(\w+)\s*[.({]/), CodeSteps.flat.contains(String(m.1)) {
+                let made = expression(path, arg[0] + code.utf16Offset(of: m.1.startIndex), arg[1], owner, seen, locals)
+                return made.allSatisfy(\.isSketch) ? made : []
+            }
+            guard let m = code.wholeMatch(of: /\s*(?:\w+\s*:\s*)?((\w+)(?:\(.*\))?)\s*/.dotMatchesNewlines()) else { return [] }
             let name = String(m.2)
             if let local = locals[name] {
                 let head = word(file.units, local.from, local.to)
-                guard ["Outline", "Rectangle", "Circle", "Slot", "Polygon", "Sketch"].contains(head) else { return nil }
+                guard ["Outline", "Rectangle", "Circle", "Slot", "Polygon", "Sketch"].contains(head) else { return [] }
             } else {
-                guard let member = members[owner]?[name], isShape(member.type) else { return nil }
+                guard let member = members[owner]?[name], isShape(member.type) else { return [] }
             }
             let inside = named(name, path, owner, seen, locals)
             let from = arg[0] + code.utf16Offset(of: m.1.startIndex)
-            return inside.isEmpty ? nil : step(path, name, name, "shape", "", from, from + m.1.utf16.count, true, inside)
+            var made = step(path, name, name, "shape", "", from, from + m.1.utf16.count, true, inside)
+            made.isSketch = inside.last?.isSketch == true
+            return inside.isEmpty ? [] : [made]
         }
     }
 

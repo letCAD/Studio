@@ -36,6 +36,11 @@ extension Requests {
         stepper.show(try request.json()) { reply($0.answer) }
     }
 
+    // the 2D sketch of one that is flat
+    func stepSketch(_ request: Request, _ reply: @escaping Reply) throws {
+        stepper.draw(try request.json()) { reply($0.answer) }
+    }
+
     // MARK: - at the caret, which is counted in UTF-16 from 0
 
     private struct Complete: Decodable {
