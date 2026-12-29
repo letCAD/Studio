@@ -3,6 +3,6 @@
   "framework": null,
   "buildCommand": "node build.js",
   "outputDirectory": "public",
-  "functions": { "api/start.js": { "maxDuration": 120, "includeFiles": "prepared.json" } },
+  "functions": { "api/start.js": { "maxDuration": 120, "includeFiles": "prepared.json" }, "api/stop.js": { "maxDuration": 30 } },
   "git": { "deploymentEnabled": { "**": false, "main": true, "playground-*": true } }
 }

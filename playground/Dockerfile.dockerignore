@@ -3,9 +3,7 @@
 !Package.resolved
 !Sources
 !Tests
-!Examples/cube
-!playground/warm.sh
-!playground/trim.sh
-!playground/start.sh
+!Examples
+!playground
 **/.build
 **/out

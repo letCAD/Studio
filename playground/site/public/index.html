@@ -8,49 +8,68 @@
   body { margin: 0; height: 100dvh; display: flex; flex-direction: column; font: 15px/1.5 system-ui, sans-serif; color: #e8e8ea; background: #1c1d22; }
   header { padding: 10px 16px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
   h1 { font-size: 15px; margin: 0; }
+  a { color: #f2b500; }
   #status { color: #a5a6ad; }
-  main { flex: 1; min-height: 0; display: grid; place-items: center; }
-  iframe { width: 100%; height: 100%; border: 0; }
-  #start { text-align: center; padding: 16px; }
-  #start img { width: min(320px, 80vw); display: block; margin: 0 auto 16px; }
-  button { font: inherit; font-weight: 600; padding: 10px 20px; border: 0; border-radius: 8px; color: #1c1d22; background: #f2b500; cursor: pointer; }
-  button:disabled { opacity: .5; cursor: default; }
+  main { flex: 1; min-height: 0; overflow: auto; }
+  iframe { display: block; width: 100%; height: 100%; border: 0; }
+  ul { list-style: none; margin: 0; padding: 8px 16px 24px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  button { width: 100%; font: inherit; padding: 12px; border: 2px solid transparent; border-radius: 10px; color: inherit; background: #282a31; cursor: pointer; }
+  button:hover, button:focus-visible, button[aria-busy] { border-color: #f2b500; outline: 0; }
+  button:disabled { cursor: default; }
+  button:disabled:not([aria-busy]) { opacity: .4; }
+  img { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; margin-bottom: 8px; }
 </style>
-<header><h1>letCAD playground, trial</h1><span id="status" role="status"></span></header>
-<main>
-  <div id="start">
-    <img src="cube.png" alt="A cube with rounded edges">
-    <button>Edit the cube</button>
-  </div>
-</main>
+<header>
+  <h1>letCAD playground, trial</h1>
+  <a href="/" hidden>All examples</a>
+  <span id="status" role="status">Open an example to edit it</span>
+</header>
+<main><ul></ul></main>
 <script type="module">
   const status = document.querySelector('#status');
-  const button = document.querySelector('button');
+  const list = document.querySelector('ul');
   const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+  const title = (name) => name[0].toUpperCase() + name.slice(1).replaceAll('-', ' ');
 
-  button.onclick = async () => {
+  async function open(example, button) {
     const began = performance.now();
-    button.disabled = true;
+    const buttons = list.querySelectorAll('button');
+    for (const each of buttons) each.disabled = true;
+    button.setAttribute('aria-busy', 'true');
     const clock = setInterval(() => status.textContent = `Starting your machine, ${seconds(performance.now() - began)}`, 100);
     let reply;
     try {
-      reply = await (await fetch('/api/start', { method: 'POST' })).json();
+      reply = await (await fetch('/api/start', { method: 'POST', body: JSON.stringify({ example }) })).json();
     } catch (error) {
       reply = { error: 'The playground did not answer' };
     }
     clearInterval(clock);
     if (reply.error) {
       status.textContent = reply.error;
-      button.disabled = false;
+      for (const each of buttons) each.disabled = false;
+      button.removeAttribute('aria-busy');
       return;
     }
+    // it is theirs alone, so it stops when they leave
+    addEventListener('pagehide', () => navigator.sendBeacon('/api/stop', reply.machine));
+    document.querySelector('a').hidden = false;
     const frame = document.createElement('iframe');
-    frame.title = 'letCAD Studio';
+    frame.title = `${title(example)} in letCAD Studio`;
     frame.onload = () => {
-      status.textContent = `Machine ${seconds(reply.times.machine)}, model ${seconds(reply.times.model)}, page ${seconds(performance.now() - began)}. It stops after ${reply.minutes} minutes.`;
+      status.textContent = `${title(example)}: machine ${seconds(reply.times.machine)}, model ${seconds(reply.times.model)}, page ${seconds(performance.now() - began)}. It stops after ${reply.minutes} minutes.`;
     };
     frame.src = reply.url;
     document.querySelector('main').replaceChildren(frame);
-  };
+  }
+
+  for (const example of await (await fetch('examples.json')).json()) {
+    const button = document.createElement('button');
+    const picture = Object.assign(document.createElement('img'), { src: `examples/${example}.png`, alt: '', loading: 'lazy' });
+    button.append(picture, title(example));
+    button.onclick = () => open(example, button);
+    const item = document.createElement('li');
+    item.append(button);
+    list.append(item);
+  }
 </script>
 </html>
