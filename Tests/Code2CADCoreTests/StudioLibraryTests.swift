@@ -30,6 +30,33 @@ import Testing
         }
     }
 
+    // instead of Swift: takes a moment, and writes the file that is asked for with -o
+    private static let pretending = "env() { sleep 0.3; while [ $# -gt 0 ]; do [ \"$1\" = -o ] && echo made > \"$2\"; shift; done; true; }; "
+
+    // two Studios opened after an update, the second while the first builds
+    @Test func twoCanBuildItAtOnce() throws {
+        guard ProcessInfo.processInfo.environment["LETCAD_HOME"] == nil else { return }
+        try inFolder { studio in
+            for file in ["Package.swift", "Package.resolved"] { try write("", file, in: studio) }
+            let library = StudioLibrary(studio)
+            let shells = try [0, 0.15].map { wait in
+                Thread.sleep(forTimeInterval: wait)
+                let shell = Process()
+                shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+                shell.arguments = ["-c", Self.pretending + library.alone[1]]
+                try shell.run()
+                return shell
+            }
+            for shell in shells {
+                shell.waitUntilExit()
+                #expect(shell.terminationStatus == 0)
+            }
+            #expect(library.isBuilt)
+            let left = try FileManager.default.contentsOfDirectory(atPath: studio.appendingPathComponent(".build").path)
+            #expect(left.sorted() == ["studio-library.txt", "studio-viewer"])
+        }
+    }
+
     // the mark says what it was built with; the page's files are read when it runs, so they aren't part of it
     @Test func isBuiltAgainWhenStudioChanged() throws {
         guard ProcessInfo.processInfo.environment["LETCAD_HOME"] == nil else { return }
@@ -43,7 +70,7 @@ import Testing
             // as its command writes it, without the build
             let shell = Process()
             shell.executableURL = URL(fileURLWithPath: "/bin/sh")
-            shell.arguments = ["-c", "env() { :; }; " + library.alone[1]]
+            shell.arguments = ["-c", Self.pretending + library.alone[1]]
             try shell.run()
             shell.waitUntilExit()
             #expect(shell.terminationStatus == 0 && library.isBuilt && library.alone[1] == "true")
