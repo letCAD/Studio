@@ -2,7 +2,7 @@
 import Foundation
 import FoundationNetworking
 
-// URLSession's `bytes(for:)`, which Linux doesn't have: one request, whose answer is read as it arrives. Never on to
+// URLSession's `bytes(for:)`, which Linux doesn't have, and a `data(for:)` that can be stopped safely: one request, whose answer is read as it arrives. Never on to
 // another address: the key would go along
 final class Arriving: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     struct Bytes: AsyncSequence {
@@ -38,6 +38,7 @@ final class Arriving: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     private let lock = NSLock()
     private var session: URLSession?
+    private var asked: URLSessionTask?
     private var isStopped = false  // a session that is stopped can't be asked for anything: that ends the whole program
     private var answer: CheckedContinuation<URLResponse, any Error>?
     private let pieces: AsyncThrowingStream<Data, any Error>, arrived: AsyncThrowingStream<Data, any Error>.Continuation
@@ -45,7 +46,9 @@ final class Arriving: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     override init() {
         (pieces, arrived) = AsyncThrowingStream.makeStream()
         super.init()
-        session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil  // looking in it first would let a request finish before a stop reaches it
+        session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
     }
 
     func bytes(for request: URLRequest) async throws -> (Bytes, URLResponse) {
@@ -54,7 +57,8 @@ final class Arriving: NSObject, URLSessionDataDelegate, @unchecked Sendable {
                 let isAsked = lock.withLock {
                     guard !isStopped else { return false }
                     answer = waiting
-                    session?.dataTask(with: request).resume()
+                    asked = session?.dataTask(with: request)
+                    asked?.resume()
                     return true
                 }
                 if !isAsked { waiting.resume(throwing: URLError(.cancelled)) }
@@ -63,10 +67,21 @@ final class Arriving: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         return (Bytes(pieces: pieces), response)
     }
 
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let (bytes, response) = try await bytes(for: request)
+        var data = Data()
+        for try await piece in bytes.pieces { data += piece }
+        try Task.checkCancellation()
+        return (data, response)
+    }
+
+    // Foundation ends the whole program when a request is stopped just as it finishes, or a session is ended twice. So
+    // it is stopped on the queue that says it finished, never at the same time, and its session ends once: after it
     func invalidateAndCancel() {
         lock.withLock {
+            guard !isStopped else { return }
             isStopped = true
-            session?.invalidateAndCancel()
+            if let asked { session?.delegateQueue.addOperation { asked.cancel() } } else { session?.finishTasksAndInvalidate() }
         }
         finish(URLError(.cancelled))  // a session that never started a request says nothing
     }
@@ -83,7 +98,10 @@ final class Arriving: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         completionHandler(.allow)
     }
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) { arrived.yield(data) }
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) { finish(error) }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        session.finishTasksAndInvalidate()
+        finish(error)
+    }
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
     }
