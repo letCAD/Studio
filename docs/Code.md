@@ -50,7 +50,7 @@ A request goes through these files:
 | `ModelCode` | The model's files, as they are now |
 | `GitChanges` | What differs from the last commit |
 | `Previewer` | The instant preview |
-| `StepBuilder` | A part as it was after one of its steps, or without some of them |
+| `StepBuilder` | A part as it was after one of its steps, or without some of them, and the 2D sketch of a flat one |
 | `ChangeFinder` | Which surfaces a size moves |
 | `CodeWriter` | Writes in the model's files, only where they still say what the page read |
 | `ShapeEditor`, `PartEditor`, `EdgePicker` | Chamfers, holes, sketches, push and pull; adding, copying and moving parts; which edges a click means |

@@ -1,5 +1,7 @@
 // The 2D sketches of the model, `Outline { rules }`, drawn flat over the 3D view: each line and arc with its name and size,
 // what the rules leave free, and the rules that disagree. LetCAD's DrawnSketch describes them, with the instant preview.
+// A click on a flat step in the list of parts opens its sketch too. One without rules, a `Circle` or an outline with its corners
+// rounded, is `plain`: the server gives its sides, see StudioCore's StepSketch
 
 const element = (tag, props = {}, ...children) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -14,10 +16,12 @@ const svg = (tag, attributes = {}, text) => {
 };
 const digits = n => String(+n.toFixed(2)).replace('-', '−');
 
-const isStraight = s => Math.abs(s.curvature * s.length) < 1e-6;
+const isCircle = s => s.kind === 'circle';
+const isStraight = s => !s.points && Math.abs(s.curvature * s.length) < 1e-6;
 
 // a side as points from its start to its end, a straight one only those two
 export function points(side) {
+  if (side.points) return side.points; // a curve
   const turn = side.curvature * side.length,
     steps = isStraight(side) ? 1 : Math.min(Math.max(Math.ceil(Math.abs(turn) / (Math.PI / 36)), 8), 400);
   return Array.from({ length: steps + 1 }, (_, i) => {
@@ -45,13 +49,19 @@ export function bounds(sketch) {
 const isFree = side => side.free.some(what => what !== 'start');
 
 export function summary(sketch) {
+  if (sketch.plain) return { state: 'plain', text: sketch.says };
   if (!sketch.solved) return { state: 'broken', text: 'Can’t be made' };
   if (sketch.ways) return { state: 'free', text: `Needs ${sketch.ways} more rule${sketch.ways === 1 ? '' : 's'}` };
   if (sketch.rules.some(r => r.state === 'twice')) return { state: 'twice', text: 'Has a rule too many' };
   return { state: 'decided', text: 'Fully decided' };
 }
 
-const size = side => (isStraight(side) ? digits(side.length) : `R${digits(1 / Math.abs(side.curvature))}`);
+const size = side =>
+  isStraight(side) || side.points
+    ? digits(side.length)
+    : isCircle(side)
+      ? `⌀${digits(2 / Math.abs(side.curvature))}`
+      : `R${digits(1 / Math.abs(side.curvature))}`;
 
 // ---- the symbols of the rules, as other CAD programs draw them
 
@@ -123,7 +133,11 @@ export function symbol(rule, sides) {
 }
 
 // the side drawn after this one; the last of a mirrored half ends on the axis
-const after = (sketch, i) => (i + 1 < sketch.sides.length ? i + 1 : sketch.mirror ? undefined : 0);
+const after = (sketch, i) => {
+  if (!sketch.plain) return i + 1 < sketch.sides.length ? i + 1 : sketch.mirror ? undefined : 0;
+  const { loop } = sketch.sides[i];
+  return sketch.sides[i + 1]?.loop === loop ? i + 1 : sketch.sides.findIndex(s => s.loop === loop);
+};
 
 // The corners at 90° between two lines, as [side, the next one]: by a rule, or because the rules decide both directions
 export function rightAngles(sketch) {
@@ -257,6 +271,10 @@ export function drawnSketches(ctx) {
   let sketches = [],
     chosen = 0,
     open = false;
+  let ruled = [], // those of the model that have rules
+    source; // { step, place, isRuled } while the sketch of a step without them is shown
+  let asking = false,
+    again = false;
   let view; // what of the sketch's plane is seen: { x, y, scale }, its middle and the pixels to a millimetre
   let named = { sides: [], rules: [] }; // the names behind the sizes of the chosen one
   let read, readOf, unread; // what the code has for it, what that was asked for, and why there is none
@@ -271,40 +289,71 @@ export function drawnSketches(ctx) {
   const label = (s, i) => {
     const at = s.sides[0],
       name = at ? `${at.file.replace('.swift', '')}, line ${at.line}` : `Sketch ${i + 1}`;
+    if (s.plain) return `${name}: ${s.title}${sketches.length > 1 ? ` (${i + 1} of ${sketches.length})` : ''}`;
     const same = sketches.filter(o => o.sides[0]?.file === at?.file && o.sides[0]?.line === at?.line);
     return same.length > 1 && at ? `${name} (${same.indexOf(s) + 1} of ${same.length})` : name;
   };
 
-  function toggle(on = !open) {
+  // beside: the list of parts stays in sight, as a step in it was clicked
+  function toggle(on = !open, beside = false) {
     open = on;
+    document.querySelector('main').classList.toggle('sketch-beside', open && beside);
+    if (!open && source) {
+      [source, sketches, chosen, picked] = [undefined, ruled, 0, []];
+      late.hidden = true;
+    }
+    button.hidden = !open && !ruled.length;
     panel.hidden = !open;
     button.setAttribute('aria-pressed', open);
     button.querySelector('span').textContent = open ? '3D model' : 'Sketch';
     button.title = open ? 'Back to the model' : 'See the model’s 2D sketches with their rules';
     view = undefined;
     if (open) {
+      panel.style.setProperty('--under', `${covered()}px`);
       draw();
       ctx.ask();
     }
   }
 
+  // how much of the picture the list of parts covers, when it stays in sight
+  const covered = () =>
+    document.querySelector('main').classList.contains('sketch-beside')
+      ? Math.max(
+          0,
+          document.querySelector('#left').getBoundingClientRect().right - picture.getBoundingClientRect().left,
+        )
+      : 0;
+
   // it stays still while a slider moves, and is fitted again only when the sketch leaves it or gets small in it
-  function place(sketch, width, height) {
+  function place(sketch, full, height) {
+    const under = covered(),
+      width = full - under; // the middle of what is free
     const b = bounds(sketch),
       w = Math.max(b.right - b.x, 1e-3),
       h = Math.max(b.top - b.y, 1e-3);
-    const beside = Math.min(named.sides.some(Boolean) ? 140 : 100, width / 5),
+    const beside = sketch.plain ? 56 : Math.min(named.sides.some(Boolean) ? 140 : 100, width / (under ? 3.4 : 5)),
       above = 48,
       below = 92; // room for the names, and for the rules to add at the foot
     const fits = Math.min(Math.max(width - 2 * beside, 40) / w, Math.max(height - above - below, 40) / h);
     if (view) {
       const { x, y, scale } = view,
         halfW = (width - beside) / 2 / scale,
-        halfH = (height - above) / 2 / scale;
-      if (b.x >= x - halfW && b.right <= x + halfW && b.y >= y - halfH && b.top <= y + halfH && scale > fits * 0.45)
+        halfH = (height - above) / 2 / scale,
+        middle = x + under / 2 / scale;
+      if (
+        b.x >= middle - halfW &&
+        b.right <= middle + halfW &&
+        b.y >= y - halfH &&
+        b.top <= y + halfH &&
+        scale > fits * 0.45
+      )
         return;
     }
-    view = { x: (b.x + b.right) / 2, y: (b.y + b.top) / 2 - (below - above) / 2 / fits, scale: fits };
+    view = {
+      x: (b.x + b.right) / 2 - under / 2 / fits,
+      y: (b.y + b.top) / 2 - (below - above) / 2 / fits,
+      scale: fits,
+    };
   }
 
   function grid(width, height, at) {
@@ -358,13 +407,21 @@ export function drawnSketches(ctx) {
         .map(s => [...s].reverse());
     const outline = half ? [...all, ...half.flat()] : all;
     picture.append(grid(width, height, at));
-    if (sketch.solved) picture.append(svg('path', { d: path(outline) + 'Z', class: 'inside' }));
+    const loops = sketch.plain
+      ? [...new Set(sketch.sides.map(s => s.loop))].map(n => sides.filter((_, i) => sketch.sides[i].loop === n).flat())
+      : [outline];
+    if (sketch.solved)
+      picture.append(
+        svg('path', { d: loops.map(l => path(l) + 'Z').join(''), class: 'inside', 'fill-rule': 'evenodd' }),
+      );
     if (half) picture.append(svg('path', { d: half.map(path).join(''), class: 'mirrored' }));
     // names go on the outside: on the right of a side when the outline goes round counterclockwise
-    const area = outline.reduce((sum, [x, y], i) => {
-      const [u, v] = outline[(i + 1) % outline.length];
-      return sum + x * v - u * y;
-    }, 0);
+    const area = sketch.plain
+      ? 1
+      : outline.reduce((sum, [x, y], i) => {
+          const [u, v] = outline[(i + 1) % outline.length];
+          return sum + x * v - u * y;
+        }, 0);
     const texts = [];
     sketch.sides.forEach((side, i) => {
       const line = sides[i],
@@ -393,7 +450,7 @@ export function drawnSketches(ctx) {
         class: `${stateOf(sketch, i)}${lit.has(i) ? ' lit' : ''}`,
       });
       text.append(
-        svg('tspan', {}, `${side.name} `),
+        ...(sketch.plain ? [] : [svg('tspan', {}, `${side.name} `)]),
         ...(named.sides[i]?.pieces.length
           ? [
               ...short(named.sides[i].pieces, 25).map(p =>
@@ -404,9 +461,16 @@ export function drawnSketches(ctx) {
           : []),
         svg('tspan', { class: 'size', ...(editOf(i) !== undefined && { 'data-edit': editOf(i) }) }, size(side)),
       );
-      texts.push({ text, needed: lit.has(i), long: Math.hypot(qx - px, qy - py) });
+      texts.push({
+        text,
+        needed: lit.has(i),
+        long: isCircle(side) ? (2 * view.scale) / Math.abs(side.curvature) : Math.hypot(qx - px, qy - py),
+      });
     });
-    for (const p of sides.map(s => s[0]).concat(sketch.mirror ? [sides.at(-1).at(-1)] : [])) {
+    for (const p of sides
+      .filter((_, i) => !isCircle(sketch.sides[i]))
+      .map(s => s[0])
+      .concat(sketch.mirror ? [sides.at(-1).at(-1)] : [])) {
       const [cx, cy] = at(p);
       picture.append(svg('circle', { cx, cy, r: 3 }));
     }
@@ -742,6 +806,7 @@ export function drawnSketches(ctx) {
     );
   }
   function pick(i) {
+    if (sketches[chosen]?.plain) return; // it has no rules to add to
     refused = undefined;
     picked = i === undefined ? [] : picked.includes(i) ? picked.filter(p => p !== i) : [...picked, i].slice(-2);
     drawOffer();
@@ -804,11 +869,14 @@ export function drawnSketches(ctx) {
             : []),
           editable(
             element('span', {
-              textContent: isStraight(side) ? `${digits(side.length)} mm` : `R${digits(1 / Math.abs(side.curvature))}`,
+              textContent: isStraight(side) || side.points ? `${digits(side.length)} mm` : size(side),
             }),
             editOf(i),
           ),
-          !isStraight(side) && `, ${digits((Math.abs(side.curvature * side.length) * 180) / Math.PI)}°`,
+          !isStraight(side) &&
+            !side.points &&
+            !isCircle(side) &&
+            `, ${digits((Math.abs(side.curvature * side.length) * 180) / Math.PI)}°`,
         ),
         free.length > 0 && element('small', { textContent: `free: ${free.join(', ')}` }),
       );
@@ -839,7 +907,7 @@ export function drawnSketches(ctx) {
   // sketch has only its numbers, or the names it had when it's the same sketch
   function readCode() {
     const sketch = sketches[chosen];
-    if (!sketch) {
+    if (!sketch || sketch.plain) {
       read = readOf = undefined;
       return;
     }
@@ -885,11 +953,91 @@ export function drawnSketches(ctx) {
     drawPicture();
   }
 
-  button.onclick = () => toggle();
-  choice.onchange = () => {
-    [chosen, view, lit, litRule, picked] = [+choice.value, undefined, new Set(), undefined, []];
+  function choose(i) {
+    [chosen, view, lit, litRule, picked] = [i, undefined, new Set(), undefined, []];
     draw();
-  };
+  }
+
+  // ---- the sketch of a step in the list
+
+  // the one with rules that is written there, from 0
+  function ruledAt({ file, first, last }) {
+    const here = s => s?.sides.some(o => o.file === file && o.line >= first && o.line <= last);
+    return here(ruled[chosen]) && !source ? chosen : ruled.findIndex(here);
+  }
+
+  // rules: where its `Outline { rules }` is, when it is one
+  async function openStep(step, rules) {
+    if (rules && ruledAt(rules) < 0) await ctx.ask();
+    const i = rules ? ruledAt(rules) : -1;
+    if (i >= 0) {
+      [source, sketches] = [undefined, ruled];
+      late.hidden = true;
+      chosen = i;
+      toggle(true, true);
+      return choose(i);
+    }
+    source = { step, place: step.sketch, isRuled: !!rules };
+    [sketches, chosen, view, lit, litRule, picked] = [[], 0, undefined, new Set(), undefined, []];
+    late.hidden = true;
+    toggle(true, true);
+    follow();
+  }
+
+  const plain = (sides, n, { isMore, sketches: all }) => ({
+    plain: true,
+    title: `${source.step.starts ? '' : 'after '}${source.step.title}`,
+    says: source.isRuled ? '' : 'No rules',
+    sides: sides.map(s => ({ ...s, free: [], file: source.step.file, line: source.step.line })),
+    rules: [],
+    ways: 0,
+    solved: true,
+    notes: [
+      !source.isRuled && 'It has no rules: its points and sizes are given in the code.',
+      all.length > 1 &&
+        `It is made several times and isn't always the same. This is ${n ? `number ${n + 1}` : 'the first'} of ${all.length}${isMore ? ' or more' : ''}, choose another above.`,
+    ].filter(Boolean),
+  });
+
+  // with the sizes as they are now, one at a time, the latest next
+  async function follow() {
+    again = true;
+    if (asking) return;
+    asking = true;
+    while (source && again) {
+      again = false;
+      const mine = source,
+        slow = setTimeout(() => {
+          if (source === mine) say('Compiling its steps, this takes longest the first time');
+        }, 500);
+      const answer = await ctx.outline(mine.place);
+      clearTimeout(slow);
+      if (source !== mine) continue;
+      if (answer.problem) {
+        if (again) continue;
+        if (sketches.length) say(answer.problem);
+        else {
+          toggle(false);
+          ctx.say(answer.problem);
+        }
+        continue;
+      }
+      mine.step = ctx.step(mine.place) ?? mine.step; // its line can be another now
+      sketches = answer.sketches.map((sides, n) => plain(sides, n, answer));
+      if (!sketches[chosen]) chosen = 0;
+      late.hidden = true;
+      if (answer.isOlder) say('Save the code to see its new shape');
+      draw();
+    }
+    asking = false;
+  }
+  function say(text) {
+    late.textContent = text;
+    late.hidden = false;
+  }
+
+  button.onclick = () => toggle();
+  choice.onchange = () => choose(+choice.value);
   panel.querySelector('.drawn-fit').onclick = () => {
     view = undefined;
     drawPicture();
@@ -943,12 +1091,22 @@ export function drawnSketches(ctx) {
     }
   });
   new ResizeObserver(() => {
-    if (open) drawPicture();
+    if (!open) return;
+    panel.style.setProperty('--under', `${covered()}px`);
+    drawPicture();
   }).observe(picture);
 
   return {
     get open() {
       return open;
+    },
+    // the sketch of a step in the list, see openStep
+    openStep,
+    // back to the model; false when it is there already
+    close() {
+      const was = open;
+      if (open) toggle(false);
+      return was;
     },
     // nothing picked any more; false when nothing was
     unpick() {
@@ -958,6 +1116,8 @@ export function drawnSketches(ctx) {
     },
     // the sketches as they are now
     show(all = []) {
+      ruled = all;
+      if (source) return void follow();
       const before = sketches[chosen],
         order = s => s?.sides.map(o => `${o.name} ${o.kind}`).join();
       sketches = all;
@@ -971,11 +1131,9 @@ export function drawnSketches(ctx) {
       draw();
     },
     // the code has changed in a way the running program can't show
-    late(text) {
-      late.textContent = text;
-      late.hidden = false;
-    },
+    late: say,
     clear() {
+      [source, ruled] = [undefined, []];
       [sketches, chosen, view, picked] = [[], 0, undefined, []];
       button.hidden = true;
       if (open) toggle(false);

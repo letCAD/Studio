@@ -1,5 +1,5 @@
 // What a part's code does, step by step, in the order of the code: a list to read, folded out under the part's row in the list of
-// parts, one part at a time. Pointing at a step marks its code, a click goes there. The server reads the steps (StudioCore's CodeSteps), also from code that is typed and not saved yet.
+// parts, one part at a time. Pointing at a step marks its code, a click goes there, and opens the 2D sketch of one that is flat. The server reads the steps (StudioCore's CodeSteps), also from code that is typed and not saved yet.
 
 import { eyeIcon } from '../helpers.js';
 
@@ -22,7 +22,7 @@ const element = (tag, props, ...children) => {
   return e;
 };
 
-// ctx: { rows(): [{ label, row }] of the parts, source: the painted code, post, steps(parts) tells what they are, opened(), step(owner, n) for a click on one of a part's own, eye(owner, n) for one on its eye, marks(owner): { at, broke, off }, typed(): { file: text }, text(file), shown(): the file shown, look(file, line) }
+// ctx: { rows(): [{ label, row }] of the parts, source: the painted code, post, steps(parts) tells what they are, opened(), step(owner, n) for a click on one of a part's own, eye(owner, n) for one on its eye, sketch(step, rules) for one that is flat, with where its `Outline { rules }` is, solid() for one that isn't, marks(owner): { at, broke, off }, typed(): { file: text }, text(file), shown(): the file shown, look(file, line) }
 export function stepping(ctx) {
   let parts = [],
     open,
@@ -42,12 +42,22 @@ export function stepping(ctx) {
     draw();
   }
 
+  // the `Outline { rules }` that a step is, or that its name stands for
+  function rulesOf(step) {
+    const code = ctx.text(step.file) ?? '';
+    if (step.name === 'Outline')
+      return /^Outline\s*(\([^)]*\))?\s*\{/.test(code.slice(step.from, step.to))
+        ? { file: step.file, first: step.line, last: step.line + code.slice(step.from, step.to).split('\n').length - 1 }
+        : undefined;
+    return step.starts && step.steps.length ? rulesOf(step.steps.at(-1)) : undefined;
+  }
+
   function rowOf(step, path) {
     const name = element('b', { textContent: step.title });
     const row = element('button', {
       type: 'button',
       className: `step ${step.kind}`,
-      title: `${step.file}, line ${step.line}`,
+      title: `${step.sketch ? 'Open its 2D sketch: ' : ''}${step.file}, line ${step.line}`,
     });
     row.innerHTML = svg(icons[step.kind] ?? icons.code);
     row.append(name, element('code', { textContent: step.detail }));
@@ -65,6 +75,11 @@ export function stepping(ctx) {
       chosen = path;
       ctx.look(step.file, step.line);
       const part = parts.find(p => p.label === open);
+      if (step.sketch) {
+        ctx.sketch(step, rulesOf(step));
+        return mark();
+      }
+      ctx.solid();
       if (part?.back && part.steps.includes(step) && !Object.keys(ctx.typed()).length)
         ctx.step(part.owner, part.steps.indexOf(step));
       mark();
@@ -76,6 +91,7 @@ export function stepping(ctx) {
       eye.setAttribute('aria-label', `Show the part with ${step.title}`);
       eye.onclick = () => {
         const part = parts.find(p => p.label === open);
+        ctx.solid();
         if (part && !Object.keys(ctx.typed()).length) ctx.eye(part.owner, part.steps.indexOf(step));
       };
     }
@@ -140,7 +156,8 @@ export function stepping(ctx) {
   function mark() {
     const part = parts.find(p => p.label === open),
       { at, broke, off } = part ? ctx.marks(part.owner) : { at: Infinity, off: [] };
-    if (at < Infinity && chosen?.split('/').length === open.split('/').length + 1) chosen = `${open}/${at}`; // a new step is shown
+    if (at < Infinity && !byPath.get(chosen)?.step.sketch && chosen?.split('/').length === open.split('/').length + 1)
+      chosen = `${open}/${at}`; // a new step is shown
     for (const [path, { row, eye }] of byPath) {
       row.setAttribute('aria-current', path === chosen);
       row.classList.toggle('at-caret', path === caretAt);
@@ -224,6 +241,9 @@ export function stepping(ctx) {
     refresh,
     draw,
     mark,
+    // the step whose sketch that is, as the code has it now
+    sketched: place =>
+      [...byPath.values()].map(({ step }) => step).find(s => s.sketch?.file === place.file && s.sketch.n === place.n),
     opened: () => parts.find(p => p.label === open)?.owner,
     // a part was selected: its steps take the place of another's, but don't open by themselves
     part(label) {

@@ -31,7 +31,13 @@ import { drawRequirements, lookAtRequirement, requirementRoot } from './model/re
 import { currentSizes, inputs, layerOf } from './model/sizes.js';
 import { comparing } from './instant-preview/before.js';
 import { foundChanges, pointAt, shownModel, tryLarger } from './instant-preview/changes.js';
-import { addRule, editFromSketch, lookFromSketch, readSketch } from './instant-preview/flat-sketch-edits.js';
+import {
+  addRule,
+  editFromSketch,
+  lookFromSketch,
+  readSketch,
+  stepSketch,
+} from './instant-preview/flat-sketch-edits.js';
 import { drawnSketches } from './instant-preview/flat-sketch.js';
 import { askFlatSketch } from './instant-preview/show-preview.js';
 import { influence } from './instant-preview/size-labels.js';
@@ -172,7 +178,7 @@ export const edgeRule = picking({
 });
 addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    flatSketch.unpick();
+    if (!flatSketch.unpick() && !inField(e) && flatSketch.close()) return e.stopImmediatePropagation(); // one thing at a time
     edgeRule.clear();
     edgeRule.say('');
     clicked.clear();
@@ -487,6 +493,8 @@ export const codeSteps = stepping({
   opened: () => ahead(),
   step: (owner, n) => stepTo(owner, n),
   eye: (owner, n) => turnStep(owner, n),
+  sketch: (step, rules) => flatSketch.openStep(step, rules),
+  solid: () => flatSketch.close(),
   marks: owner => stepMarks(owner),
   look(file, n) {
     toggleCode(true);
@@ -523,6 +531,9 @@ export const flatSketch = drawnSketches({
   ask: () => askFlatSketch(),
   version: () => page.codeVersion,
   read: sketch => readSketch(sketch),
+  outline: at => stepSketch(at),
+  step: at => codeSteps.sketched(at),
+  say: text => sayShortly(text),
   look: (file, line) => lookFromSketch(file, line),
   edit: size => editFromSketch(size),
   add: (rule, sides, names) => addRule(rule, sides, names),
