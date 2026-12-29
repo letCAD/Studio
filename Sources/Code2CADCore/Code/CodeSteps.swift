@@ -56,9 +56,9 @@ private struct StepReader {
 
     init(_ texts: [String: String]) {
         for path in texts.keys.sorted() where path.hasSuffix(".swift") {
-            let text = texts[path]!, clean = EdgeStep.masked(text), units = Units(clean)
+            let text = texts[path]!, clean = EdgeEdit.masked(text), units = Units(clean)
             files[path] = File(raw: Units(text), units: units, clean: clean, lines: units.u.indices.filter { units.is($0, "\n") })
-            let types = EdgeStep.types(clean).filter { $0.close > $0.open }
+            let types = EdgeEdit.types(clean).filter { $0.close > $0.open }
             func add(_ name: Substring, _ type: String, _ open: Int) {
                 let close = EdgeRules.closing(units, open)
                 guard close > open, let owner = types.filter({ $0.open < open && $0.close > close }).max(by: { $0.open < $1.open }) else { return }

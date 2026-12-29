@@ -18,7 +18,7 @@ struct Nudged: Sendable {
             return tries.map { Nudged(values: values.merging([key: $0]) { $1 }, by: $0 - size.value) }
         }
         if key.hasPrefix("number:") {
-            return PullStep.nudged(key, in: texts).compactMap { file, text, by in
+            return PushPullEdit.nudged(key, in: texts).compactMap { file, text, by in
                 live?.code.changes(to: LiveCode(texts.merging([file: text]) { $1 }), fresh: true).map { numbers in
                     Nudged(values: values, numbers: Dictionary(uniqueKeysWithValues: numbers.map { ("\($0)", $1) }), by: by)
                 }

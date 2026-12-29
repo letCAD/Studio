@@ -1,8 +1,8 @@
 import Foundation
 
 // A hole or a cutout placed by clicking the model: `.cut(on: .front) { Circle(d: 5).at(x: 10) }` at the end of the body of the
-// struct that makes the part, like the chamfers of EdgeStep. Right after a cut that says the same, it goes in that one
-public enum HoleStep {
+// struct that makes the part, like the chamfers of EdgeEdit. Right after a cut that says the same, it goes in that one
+public enum HoleEdit {
     public struct Hole: Codable, Sendable {
         public enum Kind: String, Codable, Sendable { case circle, screw, usbc, slot, rectangle }
         public enum Side: String, Codable, Sendable { case top, bottom, front, back, left, right }
@@ -43,14 +43,14 @@ public enum HoleStep {
     }
 
     public static func look(_ owner: String, in files: [(path: String, text: String)]) throws -> Look {
-        let chain = try chain(of: owner, in: files).chain, clean = files.map { EdgeStep.masked($0.text) }
+        let chain = try chain(of: owner, in: files).chain, clean = files.map { EdgeEdit.masked($0.text) }
         func has(_ words: some RegexComponent) -> Bool { clean.contains { $0.contains(words) } }
         return Look(hollow: chain.links.contains { $0.name == "hollow" }, hollows: hollows(owner, clean),
                     turns: has(/\.(?:rotated|mirrored|repeated|placed)\b/), mirrors: has(/\.mirrored\b/))
     }
 
     private static func hollows(_ owner: String, _ files: [String]) -> Bool {
-        let types = files.flatMap { text in EdgeStep.types(text).filter { $0.close > $0.open }.map { (name: $0.name, code: text.slice(utf16: $0.open, $0.close)) } }
+        let types = files.flatMap { text in EdgeEdit.types(text).filter { $0.close > $0.open }.map { (name: $0.name, code: text.slice(utf16: $0.open, $0.close)) } }
         var seen: Set<String> = [], next = [owner]
         while let name = next.popLast() {
             guard seen.insert(name).inserted else { continue }
@@ -62,8 +62,8 @@ public enum HoleStep {
         return false
     }
 
-    private static func chain(of owner: String, in files: [(path: String, text: String)]) throws -> (file: (path: String, text: String), chain: EdgeStep.Chain) {
-        let found = files.flatMap { file in EdgeStep.chains(file.text).filter { $0.owner == owner }.map { (file, $0) } }
+    private static func chain(of owner: String, in files: [(path: String, text: String)]) throws -> (file: (path: String, text: String), chain: EdgeEdit.Chain) {
+        let found = files.flatMap { file in EdgeEdit.chains(file.text).filter { $0.owner == owner }.map { (file, $0) } }
         guard found.count == 1 else { throw ConfigError("The body of \(owner) isn't one solid with its modifiers, cut it in the code") }
         return found[0]
     }
@@ -79,7 +79,7 @@ public enum HoleStep {
         let wantsParts = hole.kind == .usbc || hole.kind == .screw
         let linked = wantsParts && !hasParts ? package.flatMap(linkingParts) : nil
         let usesParts = wantsParts && (hasParts || linked != nil)
-        let name = hole.kind == .circle && hole.variable ? EdgeStep.free("hole", in: owner, files) : nil
+        let name = hole.kind == .circle && hole.variable ? EdgeEdit.free("hole", in: owner, files) : nil
         let profile = profile(hole, name: name, usesParts: usesParts)
 
         var changes: [FileEdit.Change], find = profile
@@ -87,12 +87,12 @@ public enum HoleStep {
             changes = [inside]
         } else {
             find = "\(header(hole)) { \(profile) }"
-            guard let new = EdgeStep.add(find, to: owner, in: files) else { throw ConfigError("The body of \(owner) isn't one solid with its modifiers, cut it in the code") }
+            guard let new = EdgeEdit.add(find, to: owner, in: files) else { throw ConfigError("The body of \(owner) isn't one solid with its modifiers, cut it in the code") }
             changes = [new.change]
         }
         var others: [String: [FileEdit.Change]] = [:]
         if let name {
-            guard let size = EdgeStep.declare(name, number(hole.width), EdgeStep.range(hole.width, 1, nil), in: owner, files) else {
+            guard let size = EdgeEdit.declare(name, number(hole.width), EdgeEdit.range(hole.width, 1, nil), in: owner, files) else {
                 throw ConfigError("There is no clear place for a size in \(owner). Untick Variable to write the number itself")
             }
             if size.file == file.path { changes.append(size.change) } else { others[size.file] = [size.change] }
@@ -147,11 +147,11 @@ public enum HoleStep {
     }
 
     // on a line of its own at the end of the cut the body ends with, when that has the same header
-    private static func adding(_ profile: String, to header: String, at chain: EdgeStep.Chain, in text: String) -> FileEdit.Change? {
+    private static func adding(_ profile: String, to header: String, at chain: EdgeEdit.Chain, in text: String) -> FileEdit.Change? {
         var links = chain.links[...], end = chain.end
         while let last = links.last, ["color", "material"].contains(last.name) { end = last.dot; links.removeLast() }
         guard let cut = links.last, cut.name == "cut" else { return nil }
-        let clean = EdgeStep.masked(text), units = Units(clean)
+        let clean = EdgeEdit.masked(text), units = Units(clean)
         func blank(_ i: Int) -> Bool { units.is(i, " ") || units.is(i, "\t") || units.is(i, "\n") || units.is(i, "\r") }
         guard let open = (cut.dot..<end).first(where: { units.is($0, "{") }) else { return nil }
         let close = EdgeRules.closing(units, open)

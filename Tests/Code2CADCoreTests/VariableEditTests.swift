@@ -33,14 +33,14 @@ import Testing
     private var files: [(path: String, text: String)] { [("Cover.swift", cover)] }
 
     // the number at the end of what is written before it
-    private func place(_ before: String) throws -> NameStep.Place {
+    private func place(_ before: String) throws -> VariableEdit.Place {
         let lines = cover.components(separatedBy: "\n"), line = try #require(lines.firstIndex { $0.contains(before) })
         let found = try #require(lines[line].range(of: before))
         return .init(file: "Cover.swift", line: line, column: lines[line].utf16.distance(from: lines[line].startIndex, to: found.upperBound))
     }
 
     private func named(_ before: String, _ name: String, slider: Bool = false, also: [String] = []) throws -> String {
-        let made = try NameStep.edits(try place(before), name: name, slider: slider, also: try also.map(place), in: files)
+        let made = try VariableEdit.edits(try place(before), name: name, slider: slider, also: try also.map(place), in: files)
         #expect(made.edits.count == 1)
         let new = try #require(made.edits[0].applied(to: cover))
         #expect(made.edits[0].reversed.applied(to: new) == cover)
@@ -49,14 +49,14 @@ import Testing
     }
 
     @Test func suggestsANameAndAsksAboutTheOthers() throws {
-        let look = try NameStep.look(place(".fillet("), in: files)
+        let look = try VariableEdit.look(place(".fillet("), in: files)
         #expect(look.owner == "Cover" && look.name == "rounding" && look.known.isEmpty)
         #expect(try look.others.map(\.place) == [place("Box(width, 40, "), place("depth: "), place("at(x: -")])
         #expect(look.others[0].text == "Box(width, 40, 3)")
-        #expect(try NameStep.look(place("Box(width, "), in: files).name == "depth")
-        #expect(try NameStep.look(place("Box(width, 40, "), in: files).name == "height")
-        #expect(try NameStep.look(place("0..<"), in: files).name == "count")
-        #expect(try NameStep.look(place("Circle(d: "), in: files) == .init(owner: "Cover", name: "diameter", known: ["wall"]))
+        #expect(try VariableEdit.look(place("Box(width, "), in: files).name == "depth")
+        #expect(try VariableEdit.look(place("Box(width, 40, "), in: files).name == "height")
+        #expect(try VariableEdit.look(place("0..<"), in: files).name == "count")
+        #expect(try VariableEdit.look(place("Circle(d: "), in: files) == .init(owner: "Cover", name: "diameter", known: ["wall"]))
     }
 
     @Test func writesTheNameAndTheConstant() throws {
@@ -75,7 +75,7 @@ import Testing
 
     @Test func onlyWhereAPropertyCanBeUsed() throws {
         for before in ["let wall = ", "let gap = ", "var width = ", "var half: Double = "] {
-            #expect(throws: (any Error).self, "\(before)") { try NameStep.look(place(before), in: files) }
+            #expect(throws: (any Error).self, "\(before)") { try VariableEdit.look(place(before), in: files) }
         }
         for name in ["width", "body", "let", "2x", "a b", ""] {
             #expect(throws: (any Error).self, "\(name)") { try named(".fillet(", name) }

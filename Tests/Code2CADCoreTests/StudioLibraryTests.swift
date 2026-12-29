@@ -62,7 +62,7 @@ import Testing
         guard ProcessInfo.processInfo.environment["LETCAD_HOME"] == nil else { return }
         try inFolder { studio in
             let library = StudioLibrary(studio), old = Date() - 100
-            for file in ["Package.swift", "Package.resolved", "Sources/Code2CAD/Server.swift", "Sources/Code2CAD/viewer/viewer.js"] {
+            for file in ["Package.swift", "Package.resolved", "Sources/Code2CAD/Server/Server.swift", "Sources/Code2CAD/viewer/viewer.js"] {
                 try write("", file, in: studio)
                 try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: studio.appendingPathComponent(file).path)
             }
@@ -76,7 +76,7 @@ import Testing
             #expect(shell.terminationStatus == 0 && library.isBuilt && library.alone[1] == "true")
             try FileManager.default.setAttributes([.modificationDate: Date() + 5], ofItemAtPath: studio.appendingPathComponent("Sources/Code2CAD/viewer/viewer.js").path)
             #expect(library.isBuilt)
-            try FileManager.default.setAttributes([.modificationDate: Date() + 5], ofItemAtPath: studio.appendingPathComponent("Sources/Code2CAD/Server.swift").path)
+            try FileManager.default.setAttributes([.modificationDate: Date() + 5], ofItemAtPath: studio.appendingPathComponent("Sources/Code2CAD/Server/Server.swift").path)
             #expect(!library.isBuilt)
         }
     }

@@ -7,8 +7,8 @@ import Foundation
 // A part's numbers go in one array of vec4s, `U`, so its shader is compiled again only when the part changes shape
 // (an operation more or less), not when a size changes. Parts made the same way get the same source.
 
-// a node of the tree, as LetCAD's `SketchNode.json` writes it
-public final class SketchNode: Decodable, @unchecked Sendable {
+// a node of the tree, as LetCAD's `PreviewNode.json` writes it
+public final class PreviewNode: Decodable, @unchecked Sendable {
     public let op: String
     public var size, round, chamfer, z, m, box: [Double]?  // chamfer: upright, top and bottom edges, then 1 for an end whose corners are triangles
     public var r, h, r1, r2, length, width, degrees, scale, wall: Double?
@@ -16,8 +16,8 @@ public final class SketchNode: Decodable, @unchecked Sendable {
     public var sections: [[Double]]?  // a loft's outlines, one per height, written as `points`
     public var id: String?
     public var open: [String]?
-    public var child, a, b: SketchNode?
-    public var children: [SketchNode]?
+    public var child, a, b: PreviewNode?
+    public var children: [PreviewNode]?
 
     enum Keys: String, CodingKey { case op, size, round, chamfer, z, m, box, r, h, r1, r2, length, width, degrees, scale, wall, points, id, open, child, a, b, children }
 
@@ -32,32 +32,32 @@ public final class SketchNode: Decodable, @unchecked Sendable {
         if op == "loft" { sections = try? c.decodeIfPresent([[Double]].self, forKey: .points) } else { points = numbers(.points) }
         id = try? c.decodeIfPresent(String.self, forKey: .id)
         open = try? c.decodeIfPresent([String].self, forKey: .open)
-        child = try c.decodeIfPresent(SketchNode.self, forKey: .child)
-        a = try c.decodeIfPresent(SketchNode.self, forKey: .a)
-        b = try c.decodeIfPresent(SketchNode.self, forKey: .b)
-        children = try c.decodeIfPresent([SketchNode].self, forKey: .children)
+        child = try c.decodeIfPresent(PreviewNode.self, forKey: .child)
+        a = try c.decodeIfPresent(PreviewNode.self, forKey: .a)
+        b = try c.decodeIfPresent(PreviewNode.self, forKey: .b)
+        children = try c.decodeIfPresent([PreviewNode].self, forKey: .children)
     }
 }
 
 // a part of the preview, as the builder answers /sketch
-public struct SketchPart: Decodable, Sendable {
+public struct PreviewPart: Decodable, Sendable {
     public let name: String
     public var ghost: Bool?  // not printed
     public var opaque: Bool?  // a raw shape somewhere in it: its mesh is shown instead
     public var color: Int?
     public var bounds: [Double]?  // lowest x, y, z, then highest
-    public let node: SketchNode
+    public let node: PreviewNode
 }
 
-public struct SketchTree: Decodable, Sendable {
-    public var parts: [SketchPart]?
+public struct PreviewTree: Decodable, Sendable {
+    public var parts: [PreviewPart]?
     public var issues: [String]?  // what the preview shows differently from the exact model
     public var none: Bool?  // not written with LetCAD: there is no preview
     public var error: String?
     public var code: String?  // what it shows of the code: built, saved, typed or older, see Server's SketchPlan
 }
 
-public enum SketchShader {
+public enum PreviewShader {
     public enum Dialect: Sendable { case glsl, metal }
 
     // the functions, ending with `float shape(vec3 p)`, and the numbers they read, a multiple of 4
@@ -66,7 +66,7 @@ public enum SketchShader {
         public let numbers: [Float]
     }
 
-    public static func compile(_ root: SketchNode, for dialect: Dialect = .glsl) -> Compiled {
+    public static func compile(_ root: PreviewNode, for dialect: Dialect = .glsl) -> Compiled {
         var compiler = Compiler(metal: dialect == .metal)
         let main = compiler.node(root, identity)
         while compiler.numbers.count % 4 != 0 || compiler.numbers.isEmpty { compiler.numbers.append(0) }
@@ -146,7 +146,7 @@ public enum SketchShader {
 
         // An extrusion that turns and changes size on the way up: the point is turned and scaled back to the bottom, and measured
         // there. The distance is made shorter by how much the sides lean, so a ray can't step through
-        mutating func twisted(_ points: [Double], _ n: SketchNode, _ frame: [Double]) -> String {
+        mutating func twisted(_ points: [Double], _ n: PreviewNode, _ frame: [Double]) -> String {
             let height = n.h ?? 0, turn = (n.degrees ?? 0) * .pi / 180, scale = n.scale ?? 1
             let reach = stride(from: 0, to: points.count - 1, by: 2).map { hypot(points[$0], points[$0 + 1]) }.max() ?? 0
             let lean = hypot(reach * max(scale, 1) * turn, reach * (scale - 1)) / max(height, 1e-6)
@@ -176,7 +176,7 @@ public enum SketchShader {
         }
 
         // every node is a function of the point in the world, returning the distance to it
-        mutating func node(_ n: SketchNode, _ frame: [Double]) -> String {
+        mutating func node(_ n: PreviewNode, _ frame: [Double]) -> String {
             let name = "n\(count)"
             count += 1
             var body: String
@@ -276,13 +276,13 @@ public enum SketchShader {
                 body = shared[key].map { "return \(call($0));" } ?? "return 1e5;"
             case "opaque":
                 let b = n.box ?? [0, 0, 0, 0, 0, 0]
-                let m = SketchShader.compose(frame, [1, 0, 0, (b[0] + b[3]) / 2, 0, 1, 0, (b[1] + b[4]) / 2, 0, 0, 1, b[2]])
+                let m = PreviewShader.compose(frame, [1, 0, 0, (b[0] + b[3]) / 2, 0, 1, 0, (b[1] + b[4]) / 2, 0, 0, 1, b[2]])
                 let at = move(inverse(m))
                 let (w, d, h) = (num(b[3] - b[0]), num(b[4] - b[1]), num(b[5] - b[2]))
                 body = "return sdBox(\(at), \(vec3)(\(w), \(d), \(h)), \(vec3)(0.0));"
             case "place":
                 guard let child = n.child else { body = "return 1e5;"; break }
-                return node(child, SketchShader.compose(frame, n.m ?? SketchShader.identity))
+                return node(child, PreviewShader.compose(frame, n.m ?? PreviewShader.identity))
             case "union":
                 let kids = (n.children ?? []).map { node($0, frame) }
                 if kids.isEmpty {
@@ -305,7 +305,7 @@ public enum SketchShader {
                 let wall = n.wall ?? 0
                 var clamp = ""
                 for side in n.open ?? [] {
-                    guard let (axis, sign) = SketchShader.sides[side] else { continue }
+                    guard let (axis, sign) = PreviewShader.sides[side] else { continue }
                     let c = Array("xyz")[axis]
                     let middle = (lo[axis] + hi[axis]) / 2
                     if sign > 0 { clamp += "  q.\(c) = min(q.\(c), \(num(max(middle, hi[axis] - 1.5 * wall))));\n" }
@@ -321,6 +321,6 @@ public enum SketchShader {
             return name
         }
 
-        private func inverse(_ m: [Double]) -> [Double] { SketchShader.invert(m) }
+        private func inverse(_ m: [Double]) -> [Double] { PreviewShader.invert(m) }
     }
 }

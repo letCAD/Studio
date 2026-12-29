@@ -4,7 +4,7 @@ import Foundation
 // would, or one written where it is used, such as the 20 of `Box(60, 40, 20)`, which is found here. A flat face can also go alone,
 // with its outline: `.extrude(on: .top, h: 5) { Rectangle(60, 40) }` or `.cut(on: .top, depth: 5) { … }` at the end of the body of
 // the struct that makes the part
-public enum PullStep {
+public enum PushPullEdit {
     // MARK: - the numbers written in the code
 
     public struct Number: Codable, Sendable, Equatable {
@@ -18,7 +18,7 @@ public enum PullStep {
 
     // Those that may move a face made on that line (from 1), or somewhere in the struct when it isn't known: the nearest first
     public static func numbers(file: String?, line: Int?, owner: String, in files: [(path: String, text: String)]) -> [Number] {
-        let all = NameStep.sizes(in: files).map { size in
+        let all = VariableEdit.sizes(in: files).map { size in
             (owner: size.owner, number: Number(key: key(size.place), name: size.name, file: size.place.file, line: size.place.line, column: size.place.column, text: size.text,
                                                near: size.place.file == file && size.place.line + 1 == line))
         }
@@ -28,18 +28,18 @@ public enum PullStep {
         return Array(all.filter { $0.owner == owner }.map(\.number).enumerated().sorted { (far($0.element), $0.offset) < (far($1.element), $1.offset) }.map(\.element).prefix(12))
     }
 
-    private static func key(_ place: NameStep.Place) -> String { "number:\(place.file):\(place.line):\(place.column)" }
+    private static func key(_ place: VariableEdit.Place) -> String { "number:\(place.file):\(place.line):\(place.column)" }
 
     private static func type(at line: Int, in text: String) -> String? {
-        let clean = EdgeStep.masked(text), at = clean.components(separatedBy: "\n").prefix(max(0, line - 1)).reduce(0) { $0 + $1.utf16.count + 1 }
-        return EdgeStep.types(clean).filter { $0.open <= at && $0.close >= at }.max { $0.open < $1.open }?.name
+        let clean = EdgeEdit.masked(text), at = clean.components(separatedBy: "\n").prefix(max(0, line - 1)).reduce(0) { $0 + $1.utf16.count + 1 }
+        return EdgeEdit.types(clean).filter { $0.open <= at && $0.close >= at }.max { $0.open < $1.open }?.name
     }
 
     // the code with numbers close to it, to see what it changes, and by how much each is more
     public static func nudged(_ key: String, in texts: [String: String]) -> [(file: String, text: String, by: Double)] {
         guard let found = key.wholeMatch(of: /number:(.+):(\d+):(\d+)/), let line = Int(found.2), let column = Int(found.3) else { return [] }
-        let file = String(found.1), place = NameStep.Place(file: file, line: line, column: column)
-        guard let text = texts[file], let size = NameStep.sizes(in: [(file, text)]).first(where: { $0.place == place }), let value = Double(size.text) else { return [] }
+        let file = String(found.1), place = VariableEdit.Place(file: file, line: line, column: column)
+        guard let text = texts[file], let size = VariableEdit.sizes(in: [(file, text)]).first(where: { $0.place == place }), let value = Double(size.text) else { return [] }
         let mark = ConstantMark(key: key, field: size.name, file: file, group: size.owner, label: size.name, value: value, line: line)
         return mark.nudged().compactMap { number in
             var lines = text.components(separatedBy: "\n")
@@ -53,7 +53,7 @@ public enum PullStep {
     // MARK: - a flat face alone
 
     public struct Face: Codable, Sendable {
-        public typealias Side = HoleStep.Hole.Side
+        public typealias Side = HoleEdit.Hole.Side
         // its outline or that of an opening in it, seen from outside and measured from the middle
         public struct Shape: Codable, Sendable {
             public enum Kind: String, Codable, Sendable { case circle, rectangle, slot, corners, path }
@@ -90,7 +90,7 @@ public enum PullStep {
     public static func edits(_ face: Face, to owner: String, in files: [(path: String, text: String)]) throws -> (edits: [FileEdit], file: String, find: String) {
         guard abs(face.by) >= 0.001, abs(face.by) < 10_000 else { throw ConfigError("Pull the face out or push it in first") }
         let call = try call(face)
-        guard let new = EdgeStep.add(call, to: owner, in: files), let file = files.first(where: { $0.path == new.file }) else {
+        guard let new = EdgeEdit.add(call, to: owner, in: files), let file = files.first(where: { $0.path == new.file }) else {
             throw ConfigError("The body of \(owner) isn't one solid with its modifiers, change it in the code")
         }
         return ([FileEdit(file: file.path, text: file.text, changes: [new.change])], file.path, call)
@@ -103,14 +103,14 @@ public enum PullStep {
         } else {
             if face.sloped == true { place = "onFace: .sloped" }
             else if let side = face.facing { place = "onFace: .facing(.\(side.rawValue))" }
-            else if let way = face.direction, way.count == 3, way.allSatisfy(\.isFinite) { place = "onFace: .facing([\(way.map(HoleStep.number).joined(separator: ", "))])" }
+            else if let way = face.direction, way.count == 3, way.allSatisfy(\.isFinite) { place = "onFace: .facing([\(way.map(HoleEdit.number).joined(separator: ", "))])" }
             else { throw ConfigError("There is no rule for that face") }
-            if let over = face.over, over.isFinite, over > 0 { place += ".and(Faces { $0.area > \(HoleStep.number(over)) })" }
+            if let over = face.over, over.isFinite, over > 0 { place += ".and(Faces { $0.area > \(HoleEdit.number(over)) })" }
             if let at = face.at { place += ".at(.\(at.rawValue))" }
         }
         var profile = try code(face.shape)
         if let openings = face.openings, !openings.isEmpty { profile += ".subtracting { \(try openings.map(code).joined(separator: "; ")) }" }
-        let far = HoleStep.number(abs(face.by))
+        let far = HoleEdit.number(abs(face.by))
         return face.by > 0 ? ".extrude(\(place), h: \(far)) { \(profile) }" : ".cut(\(place), depth: \(far)) { \(profile) }"
     }
 
@@ -120,10 +120,10 @@ public enum PullStep {
         guard numbers.allSatisfy({ $0.isFinite && abs($0) < 100_000 }) else { throw wrong }
         if shape.kind == .corners || shape.kind == .path {
             guard let points = shape.points, points.count > 2, points.allSatisfy({ $0.count == 2 }) else { throw wrong }
-            var code = points.map { "[\(HoleStep.number($0[0])), \(HoleStep.number($0[1]))]" }
+            var code = points.map { "[\(HoleEdit.number($0[0])), \(HoleEdit.number($0[1]))]" }
             if shape.kind == .corners, let radii = shape.radii, radii.contains(where: { $0 > 0 }) {
                 guard radii.count == code.count else { throw wrong }
-                return "Outline(corners: [\(zip(code, radii).map { "(\($0), r: \(HoleStep.number($1)))" }.joined(separator: ", "))])"
+                return "Outline(corners: [\(zip(code, radii).map { "(\($0), r: \(HoleEdit.number($1)))" }.joined(separator: ", "))])"
             }
             if shape.kind == .corners { return "Outline([\(code.joined(separator: ", "))])" }
             guard let arcs = shape.arcs, points.count == 1 + arcs.reduce(0, { $0 + ($1 ? 2 : 1) }) else { throw wrong }
@@ -133,13 +133,13 @@ public enum PullStep {
             return "Outline(from: \(start), \(steps.joined(separator: ", ")))"
         }
         guard shape.width > 0, shape.kind == .circle || shape.height > 0 else { throw wrong }
-        let width = HoleStep.number(shape.width), height = HoleStep.number(shape.height)
+        let width = HoleEdit.number(shape.width), height = HoleEdit.number(shape.height)
         var code = switch shape.kind {
         case .circle: "Circle(d: \(width))"
         case .slot: "Slot(\(width), \(height))" + (shape.upright == true ? ".rotated(90)" : "")
-        default: "Rectangle(\(width), \(height))" + (shape.radius.map { ".fillet(\(HoleStep.number($0)))" } ?? "")
+        default: "Rectangle(\(width), \(height))" + (shape.radius.map { ".fillet(\(HoleEdit.number($0)))" } ?? "")
         }
-        let at = [("x", shape.x), ("y", shape.y)].map { ($0, HoleStep.number($1)) }.filter { $0.1 != "0" }.map { "\($0): \($1)" }
+        let at = [("x", shape.x), ("y", shape.y)].map { ($0, HoleEdit.number($1)) }.filter { $0.1 != "0" }.map { "\($0): \($1)" }
         if !at.isEmpty { code += ".at(\(at.joined(separator: ", ")))" }
         return code
     }

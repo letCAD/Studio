@@ -3,7 +3,7 @@ import Foundation
 // A chamfer, a rounding or a hollow made by clicking the model: the call goes at the end of the body of the struct that makes the part.
 // For that the body has to be one solid with its modifiers, `Box(20).cut…`, which is read from the text here, as the server
 // has no Swift parser. What isn't surely that is left alone
-public struct EdgeStep {
+public struct EdgeEdit {
     struct Chain {
         let owner: String
         let open, start, end, close: Int  // the body's braces and what is between them, UTF-16

@@ -30,7 +30,7 @@ final class Server<D: Design>: @unchecked Sendable {
         var changes = false  // what each size changes is known already, so it can be asked while the model is built
         var testable = false  // the parts' exact files are there, so a test can run
         var simulating: Simulating?
-        var tools = EdgeStep.words + ["hole", "move", "pull", "draw"]  // the shape tools it can write, so a newer page can say to restart
+        var tools = EdgeEdit.words + ["hole", "move", "pull", "draw"]  // the shape tools it can write, so a newer page can say to restart
         var installing: String?  // the step of installing Gmsh and CalculiX
     }
     private struct Simulating: Encodable {
@@ -1253,16 +1253,16 @@ final class Server<D: Design>: @unchecked Sendable {
         }
     }
 
-    // each part with the GLSL that Code2CADCore's SketchShader makes of it, for the page; the Mac app makes Metal of the same tree
+    // each part with the GLSL that Code2CADCore's PreviewShader makes of it, for the page; the Mac app makes Metal of the same tree
     private static func withShaders(_ json: Data, code: String) -> Data {
         guard var object = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] else { return json }
         object["code"] = code
         guard var parts = object["parts"] as? [[String: Any]],
-              let decoded = (try? JSONDecoder().decode(SketchTree.self, from: json))?.parts, decoded.count == parts.count else {
+              let decoded = (try? JSONDecoder().decode(PreviewTree.self, from: json))?.parts, decoded.count == parts.count else {
             return (try? JSONSerialization.data(withJSONObject: object)) ?? json
         }
         for i in parts.indices where decoded[i].opaque != true {
-            let compiled = SketchShader.compile(decoded[i].node, for: .glsl)
+            let compiled = PreviewShader.compile(decoded[i].node, for: .glsl)
             parts[i]["shader"] = ["source": compiled.source, "numbers": compiled.numbers.map(Double.init)] as [String: Any]
         }
         object["parts"] = parts
@@ -1573,14 +1573,14 @@ final class Server<D: Design>: @unchecked Sendable {
     // `.chamfer(1, edges: .top)` at the end of the body of the struct that makes a part, for edges clicked on the model
     private func bevel(_ asked: BevelRequest, _ connection: NWConnection) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
-        guard EdgeStep.words.contains(asked.step) else { return refuse("Restart letcad: it is older than this page and doesn't know .\(asked.step) yet") }
+        guard EdgeEdit.words.contains(asked.step) else { return refuse("Restart letcad: it is older than this page and doesn't know .\(asked.step) yet") }
         guard asked.size > 0, asked.size < 1000 else { return refuse("The size has to be above 0 and under 1000 mm, not \(asked.size)") }
         guard !(asked.rule ?? "").contains(where: \.isNewline) else { return refuse("The rule for these edges can't be written, choose others") }
         guard codeError == nil else { return refuse("The code has a mistake, fix that first") }
         guard shownCurrent else { return refuse("Wait until the model is built, then try again") }
         let files = codeFiles().compactMap(sameBytes)
         do {
-            let made = try EdgeStep.edits(asked.step, asked.size, rule: asked.rule, named: asked.variable == true, below: asked.limit, to: asked.owner, in: files)
+            let made = try EdgeEdit.edits(asked.step, asked.size, rule: asked.rule, named: asked.variable == true, below: asked.limit, to: asked.owner, in: files)
             if let problem = change(made.edits, parts: [:]) { return refuse(problem) }
             send(connection, 200, "application/json", (try? JSONEncoder().encode(BevelAnswer(edits: made.edits, file: (made.file as NSString).lastPathComponent, find: made.call))) ?? Data())
         } catch { refuse("\(error)") }
@@ -1601,28 +1601,28 @@ final class Server<D: Design>: @unchecked Sendable {
         let files = codeFiles().compactMap(sameBytes)
         do {
             guard let hole = asked.hole else {
-                return send(connection, 200, "application/json", try JSONEncoder().encode(HoleStep.look(asked.owner, in: files)))
+                return send(connection, 200, "application/json", try JSONEncoder().encode(HoleEdit.look(asked.owner, in: files)))
             }
             let hasParts = (try? PackageInfo.load(root))?.target(at: sources)?.products.contains("Parts") == true
-            let made = try HoleStep.edits(hole, to: asked.owner, in: files, package: sameBytes("Package.swift"), hasParts: hasParts)
+            let made = try HoleEdit.edits(hole, to: asked.owner, in: files, package: sameBytes("Package.swift"), hasParts: hasParts)
             if let problem = change(made.edits, parts: [:]) { return refuse(problem) }
             send(connection, 200, "application/json", (try? JSONEncoder().encode(BevelAnswer(edits: made.edits, file: (made.file as NSString).lastPathComponent, find: made.find))) ?? Data())
         } catch { refuse("\(error)") }
     }
 
-    // a sketch drawn on a face and extruded, at the end of the body of the struct that makes the part, see DrawStep
+    // a sketch drawn on a face and extruded, at the end of the body of the struct that makes the part, see SketchEdit
     private func draw(_ asked: DrawRequest, _ connection: NWConnection) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
         guard codeError == nil else { return refuse("The code has a mistake, fix that first") }
         guard shownCurrent else { return refuse("Wait until the model is built, then try again") }
         do {
-            let made = try DrawStep.edits(asked.drawing, to: asked.owner, in: codeFiles().compactMap(sameBytes))
+            let made = try SketchEdit.edits(asked.drawing, to: asked.owner, in: codeFiles().compactMap(sameBytes))
             if let problem = change(made.edits, parts: [:]) { return refuse(problem) }
             send(connection, 200, "application/json", (try? JSONEncoder().encode(BevelAnswer(edits: made.edits, file: (made.file as NSString).lastPathComponent, find: made.find))) ?? Data())
         } catch { refuse("\(error)") }
     }
 
-    // A face pulled out or pushed in alone, see PullStep. Without a face it says what in the code may move the one made on that line
+    // A face pulled out or pushed in alone, see PushPullEdit. Without a face it says what in the code may move the one made on that line
     private func pull(_ asked: PullRequest, _ connection: NWConnection) {
         func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
         guard codeError == nil else { return refuse("The code has a mistake, fix that first") }
@@ -1630,25 +1630,25 @@ final class Server<D: Design>: @unchecked Sendable {
         let files = codeFiles().compactMap(sameBytes)
         do {
             guard let face = asked.face else {
-                var answer = PullAnswer(numbers: PullStep.numbers(file: asked.file, line: asked.line, owner: asked.owner, in: texts().sorted { $0.key < $1.key }.map { ($0.key, $0.value) }))
-                do { answer.look = try HoleStep.look(asked.owner, in: files) } catch { answer.problem = "\(error)" }
+                var answer = PullAnswer(numbers: PushPullEdit.numbers(file: asked.file, line: asked.line, owner: asked.owner, in: texts().sorted { $0.key < $1.key }.map { ($0.key, $0.value) }))
+                do { answer.look = try HoleEdit.look(asked.owner, in: files) } catch { answer.problem = "\(error)" }
                 return send(connection, 200, "application/json", try JSONEncoder().encode(answer))
             }
-            let made = try PullStep.edits(face, to: asked.owner, in: files)
+            let made = try PushPullEdit.edits(face, to: asked.owner, in: files)
             if let problem = change(made.edits, parts: [:]) { return refuse(problem) }
             send(connection, 200, "application/json", (try? JSONEncoder().encode(BevelAnswer(edits: made.edits, file: (made.file as NSString).lastPathComponent, find: made.find))) ?? Data())
         } catch { refuse("\(error)") }
     }
 
-    // The number clicked in the code gets a name, see NameStep. Without one it says what it could be called, and where else it is
+    // The number clicked in the code gets a name, see VariableEdit. Without one it says what it could be called, and where else it is
     private func name(_ asked: NameRequest, _ connection: NWConnection) {
         let folder = fromRoot(sources) + "/", files = codeFiles().compactMap(sameBytes)
-        let place = NameStep.Place(file: folder + asked.file, line: asked.line, column: asked.column)
+        let place = VariableEdit.Place(file: folder + asked.file, line: asked.line, column: asked.column)
         do {
             guard let name = asked.name else {
-                return send(connection, 200, "application/json", try JSONEncoder().encode(NameStep.look(place, in: files)))
+                return send(connection, 200, "application/json", try JSONEncoder().encode(VariableEdit.look(place, in: files)))
             }
-            let made = try NameStep.edits(place, name: name, slider: asked.slider == true, also: asked.also ?? [], in: files)
+            let made = try VariableEdit.edits(place, name: name, slider: asked.slider == true, also: asked.also ?? [], in: files)
             if let problem = change(made.edits, parts: [:]) { throw ConfigError(problem) }
             send(connection, 200, "application/json", (try? JSONEncoder().encode(BevelAnswer(edits: made.edits, file: (made.file as NSString).lastPathComponent, find: made.find))) ?? Data())
         } catch { send(connection, 409, "text/plain; charset=utf-8", Data("\(error)".utf8)) }
@@ -2161,24 +2161,24 @@ private struct MovedPartRequest: Decodable {
 
 private struct HoleRequest: Decodable {
     let owner: String
-    let hole: HoleStep.Hole?
+    let hole: HoleEdit.Hole?
 }
 
 private struct DrawRequest: Decodable {
     let owner: String
-    let drawing: DrawStep.Drawing
+    let drawing: SketchEdit.Drawing
 }
 
 private struct PullRequest: Decodable {
     let owner: String
     let file: String?
     let line: Int?  // from 1
-    let face: PullStep.Face?
+    let face: PushPullEdit.Face?
 }
 
 private struct PullAnswer: Encodable {
-    let numbers: [PullStep.Number]
-    var look: HoleStep.Look?
+    let numbers: [PushPullEdit.Number]
+    var look: HoleEdit.Look?
     var problem: String?  // why the face can't go alone
 }
 
@@ -2187,7 +2187,7 @@ private struct NameRequest: Decodable {
     let line, column: Int
     let name: String?
     let slider: Bool?
-    let also: [NameStep.Place]?
+    let also: [VariableEdit.Place]?
 }
 
 private struct BevelAnswer: Encodable {

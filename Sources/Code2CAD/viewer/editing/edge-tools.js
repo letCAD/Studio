@@ -1,6 +1,6 @@
 // Chamfers, roundings and hollows made on the model: a mode in which clicks take edges, or the faces a hollow leaves open,
 // and Apply writes the call in the code of the part they are on. The edges are the lines the page draws; the rule that takes
-// them is found by the server, at the end of the part's body (Code2CADCore's EdgeStep)
+// them is found by the server, at the end of the part's body (Code2CADCore's EdgeEdit)
 import * as THREE from 'three';
 import { highlight, highlights } from '../view/edges.js';
 

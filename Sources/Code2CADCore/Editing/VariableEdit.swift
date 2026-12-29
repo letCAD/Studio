@@ -2,7 +2,7 @@ import Foundation
 
 // A number written inside a struct gets a name: the 3 of `.fillet(3)` becomes `rounding`, with `let rounding = 3` among the struct's
 // other sizes. Where the struct has the same number again, the page asks whether that is the same size
-public enum NameStep {
+public enum VariableEdit {
     public struct Place: Codable, Sendable, Equatable {
         public var file: String  // from the package's folder
         public var line, column: Int  // of its first digit, from 0, in UTF-16 like the page counts
@@ -55,8 +55,8 @@ public enum NameStep {
         }
         var find = line(place, files), shown = place.file
         if !isKnown {
-            let range = EdgeStep.range(number.value, 0, nil)
-            guard number.value > 0 || !slider, let size = EdgeStep.declare(name, number.text, slider ? range : nil, whole: number.isWhole, in: owner, files) else {
+            let range = EdgeEdit.range(number.value, 0, nil)
+            guard number.value > 0 || !slider, let size = EdgeEdit.declare(name, number.text, slider ? range : nil, whole: number.isWhole, in: owner, files) else {
                 throw ConfigError(slider && number.value == 0 ? "A size of 0 has no range for a slider" : "There is no clear place for a size in \(owner), name it in the code")
             }
             changes[size.file, default: []].append(size.change)
@@ -86,12 +86,12 @@ public enum NameStep {
 
     private static func known(_ number: Found, _ files: [(path: String, text: String)]) -> [String] {
         guard !number.isWhole else { return [] }
-        let scan = scanSizes(Dictionary(files.map { ($0.path, $0.text) }, uniquingKeysWith: { a, _ in a })), clean = files.map { EdgeStep.masked($0.text) }
+        let scan = scanSizes(Dictionary(files.map { ($0.path, $0.text) }, uniquingKeysWith: { a, _ in a })), clean = files.map { EdgeEdit.masked($0.text) }
         let names = scan.constants.filter { $0.group == number.owner && $0.value == number.value }.map { ($0.field, $0.file, $0.line) }
             + scan.marks.filter { $0.owner == number.owner && $0.value == number.value && !$0.toggle && !$0.isWhole }.map { ($0.field, $0.file, $0.line) }
         return names.filter { name, file, line in
             // once in the struct, so that no other of that name hides it, and not an Int
-            let own = clean.flatMap { text in EdgeStep.types(text).filter { $0.name == number.owner && $0.close > $0.open }.map { text.slice(utf16: $0.open, $0.close) } }
+            let own = clean.flatMap { text in EdgeEdit.types(text).filter { $0.name == number.owner && $0.close > $0.open }.map { text.slice(utf16: $0.open, $0.close) } }
             let said = own.reduce(0) { count, code in count + code.matches(of: /\b(?:let|var|for)\s+(\w+)/).count { $0.1 == name } }
             let code = files.first { $0.path == file }?.text.components(separatedBy: "\n")[line] ?? ""
             return said == 1 && !code.contains(/:\s*Int\b/) && !code.contains(/\bstatic\b/)
@@ -106,8 +106,8 @@ public enum NameStep {
     // use of the name, unless it is a function's own
     private static func free(_ base: String, in owner: String, _ files: [(path: String, text: String)]) -> String {
         let own = files.flatMap { file in
-            let clean = EdgeStep.masked(file.text)
-            return EdgeStep.types(clean).filter { $0.name == owner && $0.close > $0.open }.map { clean.slice(utf16: $0.open, $0.close) }
+            let clean = EdgeEdit.masked(file.text)
+            return EdgeEdit.types(clean).filter { $0.name == owner && $0.close > $0.open }.map { clean.slice(utf16: $0.open, $0.close) }
         }
         var used = Set(own.flatMap { $0.matches(of: /(?:self\s*\.\s*|\.\.[.<]\s*|(?<other>\.\s*|[(,]\s*(?=\w+\s*:)))?\b(\w+)/).filter { $0.other == nil }.map { String($0.2) } })
         used.formUnion(own.flatMap { $0.matches(of: /\bfunc\s+\w+[^{]*/) }.flatMap { $0.0.matches(of: /\w+/).map { String($0.0) } })
@@ -143,7 +143,7 @@ public enum NameStep {
     // MARK: - reading
 
     private static func numbers(_ file: (path: String, text: String)) -> [Found] {
-        let clean = EdgeStep.masked(file.text), t = Units(clean), types = EdgeStep.types(clean).filter { $0.close > $0.open }
+        let clean = EdgeEdit.masked(file.text), t = Units(clean), types = EdgeEdit.types(clean).filter { $0.close > $0.open }
         var lineStart = 0, line = 0, seen = 0
         let bytes = Array(file.text.utf8)
         var utf8 = 0, utf16 = 0

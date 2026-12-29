@@ -238,7 +238,7 @@ export const rectangle = (a, b) => ({
   height: tidy(Math.abs(a[1] - b[1])),
 });
 
-// as the server takes it (Code2CADCore's DrawStep)
+// as the server takes it (Code2CADCore's SketchEdit)
 export function written({ shape, holes }) {
   const inner = holes.length ? { holes: holes.map(shape => written({ shape, holes: [] })) } : {};
   if (shape.kind !== 'outline') return { ...shape, ...inner };

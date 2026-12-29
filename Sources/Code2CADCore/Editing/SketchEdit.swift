@@ -1,10 +1,10 @@
 import Foundation
 
 // A sketch drawn on a flat face and extruded: `.extrude(on: .top, h: bossHeight) { Circle(d: 12).at(x: 8) }` or `.cut(…)` at the
-// end of the body of the struct that makes the part, like the holes of HoleStep. A face that isn't on the outside of the part is
+// end of the body of the struct that makes the part, like the holes of HoleEdit. A face that isn't on the outside of the part is
 // named by a rule, `.extrude(onFace: .facing(.top).at(.bottom), h: 4)`
-public enum DrawStep {
-    public typealias Side = HoleStep.Hole.Side
+public enum SketchEdit {
+    public typealias Side = HoleEdit.Hole.Side
 
     public struct Shape: Codable, Sendable {
         public enum Kind: String, Codable, Sendable { case rectangle, circle, outline }
@@ -45,7 +45,7 @@ public enum DrawStep {
 
         func code() -> String {
             if let side { return "on: .\(side.rawValue)\(start.map { ", start: \(number($0))" } ?? "")" }
-            let rule = looks.map { ".facing(.\($0.rawValue))" } ?? facing.map { ".facing([\($0.map { DrawStep.number($0, 4) }.joined(separator: ", "))])" } ?? ".sloped"
+            let rule = looks.map { ".facing(.\($0.rawValue))" } ?? facing.map { ".facing([\($0.map { SketchEdit.number($0, 4) }.joined(separator: ", "))])" } ?? ".sloped"
             return "onFace: \(rule)\((at ?? []).map { ".at(.\($0.rawValue))" }.joined())"
         }
     }
@@ -70,7 +70,7 @@ public enum DrawStep {
         let windows = Set(files.filter { $0.text.contains("\r\n") && !$0.text.replacing("\r\n", with: "").contains("\n") }.map(\.path)), written = files
         let files = files.map { (path: $0.path, text: windows.contains($0.path) ? $0.text.replacing("\r\n", with: "\n") : $0.text) }
         let refusal = ConfigError("The body of \(owner) isn't one solid with its modifiers, draw it in the code")
-        let found = files.flatMap { file in EdgeStep.chains(file.text).filter { $0.owner == owner }.map { (file, $0) } }
+        let found = files.flatMap { file in EdgeEdit.chains(file.text).filter { $0.owner == owner }.map { (file, $0) } }
         guard found.count == 1 else { throw refusal }
         let (home, chain) = found[0]
 
@@ -99,13 +99,13 @@ public enum DrawStep {
             let inside = body.dropFirst().dropLast().trimmingCharacters(in: .whitespaces)
             try change(home.path, .init(at: before.utf8.count, old: body, new: "{\n\(indent)    \(inside)\n\(indent)}"))
         }
-        guard var added = EdgeStep.add(call, to: owner, in: now) else { throw refusal }
+        guard var added = EdgeEdit.add(call, to: owner, in: now) else { throw refusal }
         let lead = added.change.new.prefix { $0.isNewline || $0 == " " || $0 == "\t" }, indent = lead.filter { !$0.isNewline }
         added.change.new = lead + String(added.change.new.dropFirst(lead.count)).replacing("\n", with: "\n" + indent)
         try change(added.file, added.change)
 
         for (name, value) in names.made {
-            guard let size = EdgeStep.declare(name, number(value), EdgeStep.range(value, 1, nil), in: owner, now) else {
+            guard let size = EdgeEdit.declare(name, number(value), EdgeEdit.range(value, 1, nil), in: owner, now) else {
                 throw ConfigError("There is no clear place for a size in \(owner). Untick Variables to write the numbers themselves")
             }
             try change(size.file, size.change)
@@ -129,7 +129,7 @@ public enum DrawStep {
             let key = "\(what) \(number(value))"
             if let known = kinds[key] { return known }
             var name = base + what, count = 1
-            while EdgeStep.free(name, in: owner, files) != name || made.contains(where: { $0.name == name }) { count += 1; name = "\(base)\(what)\(count)" }
+            while EdgeEdit.free(name, in: owner, files) != name || made.contains(where: { $0.name == name }) { count += 1; name = "\(base)\(what)\(count)" }
             made.append((name, value))
             kinds[key] = name
             return name

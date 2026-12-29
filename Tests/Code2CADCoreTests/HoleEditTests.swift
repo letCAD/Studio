@@ -7,9 +7,9 @@ import Testing
     private let package = "targets: [.target(name: \"cup\", dependencies: [.product(name: \"LetCAD\", package: \"letCAD\")])]\n"
 
     // the file with the hole, checked to go back to what it was
-    private func cut(_ hole: HoleStep.Hole, _ text: String, hasParts: Bool = false, package: String? = nil) throws -> [String: String] {
+    private func cut(_ hole: HoleEdit.Hole, _ text: String, hasParts: Bool = false, package: String? = nil) throws -> [String: String] {
         let files = ["Cup.swift": text].merging(package.map { ["Package.swift": $0] } ?? [:]) { a, _ in a }
-        let made = try HoleStep.edits(hole, to: "Cup", in: [("Cup.swift", text)], package: package.map { ("Package.swift", $0) }, hasParts: hasParts)
+        let made = try HoleEdit.edits(hole, to: "Cup", in: [("Cup.swift", text)], package: package.map { ("Package.swift", $0) }, hasParts: hasParts)
         #expect(made.file == "Cup.swift")
         var after = files
         for edit in made.edits {
@@ -22,13 +22,13 @@ import Testing
     }
 
     @Test func goesBeforeTheColour() throws {
-        var hole = HoleStep.Hole(.circle, on: .front, width: 5)
+        var hole = HoleEdit.Hole(.circle, on: .front, width: 5)
         (hole.from, hole.y) = (.bottom, 6)
         #expect(try cut(hole, cup)["Cup.swift"] == cup.replacing("open: .top)\n", with: "open: .top)\n            .cut(on: .front, from: .bottom) { Circle(d: 5).at(y: 6) }\n"))
     }
 
     @Test func aSizeWithAName() throws {
-        var hole = HoleStep.Hole(.circle, on: .bottom, width: 5)
+        var hole = HoleEdit.Hole(.circle, on: .bottom, width: 5)
         (hole.variable, hole.depth, hole.x) = (true, .all, -2.5)
         let text = try cut(hole, cup)["Cup.swift"]!
         #expect(text.contains("\n    let color = \"#ffffff\"\n    var hole = 5  // 1...10\n"))
@@ -36,7 +36,7 @@ import Testing
     }
 
     @Test func theSameCutTakesTheNextOne() throws {
-        var hole = HoleStep.Hole(.circle, on: .top, width: 5)
+        var hole = HoleEdit.Hole(.circle, on: .top, width: 5)
         hole.depth = .mm(3)
         let one = try cut(hole, cup)["Cup.swift"]!
         hole.x = 8
@@ -50,12 +50,12 @@ import Testing
     }
 
     @Test func screwsAndConnectorsComeFromParts() throws {
-        var screw = HoleStep.Hole(.screw, on: .top, width: 2.9)
+        var screw = HoleEdit.Hole(.screw, on: .top, width: 2.9)
         screw.screw = 2.5
         let done = try cut(screw, cup, package: package)
         #expect(done["Cup.swift"]!.hasPrefix("import Parts\n") && done["Cup.swift"]!.contains("{ Circle(d: Metric.m2_5.clearance()) }"))
         #expect(done["Package.swift"] == package.replacing("\"letCAD\")]", with: "\"letCAD\"), .product(name: \"Parts\", package: \"letCAD\")]"))
-        var port = HoleStep.Hole(.usbc, on: .back, width: 9.44)
+        var port = HoleEdit.Hole(.usbc, on: .back, width: 9.44)
         (port.height, port.upright, port.x) = (3.76, true, 4)
         #expect(try cut(port, cup, hasParts: true)["Cup.swift"]!.contains("{ USBC.cutout().rotated(90).at(x: 4) }"))
         // nowhere to say that it needs Parts
@@ -63,18 +63,18 @@ import Testing
     }
 
     @Test func whatMattersOfTheCode() throws {
-        #expect(try HoleStep.look("Cup", in: [("Cup.swift", cup)]) == .init(hollow: true, hollows: true))
-        #expect(try HoleStep.look("Cup", in: [("Cup.swift", cup), ("A.swift", "// .mirrored\nlet a = Cup().rotated(90)")]).turns)
+        #expect(try HoleEdit.look("Cup", in: [("Cup.swift", cup)]) == .init(hollow: true, hollows: true))
+        #expect(try HoleEdit.look("Cup", in: [("Cup.swift", cup), ("A.swift", "// .mirrored\nlet a = Cup().rotated(90)")]).turns)
         let lid = "import LetCAD\nstruct Lid: Solid {\n    var body: some Solid { Box(3) }\n}\nstruct Room: Solid {\n    var body: some Solid { Cup().offset(z: 2) }\n}\n"
-        #expect(try HoleStep.look("Lid", in: [("Cup.swift", cup), ("Lid.swift", lid)]) == .init())
-        #expect(try HoleStep.look("Room", in: [("Cup.swift", cup), ("Lid.swift", lid)]) == .init(hollows: true))
-        #expect(throws: (any Error).self) { try HoleStep.look("Nothing", in: [("Cup.swift", cup)]) }
+        #expect(try HoleEdit.look("Lid", in: [("Cup.swift", cup), ("Lid.swift", lid)]) == .init())
+        #expect(try HoleEdit.look("Room", in: [("Cup.swift", cup), ("Lid.swift", lid)]) == .init(hollows: true))
+        #expect(throws: (any Error).self) { try HoleEdit.look("Nothing", in: [("Cup.swift", cup)]) }
         let two = cup.replacing("Cylinder(", with: "Box(3)\n        Cylinder(")
-        #expect(throws: (any Error).self) { try HoleStep.edits(.init(.circle, on: .top, width: 5), to: "Cup", in: [("Cup.swift", two)], package: nil, hasParts: false) }
-        #expect(throws: (any Error).self) { try HoleStep.edits(.init(.circle, on: .top, width: 0), to: "Cup", in: [("Cup.swift", cup)], package: nil, hasParts: false) }
+        #expect(throws: (any Error).self) { try HoleEdit.edits(.init(.circle, on: .top, width: 5), to: "Cup", in: [("Cup.swift", two)], package: nil, hasParts: false) }
+        #expect(throws: (any Error).self) { try HoleEdit.edits(.init(.circle, on: .top, width: 0), to: "Cup", in: [("Cup.swift", cup)], package: nil, hasParts: false) }
     }
 
     @Test func aModelWithPartsIsMarkedToo() {
-        #expect(EdgeStep.marking(cup.replacing("import LetCAD", with: "import Parts")).contains(".chamfer(0, file: \"code2cad-Cup\""))
+        #expect(EdgeEdit.marking(cup.replacing("import LetCAD", with: "import Parts")).contains(".chamfer(0, file: \"code2cad-Cup\""))
     }
 }
