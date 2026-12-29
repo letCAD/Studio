@@ -38,6 +38,7 @@ final class Arriving: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     private let lock = NSLock()
     private var session: URLSession?
+    private var isStopped = false  // a session that is stopped can't be asked for anything: that ends the whole program
     private var answer: CheckedContinuation<URLResponse, any Error>?
     private let pieces: AsyncThrowingStream<Data, any Error>, arrived: AsyncThrowingStream<Data, any Error>.Continuation
 
@@ -50,16 +51,23 @@ final class Arriving: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     func bytes(for request: URLRequest) async throws -> (Bytes, URLResponse) {
         let response = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { waiting in
-                lock.withLock { answer = waiting }
-                session?.dataTask(with: request).resume()
-                if Task.isCancelled { invalidateAndCancel() }
+                let isAsked = lock.withLock {
+                    guard !isStopped else { return false }
+                    answer = waiting
+                    session?.dataTask(with: request).resume()
+                    return true
+                }
+                if !isAsked { waiting.resume(throwing: URLError(.cancelled)) }
             }
         } onCancel: { invalidateAndCancel() }
         return (Bytes(pieces: pieces), response)
     }
 
     func invalidateAndCancel() {
-        session?.invalidateAndCancel()
+        lock.withLock {
+            isStopped = true
+            session?.invalidateAndCancel()
+        }
         finish(URLError(.cancelled))  // a session that never started a request says nothing
     }
 
