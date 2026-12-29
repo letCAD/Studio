@@ -67,6 +67,14 @@ public enum NameStep {
         return (files.compactMap { file in changes[file.path].map { FileEdit(file: file.path, text: file.text, changes: $0) } }, shown, find)
     }
 
+    // the numbers of the code that are a size, and what letCAD calls each: not a count, a factor or an angle
+    static func sizes(in files: [(path: String, text: String)]) -> [(place: Place, owner: String, name: String, text: String)] {
+        files.flatMap(numbers).filter { number in
+            !number.isWhole && !number.isFactor && !["rotated", "drafted", "repeated", "color"].contains(number.call)
+                && !["twist", "scale", "degrees", "over", "turns", "angle"].contains(number.label)
+        }.map { ($0.place, $0.owner, suggestion($0), $0.text) }
+    }
+
     private static func find(_ place: Place, _ numbers: [Found]) throws -> Found {
         guard let found = numbers.first(where: { $0.place == place }) else { throw ConfigError("That number can't take a name of its own there") }
         return found

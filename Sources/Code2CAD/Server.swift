@@ -30,7 +30,7 @@ final class Server<D: Design>: @unchecked Sendable {
         var changes = false  // what each size changes is known already, so it can be asked while the model is built
         var testable = false  // the parts' exact files are there, so a test can run
         var simulating: Simulating?
-        var tools = EdgeStep.words + ["hole", "move"]  // the shape tools it can write, so a newer page can say to restart
+        var tools = EdgeStep.words + ["hole", "move", "pull", "draw"]  // the shape tools it can write, so a newer page can say to restart
         var installing: String?  // the step of installing Gmsh and CalculiX
     }
     private struct Simulating: Encodable {
@@ -882,7 +882,7 @@ final class Server<D: Design>: @unchecked Sendable {
             finding[key]?.waiting.append(connection)
         } else {
             let tries = tries(key, report)
-            guard !tries.isEmpty || !key.contains(":") || live != nil || liveCompiler == nil else { return send(connection, 409, "text/plain", Data("not now".utf8)) }
+            guard !tries.isEmpty || !key.contains(":") || liveCompiler == nil || live?.code.changes(to: LiveCode(texts()), fresh: true) != nil else { return send(connection, 409, "text/plain", Data("not now".utf8)) }
             // room for it: one that nobody asked for yet, else the one asked for first
             if finding.count >= Self.mostNudges, let other = finding.min(by: { ($0.value.waiting.count, $0.value.turn) < ($1.value.waiting.count, $1.value.turn) })?.key { stopNudge(other) }
             find(key, tries, [connection])
@@ -1619,6 +1619,36 @@ final class Server<D: Design>: @unchecked Sendable {
         } catch { refuse("\(error)") }
     }
 
+    // a sketch drawn on a face and extruded, at the end of the body of the struct that makes the part, see DrawStep
+    private func draw(_ asked: DrawRequest, _ connection: NWConnection) {
+        func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
+        guard codeError == nil else { return refuse("The code has a mistake, fix that first") }
+        guard shownCurrent else { return refuse("Wait until the model is built, then try again") }
+        do {
+            let made = try DrawStep.edits(asked.drawing, to: asked.owner, in: codeFiles().compactMap(sameBytes))
+            if let problem = change(made.edits, parts: [:]) { return refuse(problem) }
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(BevelAnswer(edits: made.edits, file: (made.file as NSString).lastPathComponent, find: made.find))) ?? Data())
+        } catch { refuse("\(error)") }
+    }
+
+    // A face pulled out or pushed in alone, see PullStep. Without a face it says what in the code may move the one made on that line
+    private func pull(_ asked: PullRequest, _ connection: NWConnection) {
+        func refuse(_ text: String) { send(connection, 409, "text/plain; charset=utf-8", Data(text.utf8)) }
+        guard codeError == nil else { return refuse("The code has a mistake, fix that first") }
+        guard shownCurrent else { return refuse("Wait until the model is built, then try again") }
+        let files = codeFiles().compactMap(sameBytes)
+        do {
+            guard let face = asked.face else {
+                var answer = PullAnswer(numbers: PullStep.numbers(file: asked.file, line: asked.line, owner: asked.owner, in: texts().sorted { $0.key < $1.key }.map { ($0.key, $0.value) }))
+                do { answer.look = try HoleStep.look(asked.owner, in: files) } catch { answer.problem = "\(error)" }
+                return send(connection, 200, "application/json", try JSONEncoder().encode(answer))
+            }
+            let made = try PullStep.edits(face, to: asked.owner, in: files)
+            if let problem = change(made.edits, parts: [:]) { return refuse(problem) }
+            send(connection, 200, "application/json", (try? JSONEncoder().encode(BevelAnswer(edits: made.edits, file: (made.file as NSString).lastPathComponent, find: made.find))) ?? Data())
+        } catch { refuse("\(error)") }
+    }
+
     // The number clicked in the code gets a name, see NameStep. Without one it says what it could be called, and where else it is
     private func name(_ asked: NameRequest, _ connection: NWConnection) {
         let folder = fromRoot(sources) + "/", files = codeFiles().compactMap(sameBytes)
@@ -1998,6 +2028,16 @@ final class Server<D: Design>: @unchecked Sendable {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
             }
             hole(asked, connection)
+        case ("POST", "/draw"):
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(DrawRequest.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            draw(asked, connection)
+        case ("POST", "/pull"):
+            guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(PullRequest.self, from: body) else {
+                return send(connection, 400, "text/plain", Data("bad request".utf8))
+            }
+            pull(asked, connection)
         case ("POST", "/name"):
             guard headers["content-type"] == "application/json", let asked = try? JSONDecoder().decode(NameRequest.self, from: body) else {
                 return send(connection, 400, "text/plain", Data("bad request".utf8))
@@ -2130,6 +2170,24 @@ private struct MovedPartRequest: Decodable {
 private struct HoleRequest: Decodable {
     let owner: String
     let hole: HoleStep.Hole?
+}
+
+private struct DrawRequest: Decodable {
+    let owner: String
+    let drawing: DrawStep.Drawing
+}
+
+private struct PullRequest: Decodable {
+    let owner: String
+    let file: String?
+    let line: Int?  // from 1
+    let face: PullStep.Face?
+}
+
+private struct PullAnswer: Encodable {
+    let numbers: [PullStep.Number]
+    var look: HoleStep.Look?
+    var problem: String?  // why the face can't go alone
 }
 
 private struct NameRequest: Decodable {
