@@ -76,6 +76,55 @@ import Testing
         try await serving(18812) { _ in [] }.cancel()
     }
 
+    // a page that is closed while it loads the model: each hangs up before it has read all of it
+    @Test func othersCanHangUpInTheMiddle() async throws {
+        let body = Data(count: 3_000_000)
+        let listener = try await serving(18816) { _ in [Self.answer("200 OK", "Content-Type: model/stl", body)] }
+        defer { listener.cancel() }
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<4 {
+                group.addTask {
+                    for _ in 0..<100 {
+                        let file = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+                        var address = sockaddr_in()
+                        address.sin_family = sa_family_t(AF_INET)
+                        address.sin_port = UInt16(18816).bigEndian
+                        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+                        _ = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(file, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+                        _ = write(file, "GET / HTTP/1.1\r\n\r\n", 18)
+                        var some = [UInt8](repeating: 0, count: 1000)
+                        _ = read(file, &some, some.count)
+                        close(file)
+                    }
+                }
+            }
+        }
+        #expect(try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:18816/")!).0 == body)
+    }
+
+    // MARK: - what a program writes
+
+    @Test func everythingAProgramWritesArrives() async throws {
+        for _ in 0..<50 {
+            let process = Process(), output = Pipe(), got = Got()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", "echo first; echo last"]
+            process.standardOutput = output
+            try process.run()
+            reading(output) { got.add($0) }
+            process.waitUntilExit()
+            for _ in 0..<100 where got.text != "first\nlast\n" { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(got.text == "first\nlast\n")
+        }
+    }
+
+    private final class Got: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all = Data()
+        var text: String { lock.withLock { String(decoding: all, as: UTF8.self) } }
+        func add(_ data: Data) { lock.withLock { all += data } }
+    }
+
     // MARK: - an AI's reply
 
     private func asking(_ port: UInt16) -> Asking {
@@ -119,6 +168,14 @@ import Testing
         task.cancel()
         await #expect(throws: (any Error).self) { try await task.value }
         #expect(start.duration(to: .now) < .seconds(5))
+    }
+
+    @Test func aReplyCanBeStoppedBeforeItIsAskedFor() async throws {
+        for _ in 0..<200 {
+            let task = Task { try await asking(18817).write([.init(.user, "a lid")]) { _, _ in } }
+            task.cancel()
+            await #expect(throws: (any Error).self) { try await task.value }
+        }
     }
 
     private final class Asked: @unchecked Sendable {

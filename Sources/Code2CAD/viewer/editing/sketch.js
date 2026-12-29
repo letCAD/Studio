@@ -1,6 +1,6 @@
 // A sketch drawn on a flat face, then extruded: a click takes the face, the camera turns to it, and lines, arcs, rectangles and
 // circles are drawn there with their dimensions. Extrude shows it standing on the face or cut into it, pulled by an arrow, and
-// Apply writes `.extrude(on: .top, h: bossHeight) { Circle(d: 12) }` in the code of the part (Code2CADCore's DrawStep)
+// Apply writes `.extrude(on: .top, h: bossHeight) { Circle(d: 12) }` in the code of the part (Code2CADCore's SketchEdit)
 import * as THREE from 'three';
 import { highlight } from '../view/edges.js';
 import { along, sides } from './hole.js';

@@ -279,7 +279,7 @@ extension Deleting {
         let line = 1 + bytes[i][..<at.at].count { $0 == 10 } + (changes[i] ?? []).filter { $0.at < at.at }.reduce(0) { $0 + lines($1.new) - lines($1.old) } + (at.new.first?.isNewline == true ? 1 : 0)
         var changes = changes, edits: [FileEdit] = []
         if usesParts {
-            if let brings = HoleStep.importingParts(names.files[i].text) { changes[i, default: []].append(brings) }
+            if let brings = HoleEdit.importingParts(names.files[i].text) { changes[i, default: []].append(brings) }
             edits += try linked(request)
         }
         edits = changes.sorted { $0.key < $1.key }.map { FileEdit(file: names.files[$0.key].path, text: names.files[$0.key].text, changes: $0.value) } + edits
@@ -289,7 +289,7 @@ extension Deleting {
 
     private func linked(_ request: CopyRequest) throws -> [FileEdit] {
         if request.hasParts { return [] }
-        guard let package = request.package, let edit = HoleStep.linkingParts((package.path, package.text)) else { throw Refusal(text: "The model needs letCAD's Parts for a pattern. Add it in Package.swift first") }
+        guard let package = request.package, let edit = HoleEdit.linkingParts((package.path, package.text)) else { throw Refusal(text: "The model needs letCAD's Parts for a pattern. Add it in Package.swift first") }
         return [edit]
     }
 
