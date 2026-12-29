@@ -2048,6 +2048,9 @@ final class Server<D: Design>: @unchecked Sendable {
             }
             let problem = change(asked.back ? asked.edits.map(\.reversed) : asked.edits, parts: asked.parts)
             send(connection, problem == nil ? 200 : 409, "text/plain; charset=utf-8", Data((problem ?? "").utf8))
+        // the page then shows no Ask, see WebAddress
+        case _ where (path == "/ask" || path.hasPrefix("/ask/")) && WebAddress(port: port).isPublic:
+            send(connection, 404, "text/plain", Data("not here".utf8))
         case ("GET", "/ask"):
             asker.page { [self] page in send(connection, 200, "application/json", (try? JSONEncoder().encode(page)) ?? Data()) }
         case ("POST", "/ask"):

@@ -1,13 +1,16 @@
 #!/bin/bash
-# Tries the image as a visitor's machine is: 2 cores, 4 GB, no internet, and reached by its own address.
-#   playground/check.sh letcad-playground
+# Tries the machine as a visitor's is: unpacked on another Linux with 2 cores and 4 GB, no internet, and reached by its own address.
+#   playground/check.sh machine.tar.gz
 set -euo pipefail
 site=cube.example.com
-machine=$(docker run -d --network none --cpus 2 --memory 4g -e STUDIO_HOST=$site "$1")
+machine=$(docker run -d --privileged --network none --cpus 2 --memory 4g -v "$(realpath "$1"):/machine.tar.gz:ro" ubuntu:24.04 sleep infinity)
 trap 'docker rm -f "$machine" >/dev/null' EXIT
+docker exec "$machine" sh -c 'mkdir /machine && tar xzf /machine.tar.gz -C /machine'
+docker exec -d "$machine" sh -c "/machine/start.sh $site > /log 2>&1"
+inside() { docker exec "$machine" chroot /machine "$@"; }
 # as the visitor's browser: ask /path [body]
 ask() {
-  docker exec "$machine" curl -fsS -H "Host: $site" -H "Origin: https://$site" ${2:+-H "Content-Type: application/json" -d "$2"} "http://localhost:8787$1"
+  inside curl -fsS -H "Host: $site" -H "Origin: https://$site" ${2:+-H "Content-Type: application/json" -d "$2"} "http://localhost:8787$1"
 }
 # built <seconds> <what> [words]: waits for another exact model than the last, of the code as it is, whose info has these words
 model=
@@ -23,10 +26,10 @@ built() {
     fi
     sleep 0.05
   done
-  echo "$2: not built in $1 s"; echo "$state"; docker logs "$machine"; exit 1
+  echo "$2: not built in $1 s"; echo "$state"; docker exec "$machine" cat /log; exit 1
 }
 # with its last line's end, which the shell would drop
-code() { docker exec "$machine" cat Sources/cube/Cube.swift; echo .; }
+code() { inside cat /play/cube/Sources/cube/Cube.swift; echo .; }
 # change <to look for> <instead>: typed in the code
 change() {
   local old new
@@ -47,12 +50,22 @@ built 60 "Other code"
 ask /hole '{"owner": "Cube", "hole": {"kind": "circle", "side": "front", "from": "center", "x": 0, "y": 0, "width": 7}}' >/dev/null
 [[ $(code) == *".cut(on: .front"* ]] || { echo "The hole isn't in the code:"; code; exit 1; }
 built 60 "A hole made on the model"
+ask /draw '{"owner": "Cube", "drawing": {"way": "add", "place": {"side": "top"}, "size": 5, "hollows": false, "variable": true, "shapes": [{"kind": "rectangle", "x": 0, "y": 0, "width": 20, "height": 10}]}}' >/dev/null
+[[ $(code) == *".extrude(on: .top"* ]] || { echo "The sketch isn't in the code:"; code; exit 1; }
+built 60 "A sketch extruded on the model"
 # the page itself, and nobody else's
 ask / | grep -q '<html'
+ask /viewer.js >/dev/null
+# no Ask, so nobody leaves a key on the machine
+for request in "GET /ask" "GET /ask/models" "POST /ask" "POST /ask/settings"; do
+  read -r method path <<< "$request"
+  status=$(inside curl -s -o /dev/null -w '%{http_code}' -X "$method" -H "Host: $site" -H "Content-Type: application/json" -d '{"provider": "openai", "key": "not-a-key"}' "http://localhost:8787$path")
+  [ "$status" = 404 ] || { echo "It answers $request: $status"; exit 1; }
+done
 for wrong in "other.example.com https://$site" "$site https://other.example.com"; do
   read -r host origin <<< "$wrong"
-  status=$(docker exec "$machine" curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" -H "Origin: $origin" http://localhost:8787/state)
+  status=$(inside curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" -H "Origin: $origin" http://localhost:8787/state)
   [ "$status" = 403 ] || { echo "It answers $host from $origin: $status"; exit 1; }
 done
-if docker exec "$machine" curl -sm 5 https://1.1.1.1 >/dev/null; then echo "It reaches the internet"; exit 1; fi
-echo "The image works"
+if inside curl -sm 5 https://1.1.1.1 >/dev/null; then echo "It reaches the internet"; exit 1; fi
+echo "The machine works"

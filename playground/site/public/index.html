@@ -36,11 +36,11 @@
     try {
       reply = await (await fetch('/api/start', { method: 'POST' })).json();
     } catch (error) {
-      reply = { error: 'The playground did not answer', detail: error.message };
+      reply = { error: 'The playground did not answer' };
     }
     clearInterval(clock);
     if (reply.error) {
-      status.textContent = `${reply.error}: ${reply.detail}`;
+      status.textContent = reply.error;
       button.disabled = false;
       return;
     }

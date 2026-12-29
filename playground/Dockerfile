@@ -22,6 +22,4 @@ FROM system
 COPY --from=build /opt/swift /opt/swift
 COPY --from=build /studio /studio
 COPY --from=build /play /play
-WORKDIR /play/cube
-# STUDIO_HOST is the machine's own address, see WebAddress.swift
-CMD ["/studio/.build/release/c2c", "view", "/play/cube", "8787", "--no-open"]
+COPY playground/start.sh /start.sh

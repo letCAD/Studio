@@ -12,8 +12,11 @@ public struct WebAddress: Sendable {
         self.site = site.flatMap { $0.isEmpty ? nil : $0.lowercased() }
     }
 
+    // whether it is behind a site. Ask is left out there: a visitor's own key would be on a machine whoever knows its name can use
+    public var isPublic: Bool { site != nil }
+
     // where to listen
-    public var interface: String { site == nil ? "127.0.0.1" : "0.0.0.0" }
+    public var interface: String { isPublic ? "0.0.0.0" : "127.0.0.1" }
 
     // other websites must not be able to reach the server through the browser
     public func allows(host: String?, origin: String?) -> Bool {
