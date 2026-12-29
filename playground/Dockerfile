@@ -16,6 +16,8 @@ COPY Sources Sources
 COPY Tests Tests
 RUN swift build --configuration release --product c2c && .build/release/c2c prepare
 COPY Examples /play
+# one for all the examples, see Harness.swift
+ENV STUDIO_MODULES=/play/.modules
 COPY playground/warm.sh playground/trim.sh /usr/local/bin/
 RUN sh /usr/local/bin/trim.sh && bash /usr/local/bin/warm.sh
 

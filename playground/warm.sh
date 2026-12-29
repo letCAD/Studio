@@ -31,4 +31,5 @@ for example in /play/*; do
   echo "$(basename "$example") $port"
   port=$((port + 20))  # when one is taken, Studio tries the next
 done | xargs -P "$((($(nproc) + 1) / 2))" -L 1 bash -c 'set -euo pipefail; warm "$1" "$2"' -
+rm -rf /play/*/.build/code2cad-harness/.build/*/debug/index  # for editors only
 rm -rf /root/.local/share/code2CAD/recent.json /tmp/warm-*.txt  # a visitor opens one, and hasn't seen the others
