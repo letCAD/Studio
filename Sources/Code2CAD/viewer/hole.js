@@ -324,10 +324,11 @@ export function holing(ctx) {
   }, true);
 
   return {
-    on: () => on, axes: axesOf,
+    on: () => on,
     click(found) { if (busy) return; if (!ctx.knows() || !found) return clear(); place(found); },
     // another model is on screen
     model() { drawn = []; if (on && spot) clear(apply.disabled ? idle : 'The model changed, click the surface again'); },
     stop: () => on && start(false),
+    axes: axesOf,  // for pulling a face
   };
 }
