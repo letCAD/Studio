@@ -2111,7 +2111,8 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 }
 
-// which file a request's path is for, and its type; nil for anything outside the three folders
+// which file a request's path is for, and its type; nil for anything outside the three folders. /out/ and /preview/ are the
+// model's, so the page can't have folders of those names
 enum Served {
     private static let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "stl": "model/stl", "step": "model/step", "3mf": "model/3mf", "json": "application/json"]
 

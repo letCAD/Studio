@@ -3,3 +3,4 @@
 out/
 .idea/
 .swiftpm/
+node_modules/

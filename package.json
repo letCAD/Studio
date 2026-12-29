@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "description": "Only for working on the browser page: checks its code and formats it. The page itself is served as it is, without a build",
+  "type": "module",
+  "scripts": {
+    "check": "prettier --check . && tsc -p .",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "prettier": "3.10.3",
+    "typescript": "7.1.2"
+  }
+}
