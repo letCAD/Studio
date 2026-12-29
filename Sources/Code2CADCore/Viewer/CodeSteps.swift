@@ -38,7 +38,7 @@ public enum CodeSteps {
     static let words: [String: (title: String, kind: String)] = [
         "fillet": ("Round", "round"), "chamfer": ("Chamfer", "round"), "hollow": ("Hollow", "hollow"), "shelled": ("Hollow", "hollow"),
         "cut": ("Cut", "cut"), "subtracting": ("Subtract", "cut"), "intersecting": ("Keep the overlap", "cut"), "hole": ("Hole", "cut"),
-        "adding": ("Add", "add"), "extruded": ("Extrude", "add"), "revolved": ("Revolve", "add"),
+        "adding": ("Add", "add"), "extruded": ("Extrude", "add"), "extrude": ("Extrude", "add"), "revolved": ("Revolve", "add"),
         "offset": ("Move", "move"), "at": ("Place", "move"), "rotated": ("Turn", "move"), "mirrored": ("Mirror", "move"),
         "repeated": ("Repeat", "move"), "placed": ("Place", "move"), "scaled": ("Scale", "move"),
         "color": ("Color", "look"), "material": ("Material", "look"), "ghost": ("Reference", "look"), "part": ("Name", "look"),

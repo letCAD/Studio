@@ -39,6 +39,13 @@ import Testing
         #expect(text.slice(utf16: foot.steps[0].from, foot.steps[0].to) == "Box(2)")
     }
 
+    // as pulling a face and sketching on one write it
+    @Test func whatTheToolsWrite() throws {
+        let (_, steps) = try steps("        Box(20)\n            .extrude(on: Face.top.and(Faces { $0.area > 5 }), h: 3) { Outline(from: [0, 0], .line(to: [4, 0]), .line(to: [4, 4])) }\n            .cut(on: .front, depth: 2) { Rectangle(4, 4).fillet(1) }")
+        #expect(outline(steps) == "Box Extrude[Outline] Cut[Rectangle Round]")
+        #expect(steps.map(\.kind) == ["shape", "add", "cut"])
+    }
+
     @Test func conditionsAndLoopsAreOneStep() throws {
         let (_, steps) = try steps("        for i in 0..<3 {\n            Box(1).offset(x: i)\n        }\n        if tall { Box(2) } else if wide { Box(3) } else { Box(4) }\n        Box(5)")
         #expect(outline(steps) == "For each[Box Move] If[Box If[Box Otherwise[Box]]] Box")
