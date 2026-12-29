@@ -144,6 +144,15 @@ letCAD Studio stands on open-source projects:
 - **Gmsh** by Christophe Geuzaine and Jean-François Remacle, and **CalculiX** by Guido Dhondt and Klaus Wittig, which work out how far a part bends: [Gmsh](https://gmsh.info), [CalculiX](https://www.calculix.de).
 - **Inigo Quilez**, whose [distance functions](https://iquilezles.org/articles/distfunctions) help draw the instant preview.
 
+### Cadova came first
+
+After starting letCAD, I discovered [Cadova](https://github.com/tomasf/Cadova) by Tomas Franzén, which was already doing CAD in Swift, in the style of SwiftUI. Credit to them for being there first. They built something really cool, so go check it out.
+
+The main differences:
+
+- **Exact solids.** Cadova builds watertight meshes with [Manifold](https://github.com/elalish/manifold), ready to print as 3MF or STL. letCAD builds exact solids with Open CASCADE: a cylinder stays a true cylinder, and STEP takes it to other CAD apps.
+- **Both ways.** Cadova's viewers follow your code. In Studio you can also drag the model, and the code follows.
+
 ## Licence
 
 Studio is MIT. It includes three.js ([MIT](Sources/Code2CAD/viewer/vendor/LICENSE)) and formulas by Inigo Quilez ([MIT](Sources/Code2CAD/viewer/vendor/LICENSE-distance-functions)). OCCTSwift and Open CASCADE are LGPL 2.1 with an exception, and SwiftSyntax is Apache 2.0. Gmsh and CalculiX are GPL 2 or later: they aren't included, and Studio runs them as separate programs if you install them.
