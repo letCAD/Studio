@@ -20,6 +20,7 @@ final class Asker: @unchecked Sendable {
         let asked: String?
         let answer: Asking.Answer?
         let problem: String?
+        let preview: AskPreview.Page?  // the answer as a part
     }
     struct Change: Decodable {
         let provider: String
@@ -36,7 +37,9 @@ final class Asker: @unchecked Sendable {
     private var id = 0
     private var asked: String?, answer: Asking.Answer?, problem: String?
 
-    init(_ queue: DispatchQueue) { self.queue = queue }
+    private let preview: AskPreview
+
+    init(_ queue: DispatchQueue, preview: AskPreview) { (self.queue, self.preview) = (queue, preview) }
 
     var isWorking: Bool { work != nil }
 
@@ -65,7 +68,7 @@ final class Asker: @unchecked Sendable {
             return Page.Provider(id: one.id, name: one.name, address: own.chosen.address, model: own.chosen.model, keys: one.keys)
         }
         return Page(providers: providers, provider: chosen.id, host: chosen.host, hasKey: hasKey[chosen.address] ?? false, needsKey: !chosen.isHere, keptIn: AskKey.place, thinking: chosen.thinks ? (settings.thinking ?? .low).rawValue : nil, step: work?.step, written: work?.written,
-                    seconds: work.map { Int(Date().timeIntervalSince($0.since)) }, id: id, asked: asked, answer: answer, problem: problem)
+                    seconds: work.map { Int(Date().timeIntervalSince($0.since)) }, id: id, asked: asked, answer: answer, problem: problem, preview: preview.page)
     }
 
     // done: what is wrong, or nothing
@@ -113,6 +116,7 @@ final class Asker: @unchecked Sendable {
         id = max(id + 1, Int(Date().timeIntervalSince1970 * 1000))  // the page remembers which answer was taken, also after a restart
         let turn = id
         (asked, answer, problem) = (prompt, nil, nil)
+        preview.clear()
         let task = Task.detached { [self] in
             @Sendable func say(_ step: String, _ written: String) { queue.async { [self] in if id == turn { work?.step = step; work?.written = written } } }
             do {
@@ -125,7 +129,7 @@ final class Asker: @unchecked Sendable {
                                     thinking: thinking, check: AskCheck(project, code2cad: code2cad), parts: parts, named: (try? Config.load(project.folder))?.model, folder: folder,
                                     scratch: scratch.appendingPathComponent("ask-\(turn)"))
                 let (answer, talk) = try await asking.answer(prompt, earlier, step: say)
-                finish(turn, answer, talk, nil)
+                finish(turn, answer, talk, nil, of: project)
             } catch is CancellationError {} catch {
                 finish(turn, nil, nil, "\(error)")
             }
@@ -133,14 +137,18 @@ final class Asker: @unchecked Sendable {
         work = (task, "Starting", "", Date())
     }
 
-    private func finish(_ turn: Int, _ answer: Asking.Answer?, _ talk: Asking.Talk?, _ problem: String?) {
+    private func finish(_ turn: Int, _ answer: Asking.Answer?, _ talk: Asking.Talk?, _ problem: String?, of project: Project? = nil) {
         queue.async { [self] in
             guard id == turn, work != nil else { return }  // stopped, or cleared
             work = nil
             (self.answer, self.problem) = (answer, problem)
             if let talk { self.talk = talk }  // after an error the request can be sent again as it was
+            if let project, let answer, !answer.edits.isEmpty { preview.show(project, answer.edits) }
         }
     }
+
+    // the server ends
+    func stopLooking() { preview.clear() }
 
     func stop() {
         work?.task.cancel()
@@ -149,6 +157,7 @@ final class Asker: @unchecked Sendable {
 
     func clear() {
         stop()
+        preview.clear()
         (talk, asked, answer, problem) = (nil, nil, nil, nil)
     }
 }

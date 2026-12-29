@@ -368,16 +368,17 @@ Both go in `~/Library/Application Support/code2CAD/tools`, about 160 MB, or on L
 
 ## Ask
 
-The sparkle icon in the browser viewer takes a part or a change in your own words, such as "a key cover for a 26 mm key" or "make the walls thicker", and an AI model writes the letCAD code. The Mac app doesn't have it yet.
+The sparkle icon in the browser viewer takes a part or a change in your own words, such as "a key cover for a 26 mm key" or "make the walls thicker", and an AI model writes the letCAD code. The Mac app doesn't have it yet. In a new project the part takes the place of the box it starts with; otherwise your parts stay.
 
 Choose xAI, OpenAI, Anthropic, Google Gemini or OpenRouter and paste your own API key. "Another address" takes any service with OpenAI's chat completions, also one on your computer such as Ollama. The model's name can be changed, as providers replace them often.
 
 - **What is sent:** your words, the model's Swift files, letCAD's reference and a few examples go to that provider, which charges your key. Nothing is sent before you press Ask.
-- **Quick, Careful or Thorough** is how long the model thinks before it writes. Quick is enough for most parts. The others take longer and cost more, for shapes that are hard to work out. You see the answer as it is written, and Stop ends it. Studio stops one that takes over 3, 6 or 15 minutes.
+- **Quick, Careful or Thorough** is how long the model thinks before it writes. Quick is enough for most parts. The others take longer and cost more, for shapes that are hard to work out. The code appears beside your files as it is written, and Stop ends it. Studio stops one that takes over 3, 6 or 15 minutes.
 - **The key** is kept in the macOS Keychain, not in the project or the page. On Linux it is in a file only you can read, `~/.local/share/code2CAD/keys.json`. Other programs you run can get it too, so give it a spending limit.
 - **Before you see it as done**, Studio compiles the code without running it, and sends what is wrong back, up to 3 tries in all. After that it says what still fails, and the code can't be used.
-- **Nothing is written or run until you press Use this code.** The suggestion is shown next to your files first. ⌘Z takes it all out again.
-- **Read it first.** Code that reaches for files, the network or other programs is refused, but that is a filter and not a sandbox: a model is a Swift program that runs on your computer.
+- **You see the part first.** Once the code compiles, the part takes the place of your model on screen, with what the build finds. Show mine goes back to your model, and Preview shows the part again. Studio builds it in a copy of the project in `.build`.
+- **Nothing is written in your files until you press Use this code.** The suggested code is shown next to your files. ⌘Z takes it all out again.
+- **The code runs on your computer to show the part**, before you have read it, as a model is a Swift program. Code that reaches for files, the network or other programs is refused first, but that is a filter and not a sandbox, so choose a provider you trust.
 - If the build then finds something, such as a rounding that doesn't fit, "Ask to fix it" sends that back.
 
 ## letCAD: the model written like SwiftUI

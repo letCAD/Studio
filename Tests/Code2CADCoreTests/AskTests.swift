@@ -12,6 +12,13 @@ import Testing
         return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
+    @Test func theBoxOfANewProjectMakesPlace() {
+        let box = NewProject.starter("Hook")
+        #expect(AskInstructions.request("a hook", files: ["Hook.swift": box], named: nil).contains("put the new part in its place"))
+        #expect(!AskInstructions.request("a hook", files: ["Hook.swift": box.replacing("60.0", with: "70.0")], named: nil).contains("in its place"))
+        #expect(!AskInstructions.request("a hook", files: ["Hook.swift": box, "Lid.swift": box], named: nil).contains("in its place"))
+    }
+
     // MARK: - the providers
 
     @Test func asksInEachOnesWay() throws {
