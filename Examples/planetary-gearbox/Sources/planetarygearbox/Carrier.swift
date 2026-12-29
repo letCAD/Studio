@@ -61,10 +61,11 @@ struct CarrierPlate: Solid {
     var thickness: Double { head + floor }
 
     var body: some Solid {
-        arms.outline.extruded(h: thickness)
+        arms.outline
+            .subtracting { Circle(d: 12) }
+            .extruded(h: thickness)
             .adding { arms.posts.offset(z: thickness) }
             .subtracting {
-                Cylinder(d: 12, h: thickness + 2).offset(z: -1)
                 Hole.counterbore(gears.axle, depth: thickness + arms.post + 1, head: .button, fit: .close)
                     .rotated(180, around: .x)
                     .at(gears.axles)

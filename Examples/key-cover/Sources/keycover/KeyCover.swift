@@ -20,7 +20,7 @@ struct KeyCover: Solid {
 
         Cylinder(d: diameter, h: height)
             .cut(on: .top, depth: .mm(wall)) { Rectangle(2 * diameter, 2 * diameter).at(x: lidEdge - diameter) }
-            .cut(on: .top, depth: .all) { Circle(d: ringHole).at(x: ringOffset + ringHole / 2 - diameter / 2) }
+            .hole(ringHole, on: .top, at: (ringOffset + ringHole / 2 - diameter / 2, 0))
             .fillet(0.4, edges: [.top, .circles])
             .cut(on: .bottom, start: wall, depth: .mm(underLid - wall)) {
                 Circle(d: pocket)

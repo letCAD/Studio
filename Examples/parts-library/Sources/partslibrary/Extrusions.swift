@@ -7,7 +7,7 @@ struct Extrusions: Assembly {
     var body: some Assembly {
         for (i, size) in Extrusion.Size.allCases.enumerated() {
             Extrusion(size, length: length)
-                .offset(x: Double(i) * 40)
+                .offset(x: i * 40)
                 .part("extrusion 20\(20 * size.units)")
         }
     }

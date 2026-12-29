@@ -12,9 +12,9 @@ struct Layout {
     var reach: Double { side / 2.0.squareRoot() }    // from the middle to a motor
     var motors: [SIMD2<Double>] { Pattern.corners(side, side) }
 
-    // the holes that flight controllers have, which also hold the arms
-    var stack: [SIMD2<Double>] { Pattern.corners(Arm.outer * 2.0.squareRoot(), Arm.outer * 2.0.squareRoot()) }
-    var inner: [SIMD2<Double>] { Pattern.corners(Arm.inner * 2.0.squareRoot(), Arm.inner * 2.0.squareRoot()) }
+    // the arms' screws. The outer ones are in the holes that flight controllers have
+    var stack: [SIMD2<Double>] { Pattern.circle(4, d: 2 * Arm.outer, startingAt: 45) }
+    var inner: [SIMD2<Double>] { Pattern.circle(4, d: 2 * Arm.inner, startingAt: 45) }
 
     // the plates are as long as the propellers leave room for
     let end = 15.0  // half of the width at the front and the back

@@ -25,8 +25,8 @@ struct DroneFrame: Assembly {
         let topAt = deckAt + deck
 
         clamp
-        for (i, name) in ["back left", "front left", "front right", "back right"].enumerated() {
-            arm.rotated(135 + 90 * Double(i)).offset(z: armsAt).part("\(name) arm")
+        for (name, angle) in [("back left", 135), ("front left", 225), ("front right", 315), ("back right", 45)] {
+            arm.rotated(angle).offset(z: armsAt).part("\(name) arm")
         }
         main.offset(z: armsTop)
         for (i, post) in layout.posts.enumerated() {

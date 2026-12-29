@@ -36,8 +36,7 @@ struct PipeClip: Solid {
     }
 
     var body: some Solid {
-        let hole = Cylinder(d: screw, h: foot + 2).rotated(90, around: .x)
-            .offset(x: pipe / 2 + wall + ears - 6, y: foot + 1, z: width / 2)
+        let hole = pipe / 2 + wall + ears - 6  // from the middle
 
         outline
             .subtracting {
@@ -45,6 +44,6 @@ struct PipeClip: Solid {
                 Rectangle(pipe, pipe)  // the pipe goes in from the wall's side
             }
             .extruded(h: width)
-            .subtracting { hole; hole.mirrored(.x) }
+            .hole(screw, on: .front, at: (-hole, 0), (hole, 0), depth: .mm(foot + 1))
     }
 }

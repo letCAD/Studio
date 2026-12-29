@@ -30,10 +30,8 @@ struct Base: Solid {
 
         shell.outline.extruded(h: thickness)
             .chamfer(1, edges: .bottom)
-            .subtracting {
-                Bearing(bearing).seat(through: thickness).offset(z: thickness)
-                Hole.tap(Case.screw, depth: thickness + 1).at(shell.screws).offset(z: thickness)
-            }
+            .subtracting { Bearing(bearing).seat(through: thickness).offset(z: thickness) }
+            .hole(Case.screw.tapDrill, on: .top, at: shell.screws)
     }
 }
 
@@ -73,9 +71,7 @@ struct Lid: Solid {
         shell.outline.extruded(h: thickness)
             .chamfer(1, edges: .top)
             .cut(on: .top, depth: 0.6) { Text("\(gears.ratio) : 1", size: 8).at(y: -24) }
-            .subtracting {
-                Bearing(bearing).seat(through: thickness).rotated(180, around: .x)
-                Hole.counterbore(Case.screw, depth: thickness + 1).at(shell.screws).offset(z: thickness)
-            }
+            .subtracting { Bearing(bearing).seat(through: thickness).rotated(180, around: .x) }
+            .hole(Case.screw, on: .top, at: shell.screws, head: .socket)
     }
 }

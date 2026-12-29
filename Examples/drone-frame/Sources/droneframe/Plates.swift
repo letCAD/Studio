@@ -13,7 +13,7 @@ struct Clamp: Solid {
         Rectangle(41, 41).chamfer(4)
             .subtracting { Slot(14, 6) }
             .extruded(h: thickness)
-            .subtracting { Hole.clearance(Layout.screw, depth: thickness + 1).at(layout.stack + layout.inner).offset(z: thickness) }
+            .hole(Layout.screw, on: .top, at: layout.stack + layout.inner)
     }
 }
 
@@ -29,7 +29,7 @@ struct MainPlate: Solid {
         layout.plate
             .subtracting { Slot(14, 6) }
             .extruded(h: thickness)
-            .subtracting { Hole.clearance(Layout.screw, depth: thickness + 1).at(layout.stack + layout.inner + layout.posts).offset(z: thickness) }
+            .hole(Layout.screw, on: .top, at: layout.stack + layout.inner + layout.posts)
     }
 }
 
@@ -50,7 +50,7 @@ struct TopPlate: Solid {
                 Rectangle(16, 2 * layout.half - 32).fillet(4)
             }
             .extruded(h: thickness)
-            .subtracting { Hole.clearance(Layout.screw, depth: thickness + 1).at(layout.posts).offset(z: thickness) }
+            .hole(Layout.screw, on: .top, at: layout.posts)
     }
 }
 

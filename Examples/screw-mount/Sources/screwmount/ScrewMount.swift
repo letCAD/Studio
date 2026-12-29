@@ -1,5 +1,4 @@
 import LetCAD
-import Parts
 
 // Holds a screw level above a surface. The nut and the washer slide in from below.
 struct ScrewMount: Solid {
@@ -26,10 +25,7 @@ struct ScrewMount: Solid {
             .adding { dome }
             .cut(on: .back, from: .bottom, start: 3, depth: 3) { Arch(washer, h: axis) }
             .cut(on: .back, from: .bottom, start: 6, depth: .mm(nutHeight)) { Rectangle(nut, nutSlot).at(y: nutSlot / 2) }
-            .subtracting {
-                Hole.drilled(d: screw, depth: screwLength, tip: 118)
-                    .placed(on: Plane(at: [0, depth / 2, axis], facing: .back))
-            }
+            .hole(screw, on: .back, from: .bottom, at: (0, axis), depth: .mm(screwLength), tip: 118)
     }
 
     var plate: some Solid {

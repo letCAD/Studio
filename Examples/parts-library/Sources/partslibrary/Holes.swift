@@ -18,13 +18,13 @@ struct Holes: Solid {
             Hole.nutTrap(size, depth: depth),
             Hole.insert(size),
         ]
-        let width = Double(holes.count) * spacing
+        let width = holes.count * spacing
 
         Box(width, spacing, depth)
             .offset(x: (width - spacing) / 2, y: spacing / 2)
             .subtracting {
                 for (i, hole) in holes.enumerated() {
-                    hole.offset(x: Double(i) * spacing, z: depth)
+                    hole.offset(x: i * spacing, z: depth)
                 }
             }
     }

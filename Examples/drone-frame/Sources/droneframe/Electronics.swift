@@ -47,7 +47,7 @@ struct FlightStack: Solid {
             Box(36, 36, 1.6)
                 .fillet(3, edges: .vertical)
                 .adding { Box(16, 14, 2.5).offset(z: 1) }
-                .subtracting { Hole.clearance(Layout.screw, depth: 3).at(Pattern.corners(30.5, 30.5)).offset(z: 2) }
+                .hole(Layout.screw, on: .bottom, at: .corners(30.5, 30.5))
                 .offset(z: z)
         }
     }

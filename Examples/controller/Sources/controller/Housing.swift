@@ -29,10 +29,8 @@ struct Housing: Solid {
             .fillet(3, edges: .vertical)
             .hollow(wall: wall, open: .top)
             .adding { Cylinder(d: screws.postDiameter, h: top).at(posts) }
-            .subtracting {
-                Hole.insert(screws.thread).at(posts).offset(z: top)
-                Hole.clearance(Extrusion.bolt, depth: wall).at(mountHoles).offset(z: wall)
-            }
+            .subtracting { Hole.insert(screws.thread).at(posts).offset(z: top) }
+            .hole(Extrusion.bolt, on: .bottom, at: mountHoles)
             .cut(on: .front, from: .bottom) { USBC.cutout().at(y: wall + 6) }
             .cut(on: .back, from: .bottom) { JST(.xh, pins: 4).cutout().at(y: wall + 8) }
     }
