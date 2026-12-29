@@ -26,8 +26,27 @@ func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool 
 
 // builds what all projects share, so the first one opened doesn't wait for it: `make install` asks
 func prepare() -> Never {
-    become("/bin/sh", StudioLibrary(code2cad).alone)
-    exit(1)
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = StudioLibrary(code2cad).alone
+    guard (try? process.run()) != nil else { exit(1) }
+    process.waitUntilExit()
+    if process.terminationStatus == 0 { try? fillModules() }  // without it the first project does
+    exit(process.terminationStatus)
+}
+
+// Compiles a small model, which leaves what Swift keeps of the modules for the projects after it, see StudioLibrary
+private func fillModules() throws {
+    let files = FileManager.default, root = code2cad.appendingPathComponent(".build/first-project")
+    let project = Project(root: root, folder: root, sources: root.appendingPathComponent("Sources/first"), module: "first")
+    try? files.removeItem(at: root)
+    defer { try? files.removeItem(at: root) }
+    try files.createDirectory(at: project.sources, withIntermediateDirectories: true)
+    try "// swift-tools-version: 6.1\nimport PackageDescription\nlet package = Package(name: \"first\", targets: [.target(name: \"first\")])\n"
+        .write(to: root.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+    try "import Foundation\nimport LetCAD\nimport Parts\n\nstruct First: Solid {\n    var body: some Solid { Box(20) }\n}\n"
+        .write(to: project.sources.appendingPathComponent("First.swift"), atomically: true, encoding: .utf8)
+    _ = try compile(project, code2cad: code2cad, log: root.appendingPathComponent("log.txt"))
 }
 
 // becomes the runner, which keeps this process and its terminal

@@ -7,5 +7,4 @@ cd "$(dirname "$0")"
 for part in proc sys dev; do mount --rbind "/$part" "$part"; done
 echo "127.0.0.1 localhost" > etc/hosts
 exec env -i HOME=/root PATH=/opt/swift/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin STUDIO_HOST="$1" \
-  STUDIO_MODULES=/play/.modules \
   chroot . /studio/.build/release/c2c view "/play/$2" 8787 --no-open

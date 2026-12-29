@@ -22,23 +22,34 @@ public struct StudioLibrary: Sendable {
     }
     // for Swift, to import them: Swift 6.4 puts the modules in that folder, the ones before in its Modules folder
     var importing: [String] { ["-I", folder.path, "-I", folder.appendingPathComponent("Modules").path] + moduleMaps.flatMap { ["-Xcc", "-fmodule-map-file=\($0.path)"] } }
+    // What Swift keeps of the modules it imports, such as Foundation and OpenCascade, is the same for every project. So they
+    // share it, and a new project compiles in a few seconds. nil when each keeps its own: this user can't write in Studio's
+    // folder, or Swift only has its newer way to build, which can't share it
+    var modules: URL? {
+        let build = code2cad.appendingPathComponent(".build").resolvingSymlinksInPath()  // Swift refuses it by another path
+        return FileManager.default.isWritableFile(atPath: build.path) && Self.canShare ? build.appendingPathComponent("project-modules") : nil
+    }
+    var keeping: [String] { modules.map { ["-module-cache-path", $0.path] } ?? [] }
+    // Swift 6.4 builds the newer way unless it's asked not to, and says the older one will go
+    static let canShare = ask(["build", "--help"]).contains(/\n\s+native\s+- |\(values:[^)]*\bnative\b/)
     // what it was built with, and when that began. Another one is another library, which its programs are compiled for again
     private var mark: URL { code2cad.appendingPathComponent(".build/studio-library.txt") }
 
     // another one after each build of it
     public var version: String { (try? String(contentsOf: mark, encoding: .utf8)) ?? "" }
 
-    private static let swift: String = {
+    private static let swift = ask(["--version"]).split(separator: "\n").first.map(String.init) ?? ""
+    private static func ask(_ arguments: [String]) -> String {
         let process = Process(), output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["swift", "--version"]
+        process.arguments = ["swift"] + arguments
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         guard (try? process.run()) != nil else { return "" }
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return String(decoding: data, as: UTF8.self).split(separator: "\n").first.map(String.init) ?? ""
-    }()
+        return String(decoding: data, as: UTF8.self)
+    }
     private static var letCADHome: String? { ProcessInfo.processInfo.environment["LETCAD_HOME"] }
     private var madeWith: String { "\(Self.swift) \(Self.letCADHome ?? "")".trimmingCharacters(in: .whitespaces) }
 
@@ -83,7 +94,7 @@ public struct StudioLibrary: Sendable {
 
     // what builds the library when it has to be, then this program of the project. Stopped, it lets the library finish
     public func compiling(_ product: String, of project: Project) -> [String] {
-        ["-c", building + "cd \(quoted(project.harness.path)) && STUDIO_LIBRARY=$(tail -n 1 \(quoted(mark.path))) exec swift build --product \(quoted(product))"]
+        ["-c", building + "cd \(quoted(project.harness.path)) && STUDIO_LIBRARY=$(tail -n 1 \(quoted(mark.path))) exec swift build $STUDIO_SWIFT_FLAGS\(modules == nil ? "" : " --build-system native") --product \(quoted(product))"]
     }
     public var alone: [String] { ["-c", building + "true"] }
 
