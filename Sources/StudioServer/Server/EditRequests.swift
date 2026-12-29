@@ -38,8 +38,8 @@ extension Requests {
 
     func hole(_ request: Request) throws -> Answer {
         let asked = try request.json(ShapeEditor.HoleRequest.self)
-        guard let hole = asked.hole else { return .json(try shapes.lookAtHoles(asked.owner)) }
-        return .json(try shapes.hole(hole, in: asked.owner))
+        guard let hole = asked.hole else { return .json(try shapes.lookAtHoles(asked.owner, after: asked.after)) }
+        return .json(try shapes.hole(hole, in: asked.owner, after: asked.after))
     }
 
     func draw(_ request: Request) throws -> Answer { .json(try shapes.sketch(try request.json())) }

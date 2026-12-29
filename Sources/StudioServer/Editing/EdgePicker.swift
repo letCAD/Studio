@@ -15,36 +15,43 @@ final class EdgePicker: @unchecked Sendable {
         }
         let values: [String: Double]  // the sizes shown
         let pick: Pick
+        let at: StepBuilder.Place?  // the part is shown as it was after this step
     }
     typealias Done = @Sendable (Result<Data, Refusal>) -> Void
 
-    private let queue: DispatchQueue, builder: Builder
+    private let queue: DispatchQueue, builder: Builder, stepper: StepBuilder
     private var current: (turn: Int, process: Process, done: Done, output: Data)?
     private var turns = 0
 
-    init(_ queue: DispatchQueue, _ builder: Builder) { (self.queue, self.builder) = (queue, builder) }
+    init(_ queue: DispatchQueue, _ builder: Builder, _ stepper: StepBuilder) { (self.queue, self.builder, self.stepper) = (queue, builder, stepper) }
 
     var running: [Process] { [current?.process].compactMap { $0 } }
 
     // done: the program's answer as JSON
     func pick(_ asked: Asked, _ done: @escaping Done) throws {
         stop(.init(.notNow, "stopped"))
-        let latest = builder.code.latest, compiled = builder.programs.compiled
-        // only the model's own program picks, and it may still be of the code before a constant changed
-        guard builder.stage != .code, builder.codeError == nil, latest.differsOnlyInSizes(from: compiled) else { throw Refusal(.notNow, "compiling") }
-        let sizes = SizeRequest(values: asked.values, defaults: latest.changes(from: compiled), only: [asked.pick.part])
+        let process = Process(), newer: [String: Double]
+        if let place = asked.at {
+            newer = try stepper.setProgram(of: process, ["pick"], at: place)
+        } else {
+            let latest = builder.code.latest, compiled = builder.programs.compiled
+            // only the model's own program picks, and it may still be of the code before a constant changed
+            guard builder.stage != .code, builder.codeError == nil, latest.differsOnlyInSizes(from: compiled) else { throw Refusal(.notNow, "compiling") }
+            builder.programs.setProgram(of: process, ["pick"])
+            newer = latest.changes(from: compiled)
+        }
+        let sizes = SizeRequest(values: asked.values, defaults: newer, only: [asked.pick.part])
         let newline = Data([0x0a]), encoder = JSONEncoder()
         guard let first = try? encoder.encode(sizes), let second = try? encoder.encode(asked.pick) else { throw Refusal(.badRequest, "bad request") }
-        do { try start(asking: first + newline + second + newline, done) } catch { stop(Self.noAnswer) }
+        do { try start(process, asking: first + newline + second + newline, done) } catch { stop(Self.noAnswer) }
     }
 
     private static let noAnswer = Refusal(.broken, "the program stopped without an answer")
 
-    private func start(asking lines: Data, _ done: @escaping Done) throws {
+    private func start(_ process: Process, asking lines: Data, _ done: @escaping Done) throws {
         signal(SIGPIPE, SIG_IGN)
         turns += 1
-        let turn = turns, process = Process(), input = Pipe(), output = Pipe()
-        builder.programs.setProgram(of: process, ["pick"])
+        let turn = turns, input = Pipe(), output = Pipe()
         (process.standardInput, process.standardOutput, process.standardError) = (input, output, FileHandle.nullDevice)
         process.terminationHandler = { [self] _ in
             // its last line can still be on its way

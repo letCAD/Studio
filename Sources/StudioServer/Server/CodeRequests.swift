@@ -31,6 +31,11 @@ extension Requests {
         .json(help.steps(builder.report, typed: try request.decoded(Steps.self).typed))
     }
 
+    // a part as it was after one of them
+    func stepBack(_ request: Request, _ reply: @escaping Reply) throws {
+        stepper.show(try request.json()) { reply($0.answer) }
+    }
+
     // MARK: - at the caret, which is counted in UTF-16 from 0
 
     private struct Complete: Decodable {

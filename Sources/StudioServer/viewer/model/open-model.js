@@ -8,6 +8,7 @@ import { drawSteps, loading, showMessages } from '../building/progress.js';
 import { closeTiming } from '../building/timing.js';
 import { editor, saveFile, unsavedFiles } from '../code/editor.js';
 import { unsaved } from '../code/numbers.js';
+import { backToNow } from '../code/step-back.js';
 import { keepHistory } from '../editing/history.js';
 import { newFiles } from '../editing/parts.js';
 import { drawConstants } from './constants.js';
@@ -213,6 +214,7 @@ function forgetModel() {
   renamer.close();
   page.newNames = [];
   page.added = undefined;
+  backToNow();
   edgeTools.stop();
   holeTool.stop();
   sketchTool.stop();

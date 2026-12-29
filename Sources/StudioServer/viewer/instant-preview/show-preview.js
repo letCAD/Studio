@@ -2,6 +2,7 @@
 import { page } from '../page.js';
 import { $, post } from '../helpers.js';
 import { loading } from '../building/progress.js';
+import { sizesOfStep, steppedBack } from '../code/step-back.js';
 import { unsavedFiles } from '../code/editor.js';
 import { currentSizes, inputs } from '../model/sizes.js';
 import { PreviewView } from './preview.js';
@@ -46,7 +47,8 @@ export async function askFlatSketch() {
 // typed: asked for by a change in the code, so an answer without it isn't shown: the change needs a compile, or isn't finished
 export async function preview(typed = false) {
   if (!page.previewable) return;
-  if (!$('instant').checked) return flatSketch.open ? askFlatSketch() : undefined;
+  if (steppedBack()) sizesOfStep(); // built instead, which takes no longer
+  if (steppedBack() || !$('instant').checked) return flatSketch.open ? askFlatSketch() : undefined;
   if (page.previewing) {
     page.previewAgain = true;
     page.previewAgainTyped &&= typed;

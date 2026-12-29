@@ -2291,6 +2291,7 @@ main > #toggle-side {
   stroke: none;
 }
 #isolated,
+#stepped,
 #suggested {
   position: absolute;
   left: 50%;
@@ -2309,10 +2310,12 @@ main > #toggle-side {
   font-weight: 500;
 }
 #isolated[hidden],
+#stepped[hidden],
 #suggested[hidden] {
   display: none;
 }
 #isolated button,
+#stepped button,
 #suggested button {
   height: 28px;
   border-radius: 999px;

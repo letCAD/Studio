@@ -39,7 +39,9 @@ final class CodeHelp: @unchecked Sendable {
     // What each part's code does, step by step. typed: the files with typing that isn't saved
     func steps(_ report: Report?, typed: [String: String]) -> [CodeSteps.Part] {
         let texts = code.swiftTexts.merging(typed.filter { code.has($0.key) }) { $1 }
-        return CodeSteps.parts(texts: texts, layers: (report?.layers ?? []).map { ($0.label, $0.file, $0.find) })
+        var parts = CodeSteps.parts(texts: texts, layers: (report?.layers ?? []).map { ($0.label, $0.file, $0.find) })
+        for i in parts.indices { parts[i].back = StepBack.count(parts[i].owner, in: texts) > 1 }
+        return parts
     }
 
     // MARK: - letCAD's code

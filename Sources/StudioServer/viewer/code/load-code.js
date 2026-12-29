@@ -1,6 +1,7 @@
 // The model's code from the server, and what is worked out from it there
 import { page } from '../page.js';
 import { drawCode } from './code-pane.js';
+import { codeOfStep } from './step-back.js';
 import { newFiles } from '../editing/parts.js';
 import { paintColors } from '../model/colours.js';
 import { refreshGit } from '../model/files.js';
@@ -25,6 +26,7 @@ export async function loadCode(version) {
     newFiles.delete(old);
   }
   newFiles.clear();
+  codeOfStep();
   refreshGit();
   await loadWorkedOut();
   drawCode();

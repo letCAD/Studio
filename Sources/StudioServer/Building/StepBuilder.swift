@@ -1,0 +1,218 @@
+import StudioCore
+import Foundation
+
+// Builds a part as it was after one of the steps of its code, to look at beside the model, see StepBack. One program has
+// every step of every part: it is compiled in a copy of the package, so another step or size
+// only runs it. All of it is used on the server's queue
+final class StepBuilder: @unchecked Sendable {
+    // the part's struct, and the step's place in its body, from 0
+    struct Place: Codable, Equatable {
+        let owner: String
+        let step: Int
+    }
+
+    struct Asked: Decodable {
+        let at: Place?  // nil only compiles, so the first click doesn't wait for that
+        let values: [String: Double]  // the sizes shown
+    }
+
+    struct Answer: Encodable {
+        struct Part: Encodable {
+            let name, file: String
+            let edges: String?
+        }
+        let base: String  // where the parts' files are
+        let parts: [Part]
+        let problems: [String]  // what couldn't be made, of this step and those before
+        let flat: Bool  // there is only a sketch yet
+    }
+    typealias Done = @Sendable (Result<Answer?, Refusal>) -> Void
+
+    private let queue: DispatchQueue, builder: Builder, folder: URL, copy: URL, code2cad: URL
+    private var made: (code: SizeCode, project: Project)?  // what the program is of
+    private var failed: (code: SizeCode, problem: String)?
+    private var compiling: (code: SizeCode, turn: Int, process: Process?, waiting: [@Sendable (Refusal?) -> Void])?
+    private var current: (turn: Int, process: Process, done: Done)?
+    private var turns = 0
+    private var kept: [(key: Key, folder: URL, answer: Answer)] = []  // built already, the last ones
+
+    private struct Key: Equatable {
+        let place: Place
+        let sizes: [String: Double]
+        let parts: [String]
+    }
+
+    // copy: stays when the viewer is closed, for the next one
+    init(_ queue: DispatchQueue, _ builder: Builder, in folder: URL, copy: URL, code2cad: URL) {
+        (self.queue, self.builder, self.folder, self.copy, self.code2cad) = (queue, builder, folder, copy, code2cad)
+    }
+
+    var running: [Process] { [compiling?.process, current?.process].compactMap { $0 } }
+
+    private static let stopped = Refusal(.notNow, "stopped")
+
+    // MARK: - what the page asks for
+
+    func show(_ asked: Asked, _ done: @escaping Done) {
+        if asked.at != nil { stopBuild() }
+        ready { [self] problem in
+            if let problem { return done(.failure(problem)) }
+            guard let place = asked.at else { return done(.success(nil)) }
+            stopBuild()
+            do { try build(place, asked.values, done) } catch { done(.failure(error as? Refusal ?? .init(.broken, "\(error)"))) }
+        }
+    }
+
+    // the program that answers for the part at that step, and the sizes in newer code than its own
+    func setProgram(of process: Process, _ arguments: [String], at place: Place) throws -> [String: Double] {
+        guard let made, builder.code.latest.differsOnlyInSizes(from: made.code) else { throw Refusal(.notNow, "compiling") }
+        process.executableURL = made.project.runner
+        process.arguments = arguments
+        process.currentDirectoryURL = made.project.folder
+        process.environment = ProcessInfo.processInfo.environment.merging([StepBack.asking: StepBack.asked(place.owner, place.step)]) { $1 }
+        return builder.code.latest.changes(from: made.code)
+    }
+
+    func stop() {
+        stopCompile()
+        stopBuild()
+    }
+
+    // MARK: - its program
+
+    private func ready(_ then: @escaping @Sendable (Refusal?) -> Void) {
+        let now = builder.code.latest
+        if let made, now.differsOnlyInSizes(from: made.code) { return then(nil) }
+        if let failed, now.differsOnlyInSizes(from: failed.code) { return then(.init(.impossible, failed.problem)) }
+        guard compiling.map({ now.differsOnlyInSizes(from: $0.code) }) != true else {
+            compiling?.waiting.append(then)
+            return
+        }
+        stopCompile()
+        turns += 1
+        compiling = (now, turns, nil, [then])
+        let turn = turns, project = builder.project, copy = self.copy, code2cad = code2cad
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let result = Result { try Self.write(project, to: copy, code2cad: code2cad) }
+            queue.async { [self] in
+                guard compiling?.turn == turn else { return }
+                switch result {
+                case .failure(let error): compiled("\(error)", nil)
+                case .success(let (project, code)): compile(project, code, turn)
+                }
+            }
+        }
+    }
+
+    // the package with every step in its code, and the code as it was
+    private static func write(_ project: Project, to copy: URL, code2cad: URL) throws -> (Project, SizeCode) {
+        let made = try AskPreview.copy(project, to: copy)
+        let texts = made.texts(), code = SizeCode(ModelCode.texts(of: made))
+        for (name, text) in StepBack.switching(texts, path: { project.sources.appendingPathComponent($0).path }) where text != texts[name] {
+            try text.write(to: made.sources.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        try StepBack.choosing.write(to: made.sources.appendingPathComponent(StepBack.choosingFile), atomically: true, encoding: .utf8)
+        if let first = try writeHarness(made, code2cad: code2cad).first { throw ConfigError(first) }
+        return (made, code)
+    }
+
+    private func compile(_ project: Project, _ code: SizeCode, _ turn: Int) {
+        made = nil  // it is written over
+        forget()
+        let log = folder.appendingPathComponent("steps-compile.txt"), process = Process()
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let output = try? FileHandle(forWritingTo: log)
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = StudioLibrary(code2cad).compiling(project.runnerName, of: project)
+        (process.standardOutput, process.standardError) = (output, output)
+        process.terminationHandler = { [self] ended in
+            let well = ended.terminationStatus == 0
+            queue.async { [self] in
+                guard compiling?.turn == turn else { return }
+                if well { made = (code, project) }
+                compiled(well ? nil : Compiler.firstError((try? String(contentsOf: log, encoding: .utf8)) ?? ""), code)
+            }
+        }
+        do {
+            try process.run()
+            compiling?.process = process
+        } catch { compiled("\(error)", nil) }
+    }
+
+    private func compiled(_ problem: String?, _ code: SizeCode?) {
+        guard let done = compiling else { return }
+        compiling = nil
+        failed = problem.flatMap { problem in code.map { ($0, problem) } }
+        for then in done.waiting { then(problem.map { .init(.impossible, $0) }) }
+    }
+
+    private func stopCompile() {
+        guard let old = compiling else { return }
+        compiling = nil
+        old.process?.terminate()
+        for then in old.waiting { then(Self.stopped) }
+    }
+
+    // MARK: - one step
+
+    private func build(_ place: Place, _ values: [String: Double], _ done: @escaping Done) throws {
+        let names = (builder.report?.all ?? []).filter { $0.owner == place.owner }.map(\.name).sorted()
+        guard !names.isEmpty else { throw Refusal(.notNow, "Wait until the model is built, then try again") }
+        guard StepBack.count(place.owner, in: builder.code.swiftTexts) > place.step, place.step >= 0 else {
+            throw Refusal(.notNow, "The code changed in the meantime")
+        }
+        let key = Key(place: place, sizes: builder.code.latest.defaults.merging(values) { $1 }, parts: names)
+        if let known = kept.first(where: { $0.key == key }) { return done(.success(known.answer)) }
+
+        turns += 1
+        let turn = turns, out = folder.appendingPathComponent("step-\(turn)-\(Int(Date().timeIntervalSince1970))"), process = Process()
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        func file(_ name: String, _ content: some Encodable) throws -> String {
+            let file = out.appendingPathComponent(name)
+            try JSONEncoder().encode(content).write(to: file)
+            return file.path
+        }
+        let newer = try setProgram(of: process, [], at: place)
+        process.arguments = [
+            "build", out.path, "--draft", "--params", try file("params.json", values), "--defaults", try file("defaults.json", newer), "--only",
+            try file("only.json", names),
+        ]
+        let log = out.appendingPathComponent("log.txt")
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let output = try FileHandle(forWritingTo: log)
+        (process.standardOutput, process.standardError) = (output, output)
+        process.terminationHandler = { [self] _ in
+            queue.async { [self] in
+                guard current?.turn == turn else {
+                    try? FileManager.default.removeItem(at: out)
+                    return
+                }
+                current = nil
+                let said = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+                guard let report = Report.read(in: out) else {
+                    return done(.failure(.init(.impossible, said.last { $0.hasPrefix("FAILED: ") }.map { String($0.dropFirst(8)) } ?? "The build crashed")))
+                }
+                let answer = Answer(
+                    base: Served.address(of: out), parts: report.all.map { .init(name: $0.name, file: $0.file, edges: $0.edges) },
+                    problems: StepProblems.of(report.problems + report.notes), flat: said.contains(StepBack.isFlat))
+                kept.append((key, out, answer))
+                if kept.count > 40 { builder.removeLater(kept.removeFirst().folder) }
+                done(.success(answer))
+            }
+        }
+        try process.run()
+        current = (turn, process, done)
+    }
+
+    private func stopBuild() {
+        guard let old = current else { return }
+        current = nil
+        old.process.terminate()
+        old.done(.failure(Self.stopped))
+    }
+
+    private func forget() {
+        for old in kept { builder.removeLater(old.folder) }
+        kept = []
+    }
+}

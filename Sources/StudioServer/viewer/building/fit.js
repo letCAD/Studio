@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { page } from '../page.js';
 import { $, post } from '../helpers.js';
+import { steppedBack } from '../code/step-back.js';
 import { tester } from '../tools.js';
 import { markChecks } from '../view/panels.js';
 import { controls, plane, redraw, scene } from '../view/scene.js';
@@ -110,7 +111,11 @@ export function drawFit() {
         ),
       );
   }
-  fitRoot.visible = Number($('explode').value) === 0 && !tester.showing() && !page.pieces.some(p => p.moved.lengthSq());
+  fitRoot.visible =
+    Number($('explode').value) === 0 &&
+    !steppedBack() &&
+    !tester.showing() &&
+    !page.pieces.some(p => p.moved.lengthSq());
   $('fit')
     .querySelector('ul')
     .replaceChildren(

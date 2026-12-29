@@ -7,6 +7,7 @@ import { showModel } from './show-model.js';
 import { startCycle, timingReport, timingState } from './timing.js';
 import { markError } from '../code/code-pane.js';
 import { loadCode } from '../code/load-code.js';
+import { sizesOfStep } from '../code/step-back.js';
 import { setColors } from '../model/colours.js';
 import { currentSizes, drawSizes, inputs, makeSizes, setSizes } from '../model/sizes.js';
 import { findChanges } from '../instant-preview/changes.js';
@@ -17,6 +18,7 @@ import { arrange } from '../view/pieces.js';
 
 export async function rebuild() {
   startCycle();
+  sizesOfStep();
   if (!previewView.tree) loading('Building draft…');
   try {
     page.waiting = !(await post('/build', currentSizes())).ok;
