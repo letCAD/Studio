@@ -1,7 +1,7 @@
 import Code2CADCore
 import Foundation
 
-// a number of the design a little up or down: the sizes, and for a constant the numbers the live program is told
+// a number of the design a little up or down: the sizes, and for a constant or a number in the code those the live program is told
 struct Nudged: Sendable {
     let values: [String: Double]
     var numbers: [String: String]? = nil
@@ -16,6 +16,13 @@ struct Nudged: Sendable {
                 tries = Array(choices.filter { $0 > size.value }.prefix(1) + choices.filter { $0 < size.value }.suffix(1))
             }
             return tries.map { Nudged(values: values.merging([key: $0]) { $1 }, by: $0 - size.value) }
+        }
+        if key.hasPrefix("number:") {
+            return PullStep.nudged(key, in: texts).compactMap { file, text, by in
+                live?.code.changes(to: LiveCode(texts.merging([file: text]) { $1 }), fresh: true).map { numbers in
+                    Nudged(values: values, numbers: Dictionary(uniqueKeysWithValues: numbers.map { ("\($0)", $1) }), by: by)
+                }
+            }
         }
         guard let live, let constant = scanSizes(texts).lets.first(where: { $0.key == key }), let text = texts[constant.file] else { return [] }
         return constant.nudged().compactMap { number in

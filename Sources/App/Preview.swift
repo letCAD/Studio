@@ -129,7 +129,7 @@ final class Preview {
 
     // MARK: - the shader
 
-    // the distance functions, as in the browser's sketch.js, with the numbers passed along as `U`
+    // the distance functions, as in the browser's preview.js, with the numbers passed along as `U`
     static let header = """
         #include <metal_stdlib>
         using namespace metal;
@@ -266,7 +266,7 @@ final class Preview {
           return float2(max(max(lo.x, lo.y), max(lo.z, 0.0)), min(min(hi.x, hi.y), hi.z));
         }
 
-        // how much of the pixel an edge covers, as in the browser's sketch.js: beside a corner, a step along the surface one
+        // how much of the pixel an edge covers, as in the browser's preview.js: beside a corner, a step along the surface one
         // way leaves it and a step the other way doesn't
         static float edgeAt(constant float4* U, float3 p, float3 n, float w) {
           p -= n * shape(p, U);

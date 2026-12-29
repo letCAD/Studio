@@ -59,7 +59,12 @@ struct AirDuctAdapter: Solid {
             let beside = abs(c) > abs(s)  // on the left or the right side
             let at: SIMD2<Double> = [right * (beside ? x : x - round), back * (beside ? y - round : y)]
             let on: SIMD2<Double> = beside ? [0, right] : [-back, 0]
-            return (at * (1 - done) + SIMD2(c, s) * r * done, on * 0.552 * round * (1 - done) + SIMD2(-s, c) * 0.265 * r * done)
+            let out: SIMD2<Double> = [c, s], ahead: SIMD2<Double> = [-s, c]  // the circle's
+            let still: Double = 1 - done  // how much of the rectangle is left
+            let bend: Double = 0.552 * round * still, turn: Double = 0.265 * r * done
+            let point: SIMD2<Double> = at * still + out * (r * done)
+            let heading: SIMD2<Double> = on * bend + ahead * turn
+            return (point, heading)
         }
         func piece(_ i: Int) -> Outline.Segment {
             let a = joint(i), b = joint(i + 1)

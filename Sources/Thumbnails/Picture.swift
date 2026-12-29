@@ -2,7 +2,7 @@ import Foundation
 
 typealias Point = SIMD3<Double>
 
-// Solids drawn into pixels without a GPU, lit as in the viewer (see the lights in viewer.js), on a transparent background
+// Solids drawn into pixels without a GPU, lit as in the viewer (see the lights in view/scene.js), on a transparent background
 struct Picture {
     struct Solid {
         var corners: [SIMD3<Float>]  // three for each triangle

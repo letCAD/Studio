@@ -17,7 +17,9 @@ Back to the [README](../README.md).
 - The chamfer and round icons on the right, or the keys C and F (for fillet): click an edge or a face, ⇧-click for more, double-click for the whole part, then Enter. It writes `.chamfer(chamfer, edges: …)` in the part's code and gives it a slider, `var chamfer = 1`; rounding writes `.fillet(rounding, edges: …)`. Untick Variable for the number itself (⌘Z undoes)
 - The hollow icon beside them, or the key H: click the face to leave open, ⇧-click for more, and give the wall. It writes `.hollow(wall: wall, open: .top)`; `Closed inside` leaves none open. Rounded or chamfered edges can make it fail, so hollow first, then round
 - Click a number in the code and choose Create variable: the 3 of `.fillet(3)` becomes `rounding`, with `var rounding = 3` and its slider beside the struct's other sizes. Untick Slider for a constant, `let rounding = 3`. When the struct has the same number elsewhere, tick the places where it is the same size. When a size of it has that value already, choose that one (⌘Z undoes)
-- The hole icon beside them: click a surface, drag the hole into place, then Enter. It is a round hole, a screw's clearance hole, a USB-C opening, a slot or a rectangle, and it writes `.cut(on: .front, from: .bottom) { USBC.cutout().at(y: 6) }` in the part's code; the next one on that side goes in the same cut. It stops at the middle of the side and at every half millimetre, and x and y take any number. `from` says what they are measured from, so what stays when the part gets larger. Through this wall leaves the one behind it whole. A round hole gets a slider, `var hole = 5`, unless you untick Variable. For screws and USB-C it adds letCAD's Parts to `Package.swift` where the model doesn't use it yet (⌘Z undoes it all). On a round wall it goes straight in from the front, back, left or right; sloped faces are cut in the code
+- The push and pull icon beside them, or the key P: click a face, then drag it or its arrow out or in, or type the size and press Enter. It changes the number of your code that moves that face: a slider, a constant, or one written where it's used, the 12 of `Box(60, 40, 12)`. Where several do, it takes the one that moves the least else, and the list has the others. Only this face, in the same list, leaves the rest where it is: it writes `.extrude(on: .top, h: 4) { Rectangle(64, 44) }`, or `.cut(…, depth: 4)` when you push it in, with the outline of the face at the end of the part's body. Pull that face again and its `h` changes. Round faces only follow a number (⌘Z undoes)
+- The hole icon beside them: click a surface, drag the hole into place, then Enter. It is a round hole, a screw's clearance hole, a USB-C opening, a slot or a rectangle, and it writes `.cut(on: .front, from: .bottom) { USBC.cutout().at(y: 6) }` in the part's code; the next one on that side goes in the same cut. It stops at the middle of the side and at every half millimetre, and x and y take any number. `from` says what they are measured from, so what stays when the part gets larger. Through this wall leaves the one behind it whole. A round hole gets a slider, `var hole = 5`, unless you untick Variable. For screws and USB-C it adds letCAD's Parts to `Package.swift` where the model doesn't use it yet (⌘Z undoes it all). On a round wall it goes straight in from the front, back, left or right; for sloped faces, use the sketch
+- The sketch icon above them, or the key S: click a flat face, sloped ones too, and the view turns to it. Draw with lines (L), arcs (A), rectangles (R) and circles (C), and type a length, an angle or a diameter as you draw; a shape inside another one leaves a hole in it. V picks a shape to drag it, or click a dimension to change it. Extrude… then asks how far: pull the arrow out of the face to add, into the part to cut, or cut through all. It writes `.extrude(onFace: .facing(.top), h: bossHeight) { Rectangle(bossWidth, bossLength).at(x: 4, y: 0) }` in the part's code, or `.cut(…)`, with a slider for each size unless you untick Variables (⌘Z undoes it all). Round faces can't be drawn on
 - The move icon beside them, or the key M: drag a part to slide it along the side you took it by, or click it and pull an arrow to move it one way. It stops where it touches another part, where it is in line or centred with one, and at round numbers in the code; hold ⌥ to move it freely. Letting go writes it in the assembly, `Lid().offset(z: 20)`. A size keeps its name, so `z: wall` becomes `z: wall + 5`, and what comes to 0 goes. What is in a container moves with it. A part placed by a loop, or in something that is turned, is moved in the code (⌘Z undoes)
 - The x and π icons under those name the sizes on the model: x each size with a slider beside the surfaces it changes, `radius = 20`, and π each `let`, with the requirements. An arrow runs along the whole size, a width from one side to the other or a radius from the middle, and gets longer as you pull it. A size that can't be drawn so has a short arrow on a surface it moves. Click a name to change its value, or pull its arrow. With a part selected, only what changes that part is named
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page; when only numbers changed, it doesn't wait for the compile
@@ -43,16 +45,16 @@ With Homebrew, on a Mac:
 
 ```bash
 brew tap letcad/studio https://github.com/letCAD/Studio
-brew install --HEAD letcad/studio/letcad
+brew install letcad/studio/letcad
 ```
 
-It builds the newest Studio, as the script does, which takes a few minutes; `--HEAD` is Homebrew's word for that. The full name tells Homebrew that you trust this formula. For the app, make a link to it, which stays right after an update:
+It builds the last release, which takes 5 to 15 minutes; the script installs the newest code instead, and so does `brew install --HEAD letcad/studio/letcad`. The full name tells Homebrew that you trust this formula. For the app, make a link to it, which stays right after an update:
 
 ```bash
 mkdir -p ~/Applications && ln -sfn "$(brew --prefix letcad)/letCAD Studio.app" ~/Applications/
 ```
 
-`brew upgrade --fetch-HEAD letcad` updates Studio; a plain `brew upgrade` leaves it as it is. `brew uninstall letcad` removes it, then delete the link. Install it with Homebrew or with the script, not both: the `letcad` found first on your PATH is the one that runs.
+`brew upgrade` updates Studio to a new release, and `brew upgrade --fetch-HEAD letcad` one installed with `--HEAD` to the newest code. `brew uninstall letcad` removes it, then delete the link. Install it with Homebrew or with the script, not both: the `letcad` found first on your PATH is the one that runs.
 
 Or from a clone, without Homebrew:
 
@@ -66,7 +68,7 @@ make install
 
 `make launcher` puts letCAD Studio in `~/Applications`: an app that starts Studio without a terminal and opens the page to choose a model, with the examples, in your browser. Click its Dock icon to open the page again; quitting it stops Studio. On Linux it is among your desktop's applications and runs in a terminal window; closing that stops Studio.
 
-Either way you get the `letcad` command. It needs Swift 6.2 or later on a Mac (Xcode 26 or its command line tools) and 6.3 or later on Linux, because it compiles the project you open.
+Either way you get the `letcad` command. On a Mac it needs Apple silicon and Swift 6.2 or later (Xcode 26 or its command line tools) and on Linux Swift 6.3 or later, because it compiles the project you open.
 
 ## Use
 
@@ -366,16 +368,17 @@ Both go in `~/Library/Application Support/code2CAD/tools`, about 160 MB, or on L
 
 ## Ask
 
-The sparkle icon in the browser viewer takes a part or a change in your own words, such as "a key cover for a 26 mm key" or "make the walls thicker", and an AI model writes the letCAD code. The Mac app doesn't have it yet.
+The sparkle icon in the browser viewer takes a part or a change in your own words, such as "a key cover for a 26 mm key" or "make the walls thicker", and an AI model writes the letCAD code. The Mac app doesn't have it yet. In a new project the part takes the place of the box it starts with; otherwise your parts stay.
 
 Choose xAI, OpenAI, Anthropic, Google Gemini or OpenRouter and paste your own API key. "Another address" takes any service with OpenAI's chat completions, also one on your computer such as Ollama. The model's name can be changed, as providers replace them often.
 
 - **What is sent:** your words, the model's Swift files, letCAD's reference and a few examples go to that provider, which charges your key. Nothing is sent before you press Ask.
-- **Quick, Careful or Thorough** is how long the model thinks before it writes. Quick is enough for most parts. The others take longer and cost more, for shapes that are hard to work out. You see the answer as it is written, and Stop ends it. Studio stops one that takes over 3, 6 or 15 minutes.
+- **Quick, Careful or Thorough** is how long the model thinks before it writes. Quick is enough for most parts. The others take longer and cost more, for shapes that are hard to work out. The code appears beside your files as it is written, and Stop ends it. Studio stops one that takes over 3, 6 or 15 minutes.
 - **The key** is kept in the macOS Keychain, not in the project or the page. On Linux it is in a file only you can read, `~/.local/share/code2CAD/keys.json`. Other programs you run can get it too, so give it a spending limit.
 - **Before you see it as done**, Studio compiles the code without running it, and sends what is wrong back, up to 3 tries in all. After that it says what still fails, and the code can't be used.
-- **Nothing is written or run until you press Use this code.** The suggestion is shown next to your files first. ⌘Z takes it all out again.
-- **Read it first.** Code that reaches for files, the network or other programs is refused, but that is a filter and not a sandbox: a model is a Swift program that runs on your computer.
+- **You see the part first.** Once the code compiles, the part takes the place of your model on screen, with what the build finds. Show mine goes back to your model, and Preview shows the part again. Studio builds it in a copy of the project in `.build`.
+- **Nothing is written in your files until you press Use this code.** The suggested code is shown next to your files. ⌘Z takes it all out again.
+- **The code runs on your computer to show the part**, before you have read it, as a model is a Swift program. Code that reaches for files, the network or other programs is refused first, but that is a filter and not a sandbox, so choose a provider you trust.
 - If the build then finds something, such as a rounding that doesn't fit, "Ask to fix it" sends that back.
 
 ## letCAD: the model written like SwiftUI
@@ -410,6 +413,10 @@ a.parts = built.printed
 a.references = built.ghosts
 a.notes += built.issues
 ```
+
+### The steps of a part
+
+The arrow beside a part in the list of parts folds out its steps: what its code does, in the order of the code, such as a box, a rounding, then a cut. Point at a step to mark its code, click it to go there. Steps in braces, or in a property such as `foot`, open under the step that uses them, and an `if` or a loop is one step. Clicking a surface of the model opens its part and marks the step that made it. One part is open at a time. The list only reads the code, and follows it as you type. This is in the browser viewer only, the Mac app doesn't have it yet.
 
 ### Picking edges in the viewer
 
@@ -450,6 +457,8 @@ That second copy builds the exact model too. When a save changes only numbers, a
 <img src="examples/gear.png" width="49%" alt="The gear example in the viewer, with sliders for its teeth, width, helix, bore and play"> <img src="examples/surf-fin.png" width="49%" alt="The surf fin example in the viewer, with sliders for its height, base, sweep, thickness and cant"> <img src="examples/air-duct-adapter.png" width="49%" alt="The air duct adapter example in the viewer, with sliders for its funnel, round end and wall"> <img src="examples/planetary-gearbox.png" width="49%" alt="The planetary gearbox example in the viewer, taken apart"> <img src="examples/robot-gripper.png" width="49%" alt="The robot gripper example in the viewer, holding a round bar">
 
 ## How it works
+
+To change Studio itself, see [where the code is](Code.md).
 
 <a href="what-happens.html"><img src="what-happens.png" alt="What happens in letCAD Studio: moving a slider or changing a number in the code starts the instant preview, the draft and the exact model at once while the code compiles in the background; any other change waits for the compile. Then the steps of the preview, the model, the compile and the pink areas that show what a size changes"></a>
 

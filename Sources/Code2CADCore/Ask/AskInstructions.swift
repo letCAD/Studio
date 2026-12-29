@@ -71,7 +71,10 @@ public enum AskInstructions {
     // the request with the model as it is now. named: code2cad.json's `model`
     public static func request(_ asked: String, files: [String: String], named: String?) -> String {
         let code = files.sorted { $0.key < $1.key }.map { "```swift \($0.key)\n\($0.value.trimmingCharacters(in: .newlines))\n```" }.joined(separator: "\n\n")
-        return "The model now\(named.map { ", which Studio opens as `\($0)`, so keep that name" } ?? ""):\n\n\(code.isEmpty ? "(no files yet)" : code)\n\nWhat I want:\n\(asked)"
+        // nobody made the box of a new project, so what is asked for takes its place
+        let starter = files.count == 1 && files.allSatisfy { $1 == NewProject.starter(($0 as NSString).deletingPathExtension) }
+        let box = starter ? "This is only the box every new project starts with. Unless what I want is about that box, put the new part in its place: the same file and struct name, nothing of the box left.\n\n" : ""
+        return "The model now\(named.map { ", which Studio opens as `\($0)`, so keep that name" } ?? ""):\n\n\(code.isEmpty ? "(no files yet)" : code)\n\n\(box)What I want:\n\(asked)"
     }
 
     public static func correction(_ problems: [String]) -> String {

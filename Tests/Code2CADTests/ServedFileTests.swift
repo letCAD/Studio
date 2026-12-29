@@ -24,6 +24,14 @@ import Testing
         #expect(served("/out/3mf/lid.3mf") == "/models/box/out/3mf/lid.3mf")
     }
 
+    // a folder of the page with the name of one of the model's would hide its files
+    @Test func everyFileOfThePageIsServed() throws {
+        let page = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/Code2CAD/viewer").standardizedFileURL
+        let files = try FileManager.default.subpathsOfDirectory(atPath: page.path).filter { [".js", ".css", ".html"].contains(where: $0.hasSuffix) }
+        #expect(files.contains("instant-preview/show-preview.js"))
+        for file in files { #expect(served("/" + file) == "/code2cad/viewer/" + file) }
+    }
+
     @Test func nothingOutsideTheFoldersIsServed() {
         for path in ["/out/../code2cad.json", "/out/%2e%2e/code2cad.json", "/out/..%2fcode2cad.json", "/out/%2E%2E%2Fcode2cad.json",
                      "/%2e%2e/secret.json", "/out/%252e%252e/%2e%2e/code2cad.json", "/out/lid.stl%00.json", "/out/%zz.stl", "/out/key.pem"] {

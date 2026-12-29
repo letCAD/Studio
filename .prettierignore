@@ -1,0 +1,7 @@
+# only the page's own JavaScript and CSS
+*
+!*/
+!Sources/Code2CAD/viewer/**/*.js
+!Sources/Code2CAD/viewer/**/*.css
+!Sources/Code2CAD/viewer/**/*.ts
+Sources/Code2CAD/viewer/vendor/

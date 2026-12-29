@@ -4,7 +4,10 @@
 
 # letCAD Studio
 
-**Write parts in Swift, drag sliders, watch the solid change.** The live viewer and Mac app for [letCAD](https://github.com/letCAD/letCAD).
+**Simple, code-first CAD, ready for AI.**
+
+Drag the model or type the code, and each follows the other.<br>
+The live viewer and Mac app for [letCAD](https://github.com/letCAD/letCAD).
 
 [![CI](https://github.com/letCAD/Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/letCAD/Studio/actions/workflows/ci.yml)
 ![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)
@@ -13,7 +16,7 @@
 ![Export STEP, STL and 3MF](https://img.shields.io/badge/export-STEP%20%7C%20STL%20%7C%203MF-f2b400)
 [![MIT](https://img.shields.io/badge/licence-MIT-4c9a5b)](LICENSE)
 
-<p><img src="docs/screenshot.png" width="900" alt="A screw-top bottle in letCAD Studio: sliders on the left, the model in the middle, its Swift code on the right"></p>
+<p><img src="docs/two-way.gif" width="900" alt="A pen cup in letCAD Studio: pulling its height on the model or dragging its twist slider changes the number in the Swift code on the right, and typing a number in the code changes the model and the slider"></p>
 
 Each of these is Swift code, and an example to open in Studio. Click one to see its code.
 
@@ -82,9 +85,14 @@ struct CubeInBox: Assembly {
 - **Click an edge, get the rule.** ⌥-click writes the `edges:` that a rounding or chamfer needs.
 - **Checked every time.** Watertight solids, clashes, clearances, and your own requirements such as the thinnest wall.
 - **See how far it bends.** Press or pinch a part in the browser viewer and see how much it gives, with the parts that hold it up, using Gmsh and CalculiX. See [Tests](docs/Guide.md#tests).
-- **Ask for a part in words.** An AI model of your choice writes the letCAD code with your own API key, and you see it before it runs. See [Ask](docs/Guide.md#ask).
 - **Ready to print.** 3MF, STL and STEP for each part, one 3MF plate with all of them named and coloured for your slicer, and one STEP assembly for other CAD apps.
 - **Not locked in.** Your model is a plain Swift package in git. `letcad build` exports and checks it in CI too.
+
+## Ask for a part in words
+
+Say what you need, and an AI model of your choice writes the letCAD code with your own API key. You read the code and see the part before either is in your project, and then it's yours to change. See [Ask](docs/Guide.md#ask).
+
+<p align="center"><img src="docs/ask.gif" width="900" alt="letCAD Studio: 'A wall hook for my headphones' is typed, its Swift code appears line by line, the hook is previewed in 3D, taken into the project, and made longer with a slider"><br><sub>Recorded with an answer Claude wrote beforehand; the waits are shortened.</sub></p>
 
 ## Install
 
@@ -94,7 +102,7 @@ curl -fsSL https://raw.githubusercontent.com/letCAD/Studio/main/install.sh | sh
 
 This downloads Studio and its examples to `~/letCAD-Studio`, builds the `letcad` command there and links it into `~/.local/bin`, and puts the letCAD Studio app in the Applications folder of your home folder, or among your applications on Linux. The first build takes a few minutes. [The script](install.sh) doesn't use sudo; run it again to update.
 
-- **Mac**: it needs Xcode 26, or its command line tools, which the script asks to install on a Mac without them.
+- **Mac**: it needs Apple silicon (M1 or later) and Xcode 26, or its command line tools, which the script asks to install on a Mac without them.
 - **Linux**: it needs [Swift 6.3](https://www.swift.org/install/linux/) or later, on Ubuntu 22.04, Debian 12 or newer. Everything but the Mac app is there, in your browser.
 
 Keep the folder: the command and the app run from it. `make app` in it also builds a native Mac app, which shows the model without the browser, in `.build/code2CAD.app`. For other ways to install, see the [guide](docs/Guide.md#install).
@@ -103,10 +111,10 @@ On a Mac you can also install it with [Homebrew](https://brew.sh):
 
 ```bash
 brew tap letcad/studio https://github.com/letCAD/Studio
-brew install --HEAD letcad/studio/letcad
+brew install letcad/studio/letcad
 ```
 
-It builds the same `letcad` command and app, and prints how to put the app in your Applications folder. To update, run `brew upgrade --fetch-HEAD letcad`.
+It builds the `letcad` command and the app of the last release, and prints how to put the app in your Applications folder. `brew upgrade` updates it.
 
 ## Try it
 
@@ -135,6 +143,15 @@ letCAD Studio stands on open-source projects:
 - **SwiftSyntax** by the Swift project, which changes your code safely: [repository](https://github.com/swiftlang/swift-syntax).
 - **Gmsh** by Christophe Geuzaine and Jean-François Remacle, and **CalculiX** by Guido Dhondt and Klaus Wittig, which work out how far a part bends: [Gmsh](https://gmsh.info), [CalculiX](https://www.calculix.de).
 - **Inigo Quilez**, whose [distance functions](https://iquilezles.org/articles/distfunctions) help draw the instant preview.
+
+### Cadova came first
+
+After starting letCAD, I discovered [Cadova](https://github.com/tomasf/Cadova) by Tomas Franzén, which was already doing CAD in Swift, in the style of SwiftUI. Credit to them for being there first. They built something really cool, so go check it out.
+
+The main differences:
+
+- **Exact solids.** Cadova builds watertight meshes with [Manifold](https://github.com/elalish/manifold), ready to print as 3MF or STL. letCAD builds exact solids with Open CASCADE: a cylinder stays a true cylinder, and STEP takes it to other CAD apps.
+- **Both ways.** Cadova's viewers follow your code. In Studio you can also drag the model, and the code follows.
 
 ## Licence
 

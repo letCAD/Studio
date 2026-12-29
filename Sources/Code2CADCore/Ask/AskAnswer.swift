@@ -42,8 +42,8 @@ public struct AskAnswer: Sendable, Equatable {
 
     public var isEmpty: Bool { files.isEmpty && deleted.isEmpty }
 
-    // Names of Swift and macOS that a model of a part has no use for: files, programs, the network, memory. The person reads
-    // the code before it runs; this only stops what they could overlook, and isn't a sandbox
+    // Names of Swift and macOS that a model of a part has no use for: files, programs, the network, memory. The part is
+    // previewed before the person has read the code, so this comes first. It isn't a sandbox
     private static let refused: Set<String> = [
         "FileManager", "FileHandle", "FileWrapper", "Process", "ProcessInfo", "Pipe", "Bundle", "UserDefaults", "URL", "NSURL", "URLRequest", "URLSession", "URLComponents", "NSURLConnection",
         "InputStream", "OutputStream", "OperationQueue", "DispatchQueue", "DispatchSource", "NotificationCenter", "DistributedNotificationCenter",

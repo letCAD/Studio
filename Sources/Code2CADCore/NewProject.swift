@@ -100,7 +100,13 @@ public enum NewProject {
 
         """.write(to: project.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
         try ".build/\nout/\n".write(to: project.appendingPathComponent(".gitignore"), atomically: true, encoding: .utf8)
-        try """
+        try starter(type).write(to: sources.appendingPathComponent("\(type).swift"), atomically: true, encoding: .utf8)
+        return project
+    }
+
+    // the box it starts as, until someone changes it
+    static func starter(_ type: String) -> String {
+        """
         import LetCAD
 
         struct \(type): Solid {
@@ -116,8 +122,7 @@ public enum NewProject {
             }
         }
 
-        """.write(to: sources.appendingPathComponent("\(type).swift"), atomically: true, encoding: .utf8)
-        return project
+        """
     }
 
     // "phone hook 2" is the target phonehook2 with the struct PhoneHook2. Neither can be a name its code or Studio's needs

@@ -1,9 +1,14 @@
 class Letcad < Formula
   desc "Live editor for CAD models written in Swift"
   homepage "https://github.com/letCAD/Studio"
+  # from git and not the tag's archive, as Studio asks git for its version
+  url "https://github.com/letCAD/Studio.git",
+      tag:      "0.1.0",
+      revision: "62ea6f176b6301c10d11685d32b2105948056668"
   license "MIT"
   head "https://github.com/letCAD/Studio.git", branch: "main"
 
+  depends_on arch: :arm64  # OpenCascade is built for these Macs only
   depends_on :macos
 
   # nothing here is a library for other formulae, and projects find Studio's own as after `make install`
@@ -37,9 +42,6 @@ class Letcad < Formula
     <<~EOS
       To have the letCAD Studio app in your Applications folder:
         mkdir -p ~/Applications && ln -sfn "#{opt_prefix}/letCAD Studio.app" ~/Applications/
-
-      To update Studio:
-        brew upgrade --fetch-HEAD letcad
     EOS
   end
 
