@@ -1,5 +1,5 @@
 import AppKit
-import Code2CADCore
+import StudioCore
 import Combine
 import SwiftUI
 
@@ -23,7 +23,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var exporting = false
     @Published var notice: String?
 
-    // worked out with Code2CADCore from the report and the code, as the server does for the browser page
+    // worked out with StudioCore from the report and the code, as the server does for the browser page
     @Published private(set) var colors = ColorAssignment()
     @Published private(set) var places: [String: SizePlace] = [:]  // where each size's number is in the code
     @Published private(set) var reads: [String: [String]] = [:]  // layer: the sizes its code reads
@@ -329,7 +329,7 @@ final class Workspace: ObservableObject {
         }
     }
 
-    // into the call's `edges:`, where Code2CADCore's EdgeRules says
+    // into the call's `edges:`, where StudioCore's EdgeRules says
     private func write(_ rule: String, in file: String) {
         guard let session = pickSession else { return }
         let text = self.text(file)

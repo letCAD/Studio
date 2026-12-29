@@ -1,5 +1,5 @@
 import AppKit
-import Code2CADCore
+import StudioCore
 import SwiftUI
 
 // The first window: open a project, a recent one, or start from an example. A folder dropped on it opens too.

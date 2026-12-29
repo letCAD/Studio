@@ -22,33 +22,33 @@ The live viewer and Mac app for [letCAD](https://github.com/letCAD/letCAD).
 
 Each of these is Swift code, and an example to open in Studio. Click one to see its code.
 
-<a href="Examples/robot-gripper"><img src="Sources/Code2CAD/viewer/examples/robot-gripper.png" width="134" alt="Robot gripper"></a>
-<a href="Examples/planetary-gearbox"><img src="Sources/Code2CAD/viewer/examples/planetary-gearbox.png" width="134" alt="Planetary gearbox"></a>
-<a href="Examples/drone-frame"><img src="Sources/Code2CAD/viewer/examples/drone-frame.png" width="134" alt="Drone frame"></a>
-<a href="Examples/gear"><img src="Sources/Code2CAD/viewer/examples/gear.png" width="134" alt="Gear"></a>
-<a href="Examples/controller"><img src="Sources/Code2CAD/viewer/examples/controller.png" width="134" alt="Controller"></a>
-<a href="Examples/bearing-block"><img src="Sources/Code2CAD/viewer/examples/bearing-block.png" width="134" alt="Bearing block"></a>
-<a href="Examples/surf-fin"><img src="Sources/Code2CAD/viewer/examples/surf-fin.png" width="114" alt="Surf fin"></a>
-<a href="Examples/gridfinity-bin"><img src="Sources/Code2CAD/viewer/examples/gridfinity-bin.png" width="114" alt="Gridfinity bin"></a>
-<a href="Examples/air-duct-adapter"><img src="Sources/Code2CAD/viewer/examples/air-duct-adapter.png" width="114" alt="Air duct adapter"></a>
-<a href="Examples/pen-cup"><img src="Sources/Code2CAD/viewer/examples/pen-cup.png" width="114" alt="Pen cup"></a>
-<a href="Examples/parts-library"><img src="Sources/Code2CAD/viewer/examples/parts-library.png" width="114" alt="Parts library"></a>
-<a href="Examples/wrench"><img src="Sources/Code2CAD/viewer/examples/wrench.png" width="114" alt="Wrench"></a>
-<a href="Examples/toy-brick"><img src="Sources/Code2CAD/viewer/examples/toy-brick.png" width="114" alt="Toy brick"></a>
-<a href="Examples/phone-stand"><img src="Sources/Code2CAD/viewer/examples/phone-stand.png" width="114" alt="Phone stand"></a>
-<a href="Examples/battery-case"><img src="Sources/Code2CAD/viewer/examples/battery-case.png" width="114" alt="Battery case"></a>
-<a href="Examples/pipe-clip"><img src="Sources/Code2CAD/viewer/examples/pipe-clip.png" width="114" alt="Pipe clip"></a>
-<a href="Examples/screw-mount"><img src="Sources/Code2CAD/viewer/examples/screw-mount.png" width="114" alt="Screw mount"></a>
-<a href="Examples/key-cover"><img src="Sources/Code2CAD/viewer/examples/key-cover.png" width="114" alt="Key cover"></a>
-<a href="Examples/bottle"><img src="Sources/Code2CAD/viewer/examples/bottle.png" width="114" alt="Bottle"></a>
-<a href="Examples/link-arm"><img src="Sources/Code2CAD/viewer/examples/link-arm.png" width="114" alt="Link arm"></a>
-<a href="Examples/gusset"><img src="Sources/Code2CAD/viewer/examples/gusset.png" width="114" alt="Gusset"></a>
-<a href="Examples/box"><img src="Sources/Code2CAD/viewer/examples/box.png" width="114" alt="Box"></a>
-<a href="Examples/cover"><img src="Sources/Code2CAD/viewer/examples/cover.png" width="114" alt="Cover"></a>
-<a href="Examples/cube-in-box"><img src="Sources/Code2CAD/viewer/examples/cube-in-box.png" width="114" alt="Cube in box"></a>
-<a href="Examples/cam-cover"><img src="Sources/Code2CAD/viewer/examples/cam-cover.png" width="114" alt="Cam cover"></a>
-<a href="Examples/plug"><img src="Sources/Code2CAD/viewer/examples/plug.png" width="114" alt="Plug"></a>
-<a href="Examples/cube"><img src="Sources/Code2CAD/viewer/examples/cube.png" width="114" alt="Cube"></a>
+<a href="Examples/robot-gripper"><img src="Sources/StudioServer/viewer/examples/robot-gripper.png" width="134" alt="Robot gripper"></a>
+<a href="Examples/planetary-gearbox"><img src="Sources/StudioServer/viewer/examples/planetary-gearbox.png" width="134" alt="Planetary gearbox"></a>
+<a href="Examples/drone-frame"><img src="Sources/StudioServer/viewer/examples/drone-frame.png" width="134" alt="Drone frame"></a>
+<a href="Examples/gear"><img src="Sources/StudioServer/viewer/examples/gear.png" width="134" alt="Gear"></a>
+<a href="Examples/controller"><img src="Sources/StudioServer/viewer/examples/controller.png" width="134" alt="Controller"></a>
+<a href="Examples/bearing-block"><img src="Sources/StudioServer/viewer/examples/bearing-block.png" width="134" alt="Bearing block"></a>
+<a href="Examples/surf-fin"><img src="Sources/StudioServer/viewer/examples/surf-fin.png" width="114" alt="Surf fin"></a>
+<a href="Examples/gridfinity-bin"><img src="Sources/StudioServer/viewer/examples/gridfinity-bin.png" width="114" alt="Gridfinity bin"></a>
+<a href="Examples/air-duct-adapter"><img src="Sources/StudioServer/viewer/examples/air-duct-adapter.png" width="114" alt="Air duct adapter"></a>
+<a href="Examples/pen-cup"><img src="Sources/StudioServer/viewer/examples/pen-cup.png" width="114" alt="Pen cup"></a>
+<a href="Examples/parts-library"><img src="Sources/StudioServer/viewer/examples/parts-library.png" width="114" alt="Parts library"></a>
+<a href="Examples/wrench"><img src="Sources/StudioServer/viewer/examples/wrench.png" width="114" alt="Wrench"></a>
+<a href="Examples/toy-brick"><img src="Sources/StudioServer/viewer/examples/toy-brick.png" width="114" alt="Toy brick"></a>
+<a href="Examples/phone-stand"><img src="Sources/StudioServer/viewer/examples/phone-stand.png" width="114" alt="Phone stand"></a>
+<a href="Examples/battery-case"><img src="Sources/StudioServer/viewer/examples/battery-case.png" width="114" alt="Battery case"></a>
+<a href="Examples/pipe-clip"><img src="Sources/StudioServer/viewer/examples/pipe-clip.png" width="114" alt="Pipe clip"></a>
+<a href="Examples/screw-mount"><img src="Sources/StudioServer/viewer/examples/screw-mount.png" width="114" alt="Screw mount"></a>
+<a href="Examples/key-cover"><img src="Sources/StudioServer/viewer/examples/key-cover.png" width="114" alt="Key cover"></a>
+<a href="Examples/bottle"><img src="Sources/StudioServer/viewer/examples/bottle.png" width="114" alt="Bottle"></a>
+<a href="Examples/link-arm"><img src="Sources/StudioServer/viewer/examples/link-arm.png" width="114" alt="Link arm"></a>
+<a href="Examples/gusset"><img src="Sources/StudioServer/viewer/examples/gusset.png" width="114" alt="Gusset"></a>
+<a href="Examples/box"><img src="Sources/StudioServer/viewer/examples/box.png" width="114" alt="Box"></a>
+<a href="Examples/cover"><img src="Sources/StudioServer/viewer/examples/cover.png" width="114" alt="Cover"></a>
+<a href="Examples/cube-in-box"><img src="Sources/StudioServer/viewer/examples/cube-in-box.png" width="114" alt="Cube in box"></a>
+<a href="Examples/cam-cover"><img src="Sources/StudioServer/viewer/examples/cam-cover.png" width="114" alt="Cam cover"></a>
+<a href="Examples/plug"><img src="Sources/StudioServer/viewer/examples/plug.png" width="114" alt="Plug"></a>
+<a href="Examples/cube"><img src="Sources/StudioServer/viewer/examples/cube.png" width="114" alt="Cube"></a>
 
 </div>
 
@@ -159,4 +159,4 @@ The main differences:
 
 ## Licence
 
-Studio is MIT. It includes three.js ([MIT](Sources/Code2CAD/viewer/vendor/LICENSE)) and formulas by Inigo Quilez ([MIT](Sources/Code2CAD/viewer/vendor/LICENSE-distance-functions)). OCCTSwift and Open CASCADE are LGPL 2.1 with an exception, and SwiftSyntax is Apache 2.0. Gmsh and CalculiX are GPL 2 or later: they aren't included, and Studio runs them as separate programs if you install them.
+Studio is MIT. It includes three.js ([MIT](Sources/StudioServer/viewer/vendor/LICENSE)) and formulas by Inigo Quilez ([MIT](Sources/StudioServer/viewer/vendor/LICENSE-distance-functions)). OCCTSwift and Open CASCADE are LGPL 2.1 with an exception, and SwiftSyntax is Apache 2.0. Gmsh and CalculiX are GPL 2 or later: they aren't included, and Studio runs them as separate programs if you install them.

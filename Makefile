@@ -48,10 +48,10 @@ playground:
 
 # the examples' pictures on the start page, after one is added or looks different: all, or one with EXAMPLE=cube
 example-pictures:
-	mkdir -p Sources/Code2CAD/viewer/examples
+	mkdir -p Sources/StudioServer/viewer/examples
 	set -e; for example in $(or $(EXAMPLE),$(notdir $(wildcard Examples/*))); do \
 	  .build/release/c2c build Examples/$$example .build/picture-of-$$example --draft; \
-	  .build/release/c2c picture Examples/$$example .build/picture-of-$$example Sources/Code2CAD/viewer/examples/$$example.png; \
+	  .build/release/c2c picture Examples/$$example .build/picture-of-$$example Sources/StudioServer/viewer/examples/$$example.png; \
 	  rm -rf .build/picture-of-$$example; \
 	done
 

@@ -1,4 +1,4 @@
-import Code2CADCore
+import StudioCore
 import Foundation
 
 // A PNG file of red, green, blue and alpha bytes

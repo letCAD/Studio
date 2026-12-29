@@ -14,14 +14,14 @@ let parser: [Package.Dependency] = isHarness ? [] : [.package(url: "https://gith
 #if os(Linux)
 let network: [Target.Dependency] = ["Sockets"]
 let zip: [Target.Dependency] = ["Zlib"]  // instead of Apple's Compression
-let platformTargets: [Target] = [.systemLibrary(name: "Zlib"), .target(name: "Sockets"), .testTarget(name: "SocketsTests", dependencies: ["Sockets", "Code2CADCore"])]
+let platformTargets: [Target] = [.systemLibrary(name: "Zlib"), .target(name: "Sockets"), .testTarget(name: "SocketsTests", dependencies: ["Sockets", "StudioCore"])]
 let macProducts: [Product] = []
 #else
 let network: [Target.Dependency] = []
 let zip: [Target.Dependency] = []
 let platformTargets: [Target] = [
     // a native SwiftUI viewer: it runs c2c's viewer server for each window and draws with SceneKit, without OpenCascade of its own
-    .executableTarget(name: "App", dependencies: ["Code2CADCore"], exclude: ["Info.plist"], swiftSettings: [.swiftLanguageMode(.v5)]),
+    .executableTarget(name: "App", dependencies: ["StudioCore"], exclude: ["Info.plist"], swiftSettings: [.swiftLanguageMode(.v5)]),
 ] + (isHarness ? [] : [
     // the letCAD Studio icon, which runs c2c and opens the browser: `make launcher`
     .executableTarget(name: "Launcher", exclude: ["Info.plist", "icon.icns"]),
@@ -33,18 +33,18 @@ let macProducts: [Product] = [
 #endif
 
 let editing: [Target] = isHarness ? [] : [
-    .target(name: "Code2CADEditing", dependencies: ["Code2CADCore", .product(name: "SwiftSyntax", package: "swift-syntax"), .product(name: "SwiftParser", package: "swift-syntax")]),
-    .executableTarget(name: "Command", dependencies: ["Code2CADCore", "Code2CADEditing", "Thumbnails"] + network),
-    .testTarget(name: "Code2CADEditingTests", dependencies: ["Code2CADEditing", "Code2CADCore"]),
+    .target(name: "StudioEditing", dependencies: ["StudioCore", .product(name: "SwiftSyntax", package: "swift-syntax"), .product(name: "SwiftParser", package: "swift-syntax")]),
+    .executableTarget(name: "Command", dependencies: ["StudioCore", "StudioEditing", "Thumbnails"] + network),
+    .testTarget(name: "StudioEditingTests", dependencies: ["StudioEditing", "StudioCore"]),
 ]
 
 let package = Package(
     name: "code2CAD",
     platforms: [.macOS(.v13)],
     products: (isHarness ? [] : [.executable(name: "c2c", targets: ["Command"])]) + macProducts + [
-        .library(name: "Code2CAD", targets: ["Code2CAD"]),
+        .library(name: "StudioServer", targets: ["StudioServer"]),
         // what every project's program uses, once for all of them: see StudioLibrary.swift
-        .library(name: "StudioLibrary", type: .dynamic, targets: ["Code2CAD"]),
+        .library(name: "StudioLibrary", type: .dynamic, targets: ["StudioServer"]),
     ],
     dependencies: [
         // our frozen copy of OCCTSwift 4.0.2, the same one letCAD uses
@@ -54,19 +54,19 @@ let package = Package(
     targets: [
         // reads the project's comments and code2cad.json, and writes the package that runs it. What both viewers
         // show is worked out here once: the browser page asks the server for it, the Mac app calls it directly
-        .target(name: "Code2CADCore", dependencies: zip),
+        .target(name: "StudioCore", dependencies: zip),
         // the quick clash check, on the parts' meshes: always optimized, since a project builds this package for debugging.
         // Unsafe flags are allowed as projects depend on this package by its path
         .target(name: "MeshFit", swiftSettings: [.unsafeFlags(["-O"])]),
         // small pictures of the models in a folder, drawn from their last builds, for the lists to choose one from: optimized as MeshFit is
-        .target(name: "Thumbnails", dependencies: ["Code2CADCore"], swiftSettings: [.unsafeFlags(["-O"])]),
+        .target(name: "Thumbnails", dependencies: ["StudioCore"], swiftSettings: [.unsafeFlags(["-O"])]),
         // OpenCascade's setting to use every core, which OCCTSwift doesn't pass on; OCCTSwift links OpenCascade
         .target(name: "Parallel", dependencies: [.product(name: "OCCTSwift", package: "OCCTSwift")]),
         // builds, checks and shows the model; the viewer is read from the source folder, so it is not a resource. It uses letCAD's clearance check
-        .target(name: "Code2CAD", dependencies: ["Code2CADCore", "MeshFit", "Parallel", "Thumbnails", .product(name: "LetCAD", package: "letCAD"), .product(name: "Parts", package: "letCAD"), .product(name: "OCCTSwift", package: "OCCTSwift")] + network, exclude: ["viewer"]),
-        .testTarget(name: "Code2CADCoreTests", dependencies: ["Code2CADCore"]),
+        .target(name: "StudioServer", dependencies: ["StudioCore", "MeshFit", "Parallel", "Thumbnails", .product(name: "LetCAD", package: "letCAD"), .product(name: "Parts", package: "letCAD"), .product(name: "OCCTSwift", package: "OCCTSwift")] + network, exclude: ["viewer"]),
+        .testTarget(name: "StudioCoreTests", dependencies: ["StudioCore"]),
         .testTarget(name: "MeshFitTests", dependencies: ["MeshFit"]),
-        .testTarget(name: "ThumbnailsTests", dependencies: ["Thumbnails", "Code2CADCore"]),
-        .testTarget(name: "Code2CADTests", dependencies: ["Code2CAD", "Code2CADCore", .product(name: "OCCTSwift", package: "OCCTSwift")]),
+        .testTarget(name: "ThumbnailsTests", dependencies: ["Thumbnails", "StudioCore"]),
+        .testTarget(name: "StudioServerTests", dependencies: ["StudioServer", "StudioCore", .product(name: "OCCTSwift", package: "OCCTSwift")]),
     ] + editing + platformTargets
 )

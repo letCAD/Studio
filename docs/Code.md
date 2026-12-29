@@ -6,7 +6,7 @@ Studio is a server written in Swift and a page in the browser. The page asks the
 
 ## The page
 
-It is in `Sources/Code2CAD/viewer`: plain JavaScript modules, served as they are, without a framework or a build. There is a folder for each area, so a feature's files are where its name says.
+It is in `Sources/StudioServer/viewer`: plain JavaScript modules, served as they are, without a framework or a build. There is a folder for each area, so a feature's files are where its name says.
 
 | Folder | What is in it | Start reading at |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ To add something, put it in the file of its area, or in a new file there with a 
 
 ## The server
 
-It is in `Sources/Code2CAD`, with what it shares with the Mac app and `letcad` in `Sources/Code2CADCore`. Both have the page's areas as folders: `Model/`, `Code/`, `Editing/`, `Preview/`, `Building/`, `Testing/` and `Asking/`. Two more are `Server/`, the only one that knows about the web, and `System/`, for what differs between a Mac and Linux.
+It is in `Sources/StudioServer`, with what it shares with the Mac app and `letcad` in `Sources/StudioCore`. Both have the page's areas as folders: `Model/`, `Code/`, `Editing/`, `Preview/`, `Building/`, `Testing/` and `Asking/`. Two more are `Server/`, the only one that knows about the web, and `System/`, for what differs between a Mac and Linux.
 
 A request goes through these files:
 

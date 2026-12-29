@@ -1,5 +1,5 @@
-import Code2CADCore
-import Code2CADEditing
+import StudioCore
+import StudioEditing
 import Foundation
 
 // a RenameRequest on the input, a RenameAnswer on the output. No file is read or written here

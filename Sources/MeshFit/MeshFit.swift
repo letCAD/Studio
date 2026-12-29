@@ -123,7 +123,7 @@ public final class PartMesh {
     private var points: [Point] = []
     private lazy var neighbours = links()
 
-    // a binary STL file, as the builds write them. Read here and not by Code2CADCore's STL, which isn't optimized
+    // a binary STL file, as the builds write them. Read here and not by StudioCore's STL, which isn't optimized
     public convenience init?(stl: Data) {
         guard stl.count >= 84 else { return nil }
         let count = stl.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: 80, as: UInt32.self).littleEndian) }

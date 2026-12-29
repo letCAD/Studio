@@ -1,5 +1,5 @@
 import AppKit
-import Code2CADCore
+import StudioCore
 import Foundation
 
 // Where code2CAD lives: the sources projects compile against, and the c2c command.
@@ -193,7 +193,7 @@ final class Engine: ObservableObject {
         self.report = report
     }
 
-    // read with Code2CADCore's Completion, as the server does for the browser
+    // read with StudioCore's Completion, as the server does for the browser
     private func loadShapes() async {
         struct File: Decodable { let text: String }
         if let names: SwiftColors.Names = await get("/colors/names") { libraryNames = names }
@@ -268,7 +268,7 @@ final class Engine: ObservableObject {
         return .answer(answer)
     }
 
-    // what a size changes: the server builds a draft with it nudged, and compares them with Code2CADCore's SurfaceChanges
+    // what a size changes: the server builds a draft with it nudged, and compares them with StudioCore's SurfaceChanges
     struct Change { let name: String; let moves: Bool; let mesh: Mesh }
 
     enum NudgeResult { case changes([Change]), restart, failed, notNow }

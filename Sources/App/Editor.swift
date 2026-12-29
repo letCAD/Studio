@@ -1,5 +1,5 @@
 import AppKit
-import Code2CADCore
+import StudioCore
 import SwiftUI
 
 // The model's Swift code, typed as in Xcode: colours, ⌘/ to comment, ⌘[ ⌘] to indent, Tab and Return keep the indentation,
@@ -271,7 +271,7 @@ struct Editor: NSViewRepresentable {
             }
         }
 
-        // Xcode's colours, worked out in Code2CADCore as the browser's; the whole file each time, model files are short
+        // Xcode's colours, worked out in StudioCore as the browser's; the whole file each time, model files are short
         func highlight(_ view: NSTextView) {
             guard let storage = view.textStorage else { return }
             let text = storage.string

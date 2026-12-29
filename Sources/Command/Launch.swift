@@ -1,4 +1,4 @@
-import Code2CADCore
+import StudioCore
 import Foundation
 
 // compiles the generated runner; without a log file the output goes to the terminal

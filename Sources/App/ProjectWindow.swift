@@ -1,4 +1,4 @@
-import Code2CADCore
+import StudioCore
 import SwiftUI
 
 // A model's window: sizes and parts on the left, the model in the middle, its code on the right
@@ -843,7 +843,7 @@ private struct RequirementRow: View {
         }
     }
 
-    // worded by Code2CADCore, as the browser page words it
+    // worded by StudioCore, as the browser page words it
     private var detail: String? {
         let r = requirement
         return RequirementText.detail(status: r.status, check: r.check, measured: r.measured, note: r.note,
