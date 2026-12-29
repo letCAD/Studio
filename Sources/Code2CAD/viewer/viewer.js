@@ -13,6 +13,7 @@ import { renaming } from './rename.js';
 import { beveling } from './bevel.js';
 import { holing } from './hole.js';
 import { moving } from './move.js';
+import { measuring } from './measure.js';
 import { exploding } from './explode.js';
 import { apart } from './apart.js';
 import { besides, crosses, repeating } from './copy.js';
@@ -79,6 +80,7 @@ renderer.setAnimationLoop(now => {
   dirty = false;
   renderer.render(scene, camera);
   sizeNames?.place();
+  measure.place();
 });
 
 const corners = (box = bounds) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => new THREE.Vector3(...['x', 'y', 'z'].map((axis, n) => box[i >> n & 1 ? 'max' : 'min'][axis])));
@@ -669,6 +671,9 @@ function hitAt(e) {
   const r = renderer.domElement.getBoundingClientRect();
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
+  return hitOn(ray);
+}
+function hitOn(ray) {
   const hits = ray.intersectObjects(pieces.filter(p => tester.shows(p.name) ?? seen(p)).map(p => p.solid), false)
     .filter(h => !$('axis').value || plane.distanceToPoint(h.point) >= 0)
     .map(hit => ({ hit, piece: pieces.find(p => p.solid === hit.object) }));
@@ -705,14 +710,14 @@ const shaping = {
 };
 const bevel = beveling({
   ...shaping, knows: tool => shapeTools.includes(tool),
-  entered: () => { closeTiming(); hole.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  entered: () => { closeTiming(); hole.stop(); mover.stop(); measure.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
   apply: asked => writeShape('/bevel', asked),
 });
 
 // holes and cutouts placed on a surface, written the same way (see hole.js)
 const hole = holing({
   ...shaping, knows: () => shapeTools.includes('hole'), side: bevel.side, face: bevel.face, ask: bevel.ask,
-  entered: () => { closeTiming(); bevel.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
+  entered: () => { closeTiming(); bevel.stop(); mover.stop(); measure.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); select(); },
   async look(owner) {
     const reply = await post('/hole', { owner }).catch(() => undefined);
     return !reply ? "The builder isn't running" : reply.ok ? reply.json() : reply.status === 409 ? reply.text() : 'Restart the viewer to cut holes';
@@ -724,7 +729,7 @@ const hole = holing({
 const mover = moving({
   ...shaping, controls, scene, knows: () => shapeTools.includes('move'),
   entered() {
-    closeTiming(); bevel.stop(); hole.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select();
+    closeTiming(); bevel.stop(); hole.stop(); measure.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select();
     if (isolated) isolate();
     explode.together();  // they are moved where they are put together
   },
@@ -743,7 +748,13 @@ const mover = moving({
 // a pattern of a part, from its menu (see copy.js)
 const repeat = repeating({
   redraw, pieces: () => pieces, look: part => askToCopy(part, { look: {} }), copy: (part, way) => copyPart(part, way),
-  entered: () => { closeTiming(); bevel.stop(); hole.stop(); mover.stop(); tester.cancel(); picker.clear(); picker.say(''); },
+  entered: () => { closeTiming(); bevel.stop(); hole.stop(); mover.stop(); measure.stop(); tester.cancel(); picker.clear(); picker.say(''); },
+});
+
+// distances and sizes, read off the model (see measure.js)
+const measure = measuring({
+  ...shaping, hitOn, cut: () => $('axis').value ? plane : undefined, face: bevel.face,
+  entered: () => { closeTiming(); bevel.stop(); hole.stop(); mover.stop(); repeat.close(); tester.cancel(); picker.clear(); picker.say(''); maker.clear(); select(); },
 });
 
 // tests of the parts: what holds one, what presses on it, and how far it bends (see test.js)
@@ -808,6 +819,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (bevel.on()) return e.button === 0 && !e.ctrlKey ? bevel.click(hitAt(e), e.shiftKey) : undefined;
   if (hole.on()) return e.button === 0 && !e.ctrlKey ? hole.click(hitAt(e)) : undefined;
   if (mover.on()) return e.button === 0 && !e.ctrlKey ? mover.click(hitAt(e)) : undefined;
+  if (measure.on()) return e.button === 0 && !e.ctrlKey ? measure.click(e) : undefined;
   if (e.button === 0 && e.altKey) {
     const found = hitAt(e);
     if (found) picker.click(found.piece, found.hit, e.shiftKey);
@@ -1047,6 +1059,7 @@ async function show(state) {
     if (whole && !first) keepInView();
   }
   mover.model();
+  measure.model();
   compared.built(report, pieces, builtAsShown(report));
   drawFit();
   loadFits();
@@ -1256,7 +1269,7 @@ const inField = e => e.target.closest('#code, textarea, select, [contenteditable
 addEventListener('click', e => { if (e.detail && (bevel.on() || hole.on())) e.target.closest('main button')?.blur(); });
 const forModel = e => !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || editing || inField(e)) && pieces.length > 0 && !document.querySelector('dialog[open], .menu:not([hidden])');
 // the same as a click on their buttons
-const shapeKeys = { c: '[data-bevel=chamfer]', f: '[data-bevel=fillet]', h: '[data-bevel=hollow]', m: '[data-move]' };
+const shapeKeys = { c: '[data-bevel=chamfer]', f: '[data-bevel=fillet]', h: '[data-bevel=hollow]', m: '[data-move]', i: '[data-measure]' };
 addEventListener('keydown', e => {
   const tool = shapeKeys[e.key.toLowerCase()];
   if (!tool || !forModel(e)) return;
@@ -1279,7 +1292,7 @@ const explode = exploding({
 let lent = false;
 addEventListener('keydown', e => {
   if (!['Delete', 'Backspace'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.repeat || !selected || editing) return;
-  if (inField(e) || bevel.on() || hole.on() || mover.on() || tester.picking()) return;
+  if (inField(e) || bevel.on() || hole.on() || mover.on() || measure.on() || tester.picking()) return;
   e.preventDefault();
   deletePart(selected);
 });
@@ -1781,7 +1794,7 @@ let cycle;  // the build under way or the last one; times are ms since 1970, the
 const timingColors = { compile: '#8b5cf6', shapes: '#3b82f6', mesh: '#14b8a6', references: '#a8a29e', checks: '#f97316', requirements: '#ec4899', other: '#71717a', load: '#22c55e', live: '#eab308' };
 function startCycle() {
   cycle = { start: Date.now(), marks: {} };
-  $('timing').hidden = !$('show-timing').checked || !!document.querySelector(':is(#bevel, #hole, #move, #repeat):not([hidden])');  // their bars are in the same place
+  $('timing').hidden = !$('show-timing').checked || !!document.querySelector(':is(#bevel, #hole, #move, #repeat, #measure):not([hidden])');  // their bars are in the same place
   drawTiming();
 }
 function timingState(building, error) {
@@ -3365,6 +3378,7 @@ function forget() {
   bevel.stop();
   hole.stop();
   mover.stop();
+  measure.stop();
   moves = [];
   newFiles.clear();
   picker.clear();
