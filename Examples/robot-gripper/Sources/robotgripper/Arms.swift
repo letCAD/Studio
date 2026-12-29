@@ -24,7 +24,7 @@ struct GearArm: Solid {
             .subtracting {
                 links.seat.offset(y: -links.reach)
                 if let horn {
-                    horn.outline.offset(by: 0.15).extruded(h: horn.height).offset(z: Servo().hornAt - Base.armsAt)
+                    horn.outline.offset(by: 0.15).extruded(h: horn.height).offset(z: links.hornAt - Base.armsAt)
                     Cylinder(d: 7.5, h: 2).offset(z: -1)
                     Cylinder(d: 5, h: links.thickness + 2).offset(z: -1)  // for the screw that holds the horn
                 } else {

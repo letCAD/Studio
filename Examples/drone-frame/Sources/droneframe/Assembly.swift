@@ -30,7 +30,10 @@ struct DroneFrame: Assembly {
         }
         main.offset(z: armsTop)
         for (i, post) in layout.posts.enumerated() {
-            Standoff(height: deck).offset(x: post.x, y: post.y, z: deckAt).part("standoff \(i + 1)")
+            Standoff(screw, height: deck)
+                .offset(x: post.x, y: post.y, z: deckAt)
+                .color("#e8a33d").material(.aluminium6061)
+                .part("standoff \(i + 1)")
         }
         top.offset(z: topAt)
 

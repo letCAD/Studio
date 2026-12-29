@@ -31,8 +31,8 @@ struct Base: Solid {
                 Cylinder(d: 8, h: armsAt + links.thickness + links.gap).at(links.columns)
             }
             .subtracting {
-                servo.opening(depth: thickness).offset(x: -links.gear.x)
-                Hole.tap(.m2, depth: thickness + 1).at(servo.screws).offset(x: -links.gear.x, z: thickness)
+                servo.cutout().extruded(h: thickness + 2).offset(x: -links.gear.x, z: -1)
+                Hole.tap(servo.screw, depth: thickness + 1).at(servo.screws).offset(x: -links.gear.x, z: thickness)
                 Hole.tap(.m3, depth: 40).at(links.fixedPivots + links.columns).offset(z: 30)
                 Hole.clearance(.m4, depth: thickness + 1).at(wristScrews).offset(z: thickness)
             }

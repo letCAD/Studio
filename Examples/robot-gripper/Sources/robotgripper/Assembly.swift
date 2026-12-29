@@ -17,7 +17,7 @@ struct RobotGripper: Assembly {
     var linkage: Linkage { Linkage(reach: reach, opening: opening) }
 
     var body: some Assembly {
-        let links = linkage, servo = Servo()
+        let links = linkage, servo = links.servo
         let base = Base(links: links, servo: servo), cover = Cover(links: links)
         let finger = Finger(links: links, length: jawLength, height: jawHeight)
         let pad = finger.pad
@@ -52,12 +52,12 @@ struct RobotGripper: Assembly {
         Wrist(plate: base).offset(y: base.back)
 
         // bought
-        servo.offset(x: -links.gear.x).ghost().color("#2f6fb5")
-        servo.horn.rotated(-links.angle).offset(x: -links.gear.x, z: servo.hornAt).ghost("servo horn").color("#f4f4f2")
-        SocketHeadScrew(.m2, length: 6)
+        servo.offset(x: -links.gear.x, z: -servo.tabThickness).ghost().color("#2f6fb5")
+        servo.horn.rotated(-links.angle).offset(x: -links.gear.x, z: links.hornAt).ghost("servo horn").color("#f4f4f2")
+        SocketHeadScrew(servo.screw, length: 6)
             .rotated(180, around: .x)
             .at(servo.screws)
-            .offset(x: -links.gear.x, z: -servo.tab)
+            .offset(x: -links.gear.x, z: -servo.tabThickness)
             .ghost("servo screws").color(steel)
 
         Bearing(Linkage.bearing).at(links.bearings).offset(z: armsAt + links.shoulder)
