@@ -77,7 +77,8 @@ jobs:
 
   publish:
     needs: make
-    if: github.ref == 'refs/heads/main'
+    # what was made, also when one system's job failed or never got a machine
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
