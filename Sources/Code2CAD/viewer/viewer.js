@@ -21,6 +21,7 @@ import { apart } from './apart.js';
 import { besides, crosses, repeating } from './copy.js';
 import { asking as askPanel } from './ask.js';
 import { stepping } from './steps.js';
+import { suggesting } from './suggested.js';
 
 const $ = id => document.getElementById(id);
 
@@ -81,12 +82,22 @@ renderer.setAnimationLoop(now => {
   drawnAt = dirty ? now : 0;
   if (!dirty) return;
   dirty = false;
+  reach();
   renderer.render(scene, camera);
   sizeNames?.place();
   measure.place();
 });
 
 const corners = (box = bounds) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => new THREE.Vector3(...['x', 'y', 'z'].map((axis, n) => box[i >> n & 1 ? 'max' : 'min'][axis])));
+
+// What the camera draws goes from in front of the model to well behind it, however large it is or far it's zoomed out. The
+// start moves along, as from 1 mm to many metres there aren't enough steps of depth to tell close faces apart
+function reach() {
+  const size = bounds.getSize(new THREE.Vector3()).length(), gap = bounds.distanceToPoint(camera.position);
+  camera.near = Math.max((gap - size) / 2, 1);
+  camera.far = Math.max((gap + size) * 3, 3000);
+  camera.updateProjectionMatrix();
+}
 
 // how far away the whole model is in view from there, clear of the icons on the right
 function fitDistance(direction, box = bounds) {
@@ -313,7 +324,8 @@ function removePiece(p) {
 
 // isolating shows one layer or one part alone, leaving each layer's own on and off as it was
 let isolated; // { layer } or { part }, by name so it survives a rebuild
-const seen = p => isolated ? (isolated.part ? p.name === isolated.part : p.group.label === isolated.layer) : p.group.on;
+let suggested;  // what a language model made, shown in place of the model, see asker
+const seen = p => suggested?.showing() ? false : isolated ? (isolated.part ? p.name === isolated.part : p.group.label === isolated.layer) : p.group.on;
 function isolate(next) {
   isolated = next && JSON.stringify(next) !== JSON.stringify(isolated) ? next : undefined;
   if (isolated) mover.stop();  // a part is moved among the others
@@ -368,6 +380,7 @@ function goesTo(p) {
 function extent(spread) {
   const all = new THREE.Box3();
   for (const p of pieces) if (seen(p)) all.union(p.box.clone().translate(placed(p, spread)));
+  if (suggested?.showing()) all.union(suggested.box);
   return all.isEmpty() ? bounds : all;
 }
 // a model that is whole in view stays so while its parts move apart, and the view comes back with them, unless it was moved meanwhile
@@ -389,7 +402,7 @@ function followParts(spread, was) {
 
 let flipped = false;
 function arrange() {
-  if (isolated && pieces.length && !pieces.some(seen)) { isolated = undefined; drawIsolation(); post('/focus', { parts: null }); }
+  if (isolated && !suggested?.showing() && pieces.length && !pieces.some(seen)) { isolated = undefined; drawIsolation(); post('/focus', { parts: null }); }
   const axis = $('axis').value;
   const spread = Number($('explode').value);
   for (const p of pieces) p.root.position.copy(placed(p, spread));
@@ -405,6 +418,7 @@ function arrange() {
   }
   if (sketchView.tree) placeSketch();
   compared.place(axis ? plane : null);
+  suggested?.clip(axis ? plane : null);
   for (const p of pieces) {
     p.root.visible = (tester.shows(p.name) ?? seen(p)) && !sketched.has(p.name);  // the instant preview draws it meanwhile
     p.face.visible = p.root.visible && !!axis;
@@ -416,7 +430,7 @@ function arrange() {
     }
   }
   for (const m of marks) m.clippingPlanes = axis ? [plane] : null;
-  fitRoot.visible = needRoot.visible = spread === 0 && !tester.showing() && !pieces.some(p => p.moved.lengthSq());  // measured where the parts are put together
+  fitRoot.visible = needRoot.visible = spread === 0 && !suggested?.showing() && !tester.showing() && !pieces.some(p => p.moved.lengthSq());  // measured where the parts are put together
   for (const root of [fitRoot, needRoot, tester.bent]) root.traverse(o => { if (o.material) o.material.clippingPlanes = axis ? [plane] : null; });
   drawSelection();
 }
@@ -805,12 +819,30 @@ const tester = testing({
   found: () => offer('tests'), show: () => { toggleSide(true); showSide('tests'); },
 });
 
+suggested = suggesting({
+  scene, label: $('suggested'),
+  changed: () => { arrange(); look(camera.position.clone().sub(controls.target)); asker.looked(); },
+});
+$('suggested').lastChild.onclick = () => suggested.hide();
+let taken = false;  // it's in the model, whose build takes its place
+function take(on) {
+  taken = on;
+  $('suggested').firstChild.textContent = on ? 'In your code, building it…' : 'Suggested, not in your code yet';
+  $('suggested').lastChild.hidden = on;
+}
+function lookAtSuggested(preview) {
+  take(false);
+  compared.clear();
+  if (sketchView.tree) hideSketch();
+  return suggested.show(preview);
+}
+
 // a part or a change described in words, whose code a language model writes (see ask.js)
 const asker = askPanel({
   post: (...a) => post(...a), found: () => offer('ask'),
   // what is typed or slid is in the files first, so that it is sent, and nothing of it is lost
   ready: () => { let problem; steps = steps.then(async () => { problem = await saveAll(); }).catch(() => { problem = "The builder isn't running"; }); return steps.then(() => problem); },
-  show: file => { toggleCode(true); showProposed(file); }, hide: () => showProposed(),
+  show: file => { writes = undefined; toggleCode(true); showProposed(file); }, hide: () => { writes = undefined; showProposed(); suggested.hide(); }, look: lookAtSuggested, looking: () => suggested.showing(), away: () => suggested.hide(), write: file => showWriting(file),
   use: (id, edits, file) => useAnswer(id, edits, file), taken: id => history.undo.some(step => step.asked === id),
 });
 
@@ -1087,6 +1119,7 @@ async function show(state) {
   hole.model();
   pen.model();
   repeat.model();
+  suggested.hide();
   pieces.forEach(removePiece);
   pieces = files.map((f, i) => makePiece(f, loaded[i], lines[i], i + 1));
   moves = moves.filter(m => m.since === report.id);  // the others are in this model
@@ -1405,10 +1438,21 @@ function showProposed(file) {
   for (const key of [...others.keys()]) if (others.get(key).proposed) others.delete(key);
   if (file) {
     others.clear();
-    others.set('ask:' + file.name, { text: file.text, label: file.name.replace('.swift', ''), note: file.kind === 'deleted' ? 'to delete' : 'suggested', proposed: true, git: { added: file.added, changed: [], deleted: [] } });
+    others.set('ask:' + file.name, { text: file.text, label: file.name.replace('.swift', ''), note: { deleted: 'to delete', writing: 'being written' }[file.kind] ?? 'suggested', proposed: true, git: { added: file.added, changed: [], deleted: [] } });
     [shownFile, shownLine] = ['ask:' + file.name, undefined];
   } else if (!shownFile?.startsWith('ask:')) return;
   drawCode();
+}
+// The file it is writing, line by line as it comes. Someone who looks at another file meanwhile isn't brought back
+let writes;  // its name
+function showWriting(file) {
+  if (writes && !shownFile?.startsWith('ask:')) return;
+  const box = $('source'), old = others.get(shownFile)?.text, end = writes !== file.name || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  if (writes === file.name && old === file.text) return;
+  if (writes !== file.name) toggleCode(true);
+  writes = file.name;
+  showProposed({ ...file, kind: 'writing', added: [] });
+  if (end) box.scrollTop = box.scrollHeight;
 }
 // gives what is wrong, or nothing
 async function useAnswer(id, edits, file) {
@@ -1419,6 +1463,7 @@ async function useAnswer(id, edits, file) {
     const reply = await post('/edits', { edits, parts: {}, back: false });
     if (!reply.ok) { problem = await reply.text(); return; }
     keepHistory([...history.undo, { renamed: true, edits, parts: {}, labels: {}, files: {}, asked: id }], []);
+    take(true);
     showProposed();
     await loadCode(codeVersion);
     if (code.has(file)) showCode(file);
@@ -2002,6 +2047,8 @@ function offline(on) {
 }
 
 function changed() {
+  asker.busy();
+  suggested.hide();
   edited = true;
   mark();
   sketch();
@@ -2329,12 +2376,13 @@ async function poll() {
       }
     }
     mark();
-    const waits = !sketchView.tree && !moves.length;  // a part that was moved is there already
+    if (taken && error && !building) suggested.hide();
+    const waits = !sketchView.tree && !moves.length && !suggested.showing();  // a part that was moved is there already
     // the model from the last time the project was open stays as clear as it was
     const reopened = report && state.base === '/preview/last/';
     loading(reopened ? '' : building === 'code' && waits ? 'Compiling your code…' : building === 'draft' && waits ? 'Building draft…' : !report && building ? 'Loading model…' : '');
     if (state.steps) buildSteps = state.steps;
-    drawSteps(building && !reopened && ((building !== 'exact' && building !== 'check') || !report) ? state.steps : null);
+    drawSteps(building && !reopened && !suggested.showing() && ((building !== 'exact' && building !== 'check') || !report) ? state.steps : null);
     const step = state.steps?.find(s => s.state === 'active');
     const moved = shown.building !== building || shown.report?.id !== report?.id;
     // another shape: the surface that was clicked may be elsewhere

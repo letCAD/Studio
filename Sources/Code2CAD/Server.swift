@@ -175,7 +175,7 @@ final class Server<D: Design>: @unchecked Sendable {
         self.port = port
         previews = root.appendingPathComponent(".build/preview-\(project.module)-\(port)")  // one per viewer, as several can be open
         sources = project.sources
-        asker = Asker(queue)
+        asker = Asker(queue, preview: AskPreview(queue, in: previews, code2cad: code2cad))
     }
 
     // every uncommitted file under a folder, by full path, nil outside a git repository
@@ -2310,6 +2310,7 @@ extension Server {
             child?.terminate()
             simulation?.process.terminate()
             asker.stop()
+            asker.stopLooking()
             listener?.cancel()
         }
     }

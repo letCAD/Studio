@@ -82,9 +82,14 @@ struct CubeInBox: Assembly {
 - **Click an edge, get the rule.** ⌥-click writes the `edges:` that a rounding or chamfer needs.
 - **Checked every time.** Watertight solids, clashes, clearances, and your own requirements such as the thinnest wall.
 - **See how far it bends.** Press or pinch a part in the browser viewer and see how much it gives, with the parts that hold it up, using Gmsh and CalculiX. See [Tests](docs/Guide.md#tests).
-- **Ask for a part in words.** An AI model of your choice writes the letCAD code with your own API key, and you see it before it runs. See [Ask](docs/Guide.md#ask).
 - **Ready to print.** 3MF, STL and STEP for each part, one 3MF plate with all of them named and coloured for your slicer, and one STEP assembly for other CAD apps.
 - **Not locked in.** Your model is a plain Swift package in git. `letcad build` exports and checks it in CI too.
+
+## Ask for a part in words
+
+Say what you need, and an AI model of your choice writes the letCAD code with your own API key. You read the code and see the part before either is in your project, and then it's yours to change. See [Ask](docs/Guide.md#ask).
+
+<p align="center"><img src="docs/ask.gif" width="900" alt="letCAD Studio: 'A wall hook for my headphones' is typed, its Swift code appears line by line, the hook is previewed in 3D, taken into the project, and made longer with a slider"><br><sub>Recorded with an answer Claude wrote beforehand; the waits are shortened.</sub></p>
 
 ## Install
 

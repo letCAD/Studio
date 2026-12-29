@@ -1,12 +1,21 @@
 // A part or a change described in words. The server asks the language model the person chose, with their own key, and checks
 // that the code compiles; this shows what came back, and puts it in the model only when they say so
 // ctx: { post, found(), ready() and use(id, edits, file), which give what is wrong or nothing, taken(id): whether that
-// answer is in the model, show(file), hide() }
+// answer is in the model, show(file), hide(), write(file): the file under way,
+// look(preview): the part in place of the model, away(), looking() }
 const element = (tag, props = {}, ...children) => {
   const e = Object.assign(document.createElement(tag), props);
   e.append(...children);
   return e;
 };
+
+// what is written so far: the file under way, once it has its name, and the words around the code
+export function writing(text) {
+  const [before, ...blocks] = text.split(/^[ \t]*```/m), last = blocks.length - 1;  // the odd ones are after a block's end
+  const words = [before, ...blocks.filter((_, i) => i % 2)].join('').trim();
+  const at = last - last % 2, found = last >= 0 && blocks[at].match(/^\w*[ \t]+(?:[\w+-]+\/)*([\w+-]+\.swift)[ \t]*\n([^]*)$/);
+  return { words, file: found ? { name: found[1], text: found[2] } : undefined };
+}
 
 export function asking(ctx) {
   const body = document.querySelector('#side-ask');
@@ -92,10 +101,10 @@ export function asking(ctx) {
   const goes = element('small');
   const asked = element('p', { className: 'asked' }), busy = element('p', { className: 'busy', role: 'status' }), written = element('pre', { ariaLabel: 'Written so far' });
   const text = element('p', { role: 'status' }), files = element('ul', { ariaLabel: 'Suggested files' }), wrong = element('ul', { ariaLabel: 'What is wrong' });
-  const use = element('button', { className: 'primary', textContent: 'Use this code' }), fix = element('button', { textContent: 'Ask to fix it' });
+  const look = element('button', { className: 'primary', textContent: 'Preview' }), use = element('button', { className: 'primary', textContent: 'Use this code' }), fix = element('button', { textContent: 'Ask to fix it' });
   const stop = element('button', { textContent: 'Stop' }), clear = element('button', { textContent: 'Clear' });
   const count = element('small');
-  body.append(words, element('div', { className: 'buttons' }, send, thinking), goes, asked, busy, written, text, files, wrong, element('div', { className: 'buttons' }, use, fix, stop, clear), count, setup);
+  body.append(words, element('div', { className: 'buttons' }, send, thinking), goes, asked, busy, written, text, files, wrong, element('div', { className: 'buttons' }, look, use, fix, stop, clear), count, setup);
 
   // what the build found in code that was taken
   function found() {
@@ -109,15 +118,17 @@ export function asking(ctx) {
     keptIn.textContent = `The key is kept ${page.keptIn}, never in the project. `;
     const p = page.providers.find(p => p.id === page.provider), working = !!page.step, ready = !page.needsKey || page.hasKey, answer = page.answer;
     summary.textContent = ready ? `${p.name}, ${p.model || 'no model chosen'}` : 'Choose a provider and add your key';
-    goes.textContent = `Sends your words, this model’s Swift files and letCAD’s reference to ${page.host}${page.needsKey ? `, which charges it to your key` : ''}. You see the code before it runs.`;
+    goes.textContent = `Sends your words, this model’s Swift files and letCAD’s reference to ${page.host}${page.needsKey ? `, which charges it to your key` : ''}. You see the part before it’s in your code.`;
     send.disabled = !ready || working || sending;
     thinking.hidden = !page.thinking;
     thinking.disabled = working || sending;
     if (page.thinking && document.activeElement !== thinking) thinking.value = page.thinking;
-    written.hidden = !working || !page.written;
-    if (written.textContent !== (page.written ?? '')) {
+    const said = working ? writing(page.written ?? '') : {}, so = (said.file ? said.words : page.written) ?? '';  // the code itself is in the code panel
+    if (said.file) ctx.write(said.file);
+    written.hidden = !working || !so;
+    if (written.textContent !== so) {
       const end = written.scrollHeight - written.scrollTop - written.clientHeight < 24;  // someone who scrolled up is reading
-      written.textContent = page.written ?? '';
+      written.textContent = so;
       if (end) written.scrollTop = written.scrollHeight;
     }
     asked.hidden = !page.asked;
@@ -130,7 +141,8 @@ export function asking(ctx) {
     text.textContent = says || page.problem || [
       answer?.text,
       failed ? `It still doesn’t work after ${answer.tries} tries, so it can’t be used. Say it in another way, or ask for less at a time.` : '',
-      used ? waiting ? 'In the model, building it…' : issues.length ? 'In the model, but the build says:' : keys('In the model, built and checked. ⌘Z takes it out again.') : list.length && !failed ? 'It compiles. Look at the code, then use it.' : '',
+      used ? waiting ? 'In the model, building it…' : issues.length ? 'In the model, but the build says:' : keys('In the model, built and checked. ⌘Z takes it out again.') : list.length && !failed ? !page.preview ? 'It compiles. Look at the code, then use it.' : page.preview.state === 'building' ? 'It compiles. Building the part…'
+        : page.preview.state === 'failed' ? `The part can’t be shown: ${page.preview.problems[0]}` : page.preview.problems.length ? 'It builds, but:' : 'It builds without problems. Use it, or ask for a change.' : '',
     ].filter(Boolean).join('\n\n');
     text.hidden = !text.textContent;
     same(files, used ? '' : JSON.stringify([page.id, shown, list.map(f => f.name)]), () => used ? [] : list.map(f => {
@@ -139,9 +151,13 @@ export function asking(ctx) {
       button.setAttribute('aria-pressed', f.name === shown);
       return element('li', {}, button);
     }));
-    const lines = failed ? answer.problems : issues;
+    const lines = failed ? answer.problems : used ? issues : page.preview?.state === 'shown' ? page.preview.problems : [];
     same(wrong, JSON.stringify(lines), () => lines.map(l => element('li', { className: 'bad', textContent: l })));
     use.hidden = working || !!used || !answer?.edits.length;
+    look.hidden = use.hidden || page.preview?.state !== 'shown';
+    look.textContent = ctx.looking() ? 'Show mine' : 'Preview';
+    look.classList.toggle('primary', !ctx.looking());
+    use.classList.toggle('primary', look.hidden || ctx.looking());
     fix.hidden = working || !issues.length;
     stop.hidden = !working;
     clear.hidden = working || !page.asked;
@@ -154,7 +170,12 @@ export function asking(ctx) {
     draw();
   }
 
-  let turn = 0;
+  let turn = 0, wanted = false;  // the part, once it's built
+  look.onclick = () => {
+    if (ctx.looking()) return ctx.away();
+    wanted = true;
+    load();
+  };
   async function load() {
     const mine = ++turn;
     const reply = await fetch('/ask').catch(() => undefined);
@@ -171,12 +192,19 @@ export function asking(ctx) {
     drawKey();
     if (page.answer && seen !== page.id) {
       seen = page.id;
+      wanted = !first;  // it's shown by itself
       if (ctx.taken(page.id)) used = { id: page.id, built: true };
       else if (!first && page.answer.files.length) open(page.answer.files.find(f => f.kind === 'new') ?? page.answer.files[0]);  // after a reload it waits for a click
     }
+    if (working && !page.step && !page.answer?.files.length) ctx.hide();  // nothing came of what was being written
     if (working && page.problem && !words.value) words.value = page.asked;  // to send it again
+    if (wanted && page.preview?.state === 'shown') {
+      wanted = false;
+      if (!used) ctx.look(page.preview).catch(() => { says = "The part couldn't be loaded"; draw(); });
+    }
     draw();
-    if (page.step) setTimeout(load, 700);
+    if (page.preview?.state === 'building') setTimeout(load, 250);
+    if (page.step) setTimeout(load, page.written ? 250 : 700);
   }
 
   async function request(prompt) {
@@ -190,6 +218,7 @@ export function asking(ctx) {
       says = reply?.ok ? '' : reply ? await reply.text() : "The builder isn't running";
       if (!says) {
         used = shown = undefined;
+        wanted = false;
         ctx.hide();
         words.value = '';
       }
@@ -223,6 +252,8 @@ export function asking(ctx) {
 
   load();
   return {
+    looked: () => draw(),
+    busy() { wanted = false; },  // someone changes their own model meanwhile
     state(state) {
       model = state;
       // a build of the new code: another report than before, or an error, once nothing is under way

@@ -444,9 +444,9 @@ main > #toggle-side { position: absolute; z-index: 3; top: 10px; left: 10px; mar
 .alone[aria-pressed=false]:hover:enabled { color: var(--text); background: light-dark(#e4e4e7, #3f3f46); }
 .alone svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .alone .dot { fill: currentColor; stroke: none; }
-#isolated { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; padding: 5px 5px 5px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); backdrop-filter: blur(14px); box-shadow: var(--shadow); font-size: 12.5px; font-weight: 500; }
-#isolated[hidden] { display: none; }
-#isolated button { height: 28px; border-radius: 999px; }
+#isolated, #suggested { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; padding: 5px 5px 5px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); backdrop-filter: blur(14px); box-shadow: var(--shadow); font-size: 12.5px; font-weight: 500; }
+#isolated[hidden], #suggested[hidden] { display: none; }
+#isolated button, #suggested button { height: 28px; border-radius: 999px; }
 #size-filter { display: flex; align-items: center; gap: 8px; margin: -4px -18px 0; padding: 8px 18px; border-bottom: 1px solid var(--line); background: var(--accent-soft); font-size: 12px; color: var(--accent); }
 #size-filter[hidden] { display: none; }
 #size-filter span { flex: 1; }
@@ -479,6 +479,8 @@ main > #toggle-side { position: absolute; z-index: 3; top: 10px; left: 10px; mar
 #see-through input { flex: 1; min-width: 60px; }
 #instant-badge { position: absolute; z-index: 1; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: baseline; padding: 6px 14px; border: 1px dashed #d97706; border-radius: 999px; background: var(--panel); backdrop-filter: blur(14px); box-shadow: var(--shadow); font-size: 12.5px; white-space: nowrap; cursor: help; }
 #instant-badge[hidden] { display: none; }
+#suggested { border-color: var(--tint); white-space: nowrap; }
+main:has(#suggested:not([hidden])) :is(#layers, #shapes, #influence, #model) { opacity: .4; pointer-events: none; } /* they are the model's own */
 #isolated:not([hidden]) ~ #instant-badge { bottom: 58px; }
 #instant-badge b { font-weight: 600; color: #d97706; }
 #instant-badge span { color: var(--dim); }
