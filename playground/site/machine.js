@@ -38,8 +38,8 @@ export async function deleteOthers(kept) {
 }
 
 // A machine for one visitor with an example open, once the model is there. Their Swift code runs on it, so it has no way
-// out to the internet, no secrets, and it's gone after ten minutes
-export async function start(snapshotId, example) {
+// out to the internet, no secrets, and it's gone after ten minutes. visitor: who it is counted for, see limits.js
+export async function start(snapshotId, example, visitor) {
   const began = Date.now();
   const sandbox = await Sandbox.create({
     source: { type: 'snapshot', snapshotId },
