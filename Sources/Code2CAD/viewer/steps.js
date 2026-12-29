@@ -1,5 +1,5 @@
-// What a part's code does, step by step, in the order of the code: a list to read. Pointing at a step marks its code, a click goes
-// there. The server reads the steps (Code2CADCore's CodeSteps), also from code that is typed and not saved yet.
+// What a part's code does, step by step, in the order of the code: a list to read, folded out under the part's row in the list of
+// parts, one part at a time. Pointing at a step marks its code, a click goes there. The server reads the steps (Code2CADCore's CodeSteps), also from code that is typed and not saved yet.
 
 const icons = {
   shape: '<path d="M8 1.8 13.6 5v6L8 14.2 2.4 11V5zM2.4 5 8 8.2 13.6 5M8 8.2v6"/>',
@@ -16,9 +16,10 @@ const svg = (paths, name = '') => `<svg viewBox="0 0 16 16" class="${name}" aria
 const chevron = svg('<path d="M6 3.5 10.5 8 6 12.5"/>');
 const element = (tag, props, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
 
-// ctx: { box, source: the painted code, post, typed(): { file: text }, text(file), shown(): the file shown, look(file, line) }
+// ctx: { rows(): [{ label, row }] of the parts, source: the painted code, post, typed(): { file: text }, text(file), shown(): the file shown, look(file, line) }
 export function stepping(ctx) {
-  let parts = [], open, turn = 0;  // open: the part whose steps are shown
+  let parts = [], open, turn = 0;  // open: the part whose steps are shown, at first none
+  let list;  // their element
   let chosen, pointed, caretAt;  // paths of steps, such as "Bin/3/0"
   const folds = new Map();  // path: open or not, for those turned by hand
   const byPath = new Map();  // path: { step, row }
@@ -29,11 +30,8 @@ export function stepping(ctx) {
     const now = reply?.ok ? await reply.json() : undefined;
     if (!now || mine !== turn || JSON.stringify(now) === JSON.stringify(parts)) return;
     parts = now;
-    if (!parts.some(p => p.label === open)) open = parts[0]?.label;
     draw();
   }
-
-  const isOpen = path => folds.get(path) ?? path.split('/').length === 2;  // at first what is right in the part's own steps
 
   function rowOf(step, path) {
     const name = element('b', { textContent: step.title });
@@ -49,24 +47,35 @@ export function stepping(ctx) {
     const inner = listOf(step.steps, path), fold = element('button', { type: 'button', className: 'fold', innerHTML: chevron });
     const set = on => { inner.hidden = !on; fold.setAttribute('aria-expanded', on); fold.ariaLabel = fold.title = `${on ? 'Fold' : 'Unfold'} ${step.title}`; };
     fold.onclick = () => { folds.set(path, inner.hidden); set(inner.hidden); };
-    set(isOpen(path));
+    set(folds.get(path) ?? false);  // at first folded, for a short list that leaves the model in sight
     item.append(fold, row, inner);
     return item;
   }
   const listOf = (steps, path) => element('ol', {}, ...steps.map((s, i) => rowOf(s, `${path}/${i}`)));
 
+  // an arrow in each part's row, and the steps after the open one's
   function draw() {
+    const top = list?.dataset.part === open ? list?.scrollTop : 0;
     byPath.clear();
-    ctx.box.replaceChildren(...parts.map(part => {
-      const section = element('section', {}), on = part.label === open;
-      const head = element('button', { type: 'button', className: 'step-part', innerHTML: chevron, onclick: () => { open = on ? undefined : part.label; draw(); } }, part.label);
-      head.setAttribute('aria-expanded', on);
-      section.append(head);
-      if (on) section.append(listOf(part.steps, part.label));
-      return section;
-    }), ...(parts.length ? [] : [element('p', { textContent: "No steps to show: they are read from a part's struct with a body" })]));
+    list?.remove();
+    list = undefined;
+    for (const { label, row } of ctx.rows()) {
+      const part = parts.find(p => p.label === label), on = !!part && label === open;
+      let arrow = row.querySelector('.steps-fold');
+      if (!arrow) row.prepend(arrow = element('button', { type: 'button', className: 'steps-fold', innerHTML: chevron }));
+      arrow.disabled = !part;  // its place stays, so the names are level
+      arrow.setAttribute('aria-expanded', on);
+      arrow.ariaLabel = arrow.title = `${on ? 'Hide' : 'Show'} the steps of ${label}`;
+      arrow.onclick = () => { open = on ? undefined : label; chosen = pointed = undefined; draw(); show(); };
+      if (!on) continue;
+      list = element('div', { className: 'steps' }, listOf(part.steps, label));
+      list.dataset.part = label;
+      row.after(list);
+      list.scrollTop = top;
+    }
     mark();
   }
+  const show = () => list?.scrollIntoView({ block: 'nearest' });
 
   // ---- in the code
 
@@ -122,23 +131,25 @@ export function stepping(ctx) {
   });
 
   return {
-    refresh,
-    // a part clicked on the model, or none
+    refresh, draw,
+    // a part was selected: its steps take the place of another's, but don't open by themselves
     part(label) {
-      if (label === undefined || label === open || !parts.some(p => p.label === label)) return;
+      if (!open || label === open || !parts.some(p => p.label === label)) return;
       open = label;
       chosen = undefined;
       draw();
     },
-    // the line that made the surface clicked on the model
-    line(file, line) {
-      const path = smallest(s => s.file === file && s.line === line) ?? smallest(s => s.file === file && s.line <= line && line < s.line + (ctx.text(file) ?? '').slice(s.from, s.to).split('\n').length);
-      chosen = path;
-      if (!path) return mark();
-      const names = path.split('/');
+    // the line that made the surface clicked on the model, in this part
+    line(file, line, label) {
+      if (!parts.some(p => p.label === label)) return;
+      if (open !== label) { open = label; draw(); }
+      const lines = s => ctx.text(file).slice(s.from, s.to).split('\n').length;
+      chosen = smallest(s => s.file === file && s.line === line) ?? smallest(s => s.file === file && s.line <= line && line < s.line + lines(s));
+      const names = chosen?.split('/') ?? [];
       for (let n = 2; n < names.length; n++) folds.set(names.slice(0, n).join('/'), true);
       draw();
-      byPath.get(path).row.scrollIntoView({ block: 'nearest' });
+      show();
+      byPath.get(chosen)?.row.scrollIntoView({ block: 'nearest' });
     },
   };
 }

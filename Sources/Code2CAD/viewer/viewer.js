@@ -693,7 +693,7 @@ const maker = madeBy({
   main: document.querySelector('main'), redraw, post: (...a) => post(...a), sizes: () => current(), names: () => sizeNames,
   line: (file, n) => drafts.has(file) ? undefined : code.get(file)?.split('\n')[n - 1],
   inside, showInside,
-  look(file, n) { const text = code.get(file)?.split('\n')[n - 1]; if (text !== undefined) { toggleCode(true); showCode(file, text.trim(), n - 1); codeSteps.line(file, n); } },
+  look(file, n) { const text = code.get(file)?.split('\n')[n - 1]; if (text !== undefined) { toggleCode(true); showCode(file, text.trim(), n - 1); codeSteps.line(file, n, pieces.find(p => p.name === selected)?.group.label); } },
 });
 
 // chamfers, roundings and hollows made by clicking the model: the call is written in the code of the part, one step of the undo history (see bevel.js)
@@ -766,9 +766,9 @@ const asker = askPanel({
   use: (id, edits, file) => useAnswer(id, edits, file), taken: id => history.undo.some(step => step.asked === id),
 });
 
-// the steps of a part's code, in its order (see steps.js)
+// the steps of a part's code, in its order, folded out under its row in the list of parts (see steps.js)
 const codeSteps = stepping({
-  box: $('side-steps'), source: $('source'), post: (...a) => post(...a),
+  rows: () => groups.filter(g => g.row), source: $('source'), post: (...a) => post(...a),
   typed: () => Object.fromEntries([...drafts].map(([file, draft]) => [file, draft.text])),
   text: file => drafts.get(file)?.text ?? code.get(file), shown: () => shownFile,
   look(file, n) { toggleCode(true); showCode(file, (drafts.get(file)?.text ?? code.get(file)).split('\n')[n - 1].trim(), n - 1); },
@@ -796,7 +796,6 @@ for (const b of document.querySelectorAll('#sides button')) {
   b.onclick = () => { localStorage.setItem('code2cad.side', b.dataset.side); showSide(b.dataset.side); };
 }
 if (localStorage.getItem('code2cad.side') === 'checks') showSide('checks');
-if (localStorage.getItem('code2cad.side') === 'steps') showSide('steps');
 
 // a dot on an icon while something behind it fails, as it may not be the one shown
 function markChecks() {
@@ -3149,6 +3148,7 @@ function makeLayers(report) {
     }
   }
   $('layers').replaceChildren(Object.assign(document.createElement('h2'), { textContent: 'Parts' }), rows, fadeRow, addButton);
+  codeSteps.draw();
   drawIsolation();
   // views along an axis name a cube face, the first is the home button, the rest stay buttons
   cubeLabels = ['Right', 'Left', 'Top', 'Bottom', 'Front', 'Back'];

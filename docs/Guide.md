@@ -413,7 +413,7 @@ a.notes += built.issues
 
 ### The steps of a part
 
-The list icon above the viewer's left panel shows **Steps**: what the code of a part does, in the order of the code, such as a box, a rounding, then a cut. Point at a step to mark its code, click it to go there. Steps in braces, or in a property such as `foot`, open under the step that uses them, and an `if` or a loop is one step. Clicking a surface of the model marks the step that made it. The list only reads the code, and follows it as you type. This is in the browser viewer only, the Mac app doesn't have it yet.
+The arrow beside a part in the list of parts folds out its steps: what its code does, in the order of the code, such as a box, a rounding, then a cut. Point at a step to mark its code, click it to go there. Steps in braces, or in a property such as `foot`, open under the step that uses them, and an `if` or a loop is one step. Clicking a surface of the model opens its part and marks the step that made it. One part is open at a time. The list only reads the code, and follows it as you type. This is in the browser viewer only, the Mac app doesn't have it yet.
 
 ### Picking edges in the viewer
 
