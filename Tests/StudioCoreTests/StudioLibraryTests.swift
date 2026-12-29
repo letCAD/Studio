@@ -26,7 +26,32 @@ import Testing
             let package = try String(contentsOf: project.harness.appendingPathComponent("Package.swift"), encoding: .utf8)
             #expect(!package.contains(".package("))
             #expect(package.contains(studio.appendingPathComponent(".build/release/Modules").path))  // where Swift before 6.4 puts them
+            #expect(!package.contains("-module-cache-path"))  // Studio's .build isn't there to write in
             #expect(package.contains("-lStudioLibrary") && package.contains(studio.appendingPathComponent(".build/release").path))
+        }
+    }
+
+    // what Swift keeps of the modules, which a Studio before kept in each project
+    @Test func projectsShareWhatSwiftKeeps() throws {
+        guard StudioLibrary.canShare else { return }
+        try inFolder { folder in
+            let studio = folder.appendingPathComponent("studio")
+            try write("", ".build/studio-library.txt", in: studio)
+            for name in ["cube", "gear"] {
+                let root = folder.appendingPathComponent(name)
+                try write("// swift-tools-version: 6.1\nimport PackageDescription\nlet package = Package(name: \"\(name)\", targets: [.target(name: \"\(name)\")])\n", "Package.swift", in: root)
+                try write("import LetCAD\n\nstruct Part: Solid {\n    var body: some Solid { Box(20) }\n}\n", "Sources/\(name)/Part.swift", in: root)
+                let project = Project(root: root, folder: root, sources: root.appendingPathComponent("Sources/\(name)"), module: name)
+                // as Swift 6.4 leaves it
+                let build = project.harness.appendingPathComponent(".build"), files = FileManager.default
+                try files.createDirectory(at: build.appendingPathComponent("out/Products/Debug"), withIntermediateDirectories: true)
+                try files.createSymbolicLink(atPath: build.appendingPathComponent("debug").path, withDestinationPath: "out/Products/Debug")
+                _ = try writeHarness(project, code2cad: studio)
+                let package = try String(contentsOf: project.harness.appendingPathComponent("Package.swift"), encoding: .utf8)
+                #expect(package.contains("\"-module-cache-path\", \"\(studio.appendingPathComponent(".build/project-modules").resolvingSymlinksInPath().path)\""))
+                #expect(try files.contentsOfDirectory(atPath: build.path) == [])  // nor the link, which Swift wouldn't replace
+                #expect(StudioLibrary(studio).compiling(project.runnerName, of: project)[1].contains("--build-system native"))
+            }
         }
     }
 
