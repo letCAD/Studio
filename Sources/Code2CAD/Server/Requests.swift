@@ -69,13 +69,6 @@ struct Requests {
             "POST /simulation/install": .now(install),
             "POST /simulation/install/stop": .now(stopInstalling),
 
-            "GET /ask": .later(askPage),
-            "POST /ask": .now(ask),
-            "POST /ask/stop": .now(stopAsking),
-            "POST /ask/clear": .now(clearAsking),
-            "POST /ask/settings": .later(askSettings),
-            "GET /ask/models": .later(askModels),
-
             "GET /folders": .now(folders),
             "GET /file": .now(file),
             "GET /recent": .now(recent),
@@ -84,6 +77,18 @@ struct Requests {
             "POST /open/start": .now(openStart),
             "POST /open/choose": .later(chooseFolder),
             "POST /reveal": .now(reveal),
+        ]
+    }
+
+    // left out behind a site, see WebAddress. The page then shows no Ask
+    var askRoutes: [String: Route] {
+        [
+            "GET /ask": .later(askPage),
+            "POST /ask": .now(ask),
+            "POST /ask/stop": .now(stopAsking),
+            "POST /ask/clear": .now(clearAsking),
+            "POST /ask/settings": .later(askSettings),
+            "GET /ask/models": .later(askModels),
         ]
     }
 

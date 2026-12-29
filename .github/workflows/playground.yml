@@ -1,0 +1,45 @@
+# The machine of the online playground: makes its image, tries it, and publishes it unpacked in the release called
+# "playground", in a file named after the commit. Vercel makes the page from the same commit and takes that file, see
+# playground/site/build.js. So nothing here needs a key to Vercel
+name: Playground
+
+on:
+  push:
+    branches: ["playground-*"]
+  workflow_dispatch:
+
+concurrency:
+  group: playground-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  machine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      FILE: ${{ github.sha }}.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make it
+        run: |
+          docker build --platform linux/amd64 -f playground/Dockerfile -t letcad-playground .
+          docker export "$(docker create letcad-playground)" | pigz > "$FILE"
+          ls -lh "$FILE"
+
+      - name: Try it
+        run: playground/check.sh "$FILE"
+
+      # only the newest is used
+      - name: Publish
+        run: |
+          gh release view playground >/dev/null 2>&1 || gh release create playground --prerelease --title "The online playground's machine" \
+            --notes "The online playground takes this by itself. There is nothing to install here."
+          gh release upload playground "$FILE" --clobber
+          gh release view playground --json assets --jq '.assets[].name' | { grep -vxF "$FILE" || true; } |
+            while read -r old; do gh release delete-asset playground "$old" --yes; done
