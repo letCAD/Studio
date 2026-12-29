@@ -1,3 +1,4 @@
+import Code2CADCore
 import Foundation
 
 typealias Reply = @Sendable (Answer) -> Void
@@ -11,17 +12,18 @@ enum Route {
 // finds the function for a request, see `routes` in Requests.swift
 struct Router {
     private let routes: [String: Route]
-    private let hosts: [String]
+    private let address: WebAddress
     private let files: (Request) throws -> Answer
 
     // files: answers any other GET
-    init(_ routes: [String: Route], port: UInt16, files: @escaping (Request) throws -> Answer) {
-        (self.routes, self.files) = (routes, files)
-        hosts = ["localhost:\(port)", "127.0.0.1:\(port)"]
+    init(_ routes: [String: Route], at address: WebAddress, files: @escaping (Request) throws -> Answer) {
+        (self.routes, self.address, self.files) = (routes, address, files)
     }
 
     func answer(_ request: Request, _ reply: @escaping Reply) {
-        guard isFromHere(request) else { return reply(.text("forbidden", status: 403)) }
+        guard !request.target.isEmpty, address.allows(host: request.headers["host"], origin: request.headers["origin"]) else {
+            return reply(.text("forbidden", status: 403))
+        }
         do {
             switch routes["\(request.method) \(request.path)"] {
             case .now(let answer): reply(try answer(request))
@@ -32,11 +34,5 @@ struct Router {
         } catch {
             reply(.refused(error))
         }
-    }
-
-    // other websites must not be able to reach the server through the browser
-    private func isFromHere(_ request: Request) -> Bool {
-        guard !request.target.isEmpty, hosts.contains(request.headers["host"] ?? "") else { return false }
-        return request.headers["origin"].map { hosts.map { "http://" + $0 }.contains($0) } ?? true
     }
 }

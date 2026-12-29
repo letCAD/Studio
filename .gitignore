@@ -4,3 +4,7 @@ out/
 .idea/
 .swiftpm/
 node_modules/
+playground/site/prepared.json
+playground/site/public/cube.png
+playground/site/.vercel/
+playground/site/package-lock.json
