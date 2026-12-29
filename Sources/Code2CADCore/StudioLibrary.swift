@@ -66,7 +66,8 @@ public struct StudioLibrary: Sendable {
     // for a shell, nothing when it's there already
     private var building: String {
         if isBuilt { return "" }
-        let mark = quoted(self.mark.path), part = quoted(self.mark.path + ".part")
+        // with the shell's number: another Studio may be building it too. Swift lets one wait for the other
+        let mark = quoted(self.mark.path), part = quoted(self.mark.path + ".part") + ".$$"
         // the formula for Homebrew sets STUDIO_SWIFT_FLAGS, as Swift has to build without its sandbox there
         // the parser is left out of a project's build, not of this package's, see Package.swift
         return "mkdir -p \(quoted(code2cad.path + "/.build")) && { echo \(quoted(madeWith)); date +%s; } > \(part) && env -u CODE2CAD_HARNESS swift build $STUDIO_SWIFT_FLAGS --package-path \(quoted(code2cad.path)) --configuration release --product \(Self.product) && \(linking) && mv \(part) \(mark) && "
@@ -76,7 +77,8 @@ public struct StudioLibrary: Sendable {
     private var linking: String {
         let source = code2cad.appendingPathComponent("Sources/Viewer/main.swift").path
         let flags = importing + ["-L", folder.path, "-l\(Self.product)", "-Xlinker", "-rpath", "-Xlinker", folder.path]
-        return "rm -f \(quoted(program.path)) && env -u CODE2CAD_HARNESS swiftc -swift-version 6 -o \(quoted(program.path)) \(quoted(source)) " + flags.map(quoted).joined(separator: " ")
+        let part = quoted(program.path + ".part") + ".$$"
+        return "env -u CODE2CAD_HARNESS swiftc -swift-version 6 -o \(part) \(quoted(source)) " + flags.map(quoted).joined(separator: " ") + " && mv -f \(part) \(quoted(program.path))"
     }
 
     // what builds the library when it has to be, then this program of the project. Stopped, it lets the library finish

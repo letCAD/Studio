@@ -57,16 +57,15 @@ public actor SourceKit {
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
-        stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            guard let self else { return }
-            Task { await self.received(data) }
-        }
         process.terminationHandler = { [weak self] _ in
             guard let self else { return }
             Task { await self.stopped() }
         }
         do { try process.run() } catch { return false }
+        reading(stdout) { [weak self] data in
+            guard let self else { return }
+            Task { await self.received(data) }
+        }
         self.process = process
         input = stdin.fileHandleForWriting
         let capabilities: [String: Any] = [

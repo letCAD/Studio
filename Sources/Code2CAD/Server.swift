@@ -1228,15 +1228,12 @@ final class Server<D: Design>: @unchecked Sendable {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        output.fileHandleForReading.readabilityHandler = { [self] handle in
-            let data = handle.availableData
-            queue.async { self.sketched(data, live, turn) }
-        }
         process.terminationHandler = { [self] _ in
             queue.async { if self.sketchers[live]?.turn == turn { self.stopSketcher(live) } }
         }
         do {
             try process.run()
+            reading(output) { [self] data in queue.async { self.sketched(data, live, turn) } }
             sketchers[live] = Sketcher(turn: turn, process: process, input: input.fileHandleForWriting)
         } catch {
             sketchers[live] = nil
@@ -1275,7 +1272,6 @@ final class Server<D: Design>: @unchecked Sendable {
     private func stopSketcher(_ live: Bool) {
         guard let old = sketchers[live] else { return }
         sketchers[live] = nil
-        (old.process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
         try? old.input.close()
         if old.process.isRunning { old.process.terminate() }
         for w in old.waiting { send(w.connection, 503, "text/plain", Data("no preview".utf8)) }
@@ -1306,16 +1302,13 @@ final class Server<D: Design>: @unchecked Sendable {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        output.fileHandleForReading.readabilityHandler = { [self] handle in
-            let data = handle.availableData
-            queue.async { self.picked(data, turn) }
-        }
         process.terminationHandler = { [self] _ in
             // its last line can still be on its way
             queue.asyncAfter(deadline: .now() + 0.5) { if self.picker?.turn == turn { self.stopPicking(500) } }
         }
         do {
             try process.run()
+            reading(output) { [self] data in queue.async { self.picked(data, turn) } }
             picker = (turn, process, connection, Data())
             try input.fileHandleForWriting.write(contentsOf: lines)
             try input.fileHandleForWriting.close()
@@ -1325,20 +1318,18 @@ final class Server<D: Design>: @unchecked Sendable {
     }
 
     private func picked(_ data: Data, _ turn: Int) {
-        guard picker?.turn == turn, let process = picker?.process, !data.isEmpty else { return }
+        guard picker?.turn == turn, !data.isEmpty else { return }
         picker?.output.append(data)
         let mark = Data("PICK\t".utf8)
         guard let output = picker?.output, let start = output.range(of: mark), let end = output[start.upperBound...].firstIndex(of: 0x0a),
               let connection = picker?.connection else { return }
         picker = nil
-        (process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
         send(connection, 200, "application/json", Data(output[start.upperBound..<end]))
     }
 
     private func stopPicking(_ status: Int) {
         guard let old = picker else { return }
         picker = nil
-        (old.process.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
         if old.process.isRunning { old.process.terminate() }
         send(old.connection, status, "text/plain", Data((status == 409 ? "stopped" : "the program stopped without an answer").utf8))
     }
