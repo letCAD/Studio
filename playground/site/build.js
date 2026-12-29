@@ -1,5 +1,5 @@
-// Vercel runs this for each deployment: takes what GitHub made for the same commit, tries it, and writes in prepared.json
-// which snapshot the button starts
+// Vercel runs this for each deployment: takes what `make playground` published for the same commit, tries it, and
+// writes in prepared.json which snapshot the button starts
 import { copyFileSync, writeFileSync } from 'node:fs';
 import { deleteOthers, prepare, start, until } from './machine.js';
 
@@ -16,9 +16,9 @@ if (VERCEL_ENV !== 'preview') {
 }
 
 const archive = `https://github.com/${VERCEL_GIT_REPO_OWNER}/${VERCEL_GIT_REPO_SLUG}/releases/download/playground/${VERCEL_GIT_COMMIT_SHA}.tar.gz`;
-console.log(`Waiting for GitHub to make ${archive}`);
+console.log(`Waiting for ${archive}`);
 for (const end = Date.now() + 25 * 60_000; !(await fetch(archive, { method: 'HEAD' })).ok; await new Promise((done) => setTimeout(done, 15_000))) {
-  if (Date.now() > end) throw new Error('GitHub has not made it, see the Playground workflow');
+  if (Date.now() > end) throw new Error('It is not there: run make playground on this commit, then deploy again');
 }
 
 let began = Date.now();

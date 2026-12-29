@@ -3,11 +3,15 @@ import { Sandbox, Snapshot } from '@vercel/sandbox';
 
 const port = 8787;
 export const minutes = 10;
+// The machine is for arm64, which a Mac makes without emulating. Vercel has that in this region only
+const region = 'iad1';
 
-// Unpacks what GitHub made of the image (playground.yml) on a plain machine, and answers with the snapshot of it
+// Unpacks what `make playground` made of the image on a plain machine, and answers with the snapshot of it
 export async function prepare(archive) {
   const sandbox = await Sandbox.create({
     image: 'vcr.vercel.com/vercel/sandbox/ubuntu:latest',
+    architecture: 'arm64',
+    region,
     resources: { vcpus: 2 },
     timeout: 20 * 60_000,
     persistent: false,
@@ -39,6 +43,7 @@ export async function start(snapshotId) {
   const began = Date.now();
   const sandbox = await Sandbox.create({
     source: { type: 'snapshot', snapshotId },
+    region,
     ports: [port],
     resources: { vcpus: 2 },
     networkPolicy: 'deny-all',

@@ -15,20 +15,25 @@ answers on `localhost` only. With it Studio has no Ask, so no visitor's API key 
 
 ## How it gets on Vercel
 
-Vercel is connected to this repository, with `playground/site` as the project's root directory. After a push to a branch
-called `playground-…`:
+Vercel is connected to this repository, with `playground/site` as the project's root directory. On a branch called
+`playground-…`, after a commit:
 
-1. GitHub makes the machine, tries it, and publishes it in the release called `playground` (`.github/workflows/playground.yml`)
-2. Vercel waits for that, unpacks it in a sandbox, keeps a snapshot, and starts one to try it
+1. `make playground` makes the machine on your computer, and publishes it in the release called `playground`, in a file
+   named after the commit. It needs Apple's [container](https://github.com/apple/container/releases), and `gh`, signed in. The
+   machine is for arm64, as a Mac is, so nothing is emulated
+2. Push. Vercel takes the file of that commit, unpacks it in a sandbox, keeps a snapshot, and starts one to try it. If you
+   push first, it waits 25 minutes for the file
 3. The branch has its own address, which only the owner of the Vercel project can open
+
+Each push needs the file of its last commit, also when only the page changed.
 
 `main` has the public address, where the button starts nothing as long as this is a trial (`build.js`). Other branches
 are not deployed.
 
-To try the machine here:
+To try the machine yourself, with Docker on Linux for arm64:
 
 ```bash
-docker build --platform linux/amd64 -f playground/Dockerfile -t letcad-playground .
+docker build --platform linux/arm64 -f playground/Dockerfile -t letcad-playground .
 docker export "$(docker create letcad-playground)" | gzip > machine.tar.gz
 playground/check.sh machine.tar.gz
 ```

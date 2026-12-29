@@ -6,7 +6,7 @@ APP = .build/code2CAD.app
 APPLICATIONS ?= $(HOME)/Applications
 LAUNCHER = $(APPLICATIONS)/letCAD Studio.app
 
-.PHONY: install publish-examples example-pictures uninstall launcher app simulation-tools gmsh-tool calculix-tool
+.PHONY: install publish-examples playground example-pictures uninstall launcher app simulation-tools gmsh-tool calculix-tool
 
 install:
 	swift build --configuration release --product c2c
@@ -28,6 +28,25 @@ publish-examples:
 	gh release view examples --repo letCAD/Studio >/dev/null 2>&1 || gh release create examples --repo letCAD/Studio --prerelease --title "Examples, ready to open" --notes "Studio downloads the one for its version by itself. There is nothing to install here."
 	gh release upload examples "$$(ls -t $(READY)/*.tar.xz | head -n 1)" --clobber --repo letCAD/Studio
 	.build/release/c2c fetch-examples
+
+# Makes the machine of the online playground and publishes it, in a file named after the commit: Vercel takes the one of the
+# commit it deploys, see playground/README.md. So commit, make this, then push. It is for arm64, as a Mac is. It needs Apple's
+# `container`, from https://github.com/apple/container/releases, and `gh`, signed in with access to the repository. Only the
+# newest is used, so the older ones are deleted
+MACHINE = .build/$(shell git rev-parse HEAD).tar.gz
+playground:
+	@test -z "$$(git status --porcelain -- Package.swift Package.resolved Sources Tests Examples/cube playground)" || { echo "Commit your changes first: the machine is named after the commit"; exit 1; }
+	mkdir -p .build
+	container system start
+	container builder stop  # one that runs keeps its size, 2 GB at first, which is too little for Swift
+	container build --cpus 8 --memory 8G --platform linux/arm64 -f playground/Dockerfile -t letcad-playground .
+# not with `container export`: unpacked, its folders would be newer than what is compiled, and Studio would compile it again
+	container run --rm --cpus 4 --platform linux/arm64 letcad-playground tar cz --one-file-system -C / . > $(MACHINE)
+	gh release view playground --repo letCAD/Studio >/dev/null 2>&1 || gh release create playground --repo letCAD/Studio --prerelease --title "The online playground's machine" --notes "The online playground takes this by itself. There is nothing to install here."
+	gh release upload playground $(MACHINE) --clobber --repo letCAD/Studio
+	gh release view playground --repo letCAD/Studio --json assets --jq '.assets[].name' | { grep -vxF "$(notdir $(MACHINE))" || true; } | \
+	  while read -r old; do gh release delete-asset playground "$$old" --yes --repo letCAD/Studio; done
+	rm -f $(MACHINE)
 
 # the examples' pictures on the start page, after one is added or looks different: all, or one with EXAMPLE=cube
 example-pictures:
