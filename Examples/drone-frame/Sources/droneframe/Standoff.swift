@@ -10,6 +10,6 @@ struct Standoff: Solid {
     var body: some Solid {
         Cylinder(d: 5, h: height)
             .chamfer(0.4)
-            .subtracting { Hole.tap(Layout.screw, depth: height + 1).offset(z: height) }
+            .hole(Layout.screw.tapDrill, on: .top)
     }
 }

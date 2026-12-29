@@ -80,7 +80,7 @@ struct Wrist: Solid {
 
         Cylinder(d: 63, h: thickness)
             .fillet(1)
-            .subtracting { Hole.counterbore(.m6, depth: thickness + 1).at(Pattern.circle(4, d: 50, startingAt: 45)).offset(z: thickness) }
+            .hole(.m6, on: .top, at: .circle(4, d: 50, startingAt: 45), head: .socket)
             .placed(on: Plane(at: [0, thickness + 0.2, 0], facing: .front))
             .adding {
                 Box(width, sticksOut + 1, shelf)

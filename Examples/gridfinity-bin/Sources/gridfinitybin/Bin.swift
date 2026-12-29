@@ -29,11 +29,7 @@ struct Bin: Solid {
         Box(width, depth, height + lip - base)
             .fillet(corner, edges: .vertical)
             .offset(z: base)
-            .adding {
-                foot
-                    .at(Pattern.row(columns, spacing: cell))
-                    .at(Pattern.row(rows, spacing: cell, along: .y))
-            }
+            .adding { foot.at(Pattern.grid(columns, rows, spacing: cell)) }
             .subtracting {
                 room.offset(z: unit)
                 profile(width, depth, toe: 0.7, slope: 1.9).offset(z: height)  // the bin on top stands in it
@@ -49,17 +45,14 @@ struct Bin: Solid {
 
     // Gridfinity's outline from the side: out at 45°, straight up, and out again.
     func profile(_ width: Double, _ depth: Double, toe: Double, slope: Double) -> some Solid {
-        let step = toe + 1.8
-
-        return Box(width - 2 * slope, depth - 2 * slope, step + 1)
-            .fillet(corner - slope, edges: .vertical)
-            .chamfer(toe, edges: .bottom)
-            .adding {
-                Box(width, depth, slope + 2)
-                    .fillet(corner, edges: .vertical)
-                    .chamfer(slope, edges: .bottom)
-                    .offset(z: step)
-            }
+        Stack(.up) {
+            Box(width - 2 * slope, depth - 2 * slope, toe + 1.8)
+                .fillet(corner - slope, edges: .vertical)
+                .chamfer(toe, edges: .bottom)
+            Box(width, depth, slope + 2)
+                .fillet(corner, edges: .vertical)
+                .chamfer(slope, edges: .bottom)
+        }
     }
 
     // Closes in at 45° under the lip, so it prints without supports.
@@ -68,17 +61,16 @@ struct Bin: Solid {
         let neck = 1.2
         let top = height - unit - neck
 
-        return Box(inside, depth - 2 * wall, top)
-            .fillet(corner - wall, edges: .vertical)
-            .chamfer(rim - wall, edges: .top)
-            .subtracting {
-                Box(wall, depth, top)
-                    .at(Pattern.row(compartments - 1, spacing: (inside + wall) / compartments))
-            }
-            .adding {
-                Box(width - 2 * rim, depth - 2 * rim, neck + 1)
-                    .fillet(corner - rim, edges: .vertical)
-                    .offset(z: top)
-            }
+        return Stack(.up) {
+            Box(inside, depth - 2 * wall, top)
+                .fillet(corner - wall, edges: .vertical)
+                .chamfer(rim - wall, edges: .top)
+                .subtracting {
+                    Box(wall, depth, top)
+                        .at(Pattern.row(compartments - 1, spacing: (inside + wall) / compartments))
+                }
+            Box(width - 2 * rim, depth - 2 * rim, neck + 1)
+                .fillet(corner - rim, edges: .vertical)
+        }
     }
 }

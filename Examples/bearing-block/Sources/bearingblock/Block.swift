@@ -28,11 +28,7 @@ struct Block: Solid {
             .extruded(h: depth, both: true)
             .placed(on: Plane(facing: .front))
             .chamfer(0.6, edges: [.front, .back])
-            .subtracting {
-                Bearing(bearing).seat(fit: fit, through: shoulder + 1).placed(on: front)
-                Hole.clearance(screw, depth: thickness + 1)
-                    .at(Pattern.row(2, spacing: screwSpacing))
-                    .offset(z: thickness)
-            }
+            .subtracting { Bearing(bearing).seat(fit: fit, through: shoulder + 1).placed(on: front) }
+            .hole(screw, on: .bottom, at: .row(2, spacing: screwSpacing))
     }
 }

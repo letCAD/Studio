@@ -1,4 +1,4 @@
-import Parts
+import LetCAD
 
 // The chipboard with its cam lock.
 struct Panel: Solid {
@@ -10,7 +10,7 @@ struct Panel: Solid {
 
     var body: some Solid {
         Box(40, 40, thickness)
-            .subtracting { Hole.drilled(d: hole, depth: 12).offset(z: thickness) }
+            .hole(hole, on: .top, depth: 12)
         // the cam, with its slot
         Cylinder(d: hole - 0.5, h: 12 - depth)
             .cut(on: .top, depth: 1.5) { Rectangle(hole * 0.6, 1.2) }

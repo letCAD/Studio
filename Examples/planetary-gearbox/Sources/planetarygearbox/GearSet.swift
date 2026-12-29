@@ -102,13 +102,11 @@ struct Planet: Solid {
     let gears: GearSet
 
     var body: some Solid {
-        let outer = gears.bearing.dimensions.outer, bottom = gears.bearingAt
+        let bearing = Bearing(gears.bearing)
 
         Teeth(count: gears.planet, module: gears.module, play: gears.play, inside: false).outline
+            .subtracting { Circle(d: bearing.outer - 2 * shoulder) }
             .extruded(h: gears.width)
-            .subtracting {
-                Cylinder(d: outer - 2 * shoulder, h: gears.width + 2).offset(z: -1)
-                Cylinder(d: outer + 0.1, h: gears.width).offset(z: bottom)
-            }
+            .subtracting { bearing.seat(depth: gears.width - gears.bearingAt).offset(z: gears.width) }
     }
 }

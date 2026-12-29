@@ -22,17 +22,12 @@ struct ToyBrick: Solid {
         Box(studs * pitch - 2 * gap, rows * pitch - 2 * gap, height)
             .hollow(wall: wall - play, open: .bottom)
             .adding {
-                grid(studs, rows) { Cylinder(d: stud, h: studHeight).offset(z: height) }
-                grid(studs - 1, rows - 1) {
-                    Cylinder(d: tube - 2 * play, h: height - wall / 2)
-                        .subtracting { Cylinder(d: stud, h: height - wall) }
-                }
+                Cylinder(d: stud, h: studHeight)
+                    .at(Pattern.grid(studs, rows, spacing: pitch))
+                    .offset(z: height)
+                Cylinder(d: tube - 2 * play, h: height - wall / 2)
+                    .subtracting { Cylinder(d: stud, h: height - wall) }
+                    .at(Pattern.grid(studs - 1, rows - 1, spacing: pitch))
             }
-    }
-
-    func grid(_ columns: Int, _ rows: Int, _ solid: () -> some Solid) -> some Solid {
-        solid()
-            .at(Pattern.row(columns, spacing: pitch))
-            .at(Pattern.row(rows, spacing: pitch, along: .y))
     }
 }

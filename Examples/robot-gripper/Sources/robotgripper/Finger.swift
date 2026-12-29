@@ -86,5 +86,4 @@ struct Pad: Solid {
         let half = opening / 2
         return half < notch ? (half + notch) * 2.0.squareRoot() : 2 * (half * half + notch * notch).squareRoot()
     }
-    func holds(_ opening: Double) -> Double { Self.holds(opening) }
 }

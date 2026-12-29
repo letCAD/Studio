@@ -13,9 +13,6 @@ struct Lid: Solid {
     var body: some Solid {
         Box(width, depth, thickness)
             .fillet(3, edges: .vertical)
-            .subtracting {
-                Hole.counterbore(screw, depth: thickness, head: .button)
-                    .at(holes).offset(z: thickness)
-            }
+            .hole(screw, on: .top, at: holes, head: .button)
     }
 }

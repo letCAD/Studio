@@ -27,19 +27,23 @@ struct RobotGripper: Assembly {
         let coverAt = armsAt + links.thickness + links.gap
         let coverTop = coverAt + cover.thickness
 
-        // what moves, drawn on the right and mirrored for the left
+        // what moves
+        let tip = links.gear + links.swing
         for side in ["left", "right"] {
-            let isLeft = side == "left"
-            let tip = links.gear + links.swing
-
-            mirrored(isLeft) { GearArm(links: links, play: play, horn: isLeft ? servo.horn : nil).rotated(links.angle).offset(x: links.gear.x, z: armsAt) }
-                .part("\(side) gear arm")
-            mirrored(isLeft) { SideArm(links: links).rotated(links.angle).offset(x: links.side.x, y: links.side.y, z: armsAt) }
-                .part("\(side) side arm")
-            mirrored(isLeft) { finger.offset(x: tip.x, y: tip.y, z: coverAt) }
-                .part("\(side) finger")
-            mirrored(isLeft) { pad.offset(x: tip.x, y: tip.y, z: coverAt) }
-                .part("\(side) pad")
+            GearArm(links: links, play: play, horn: side == "left" ? servo.horn : nil)
+                .rotated(links.angle)
+                .at([links.gear]).offset(z: armsAt)
+                .on(side).part("\(side) gear arm")
+            SideArm(links: links)
+                .rotated(links.angle)
+                .at([links.side]).offset(z: armsAt)
+                .on(side).part("\(side) side arm")
+            finger
+                .at([tip]).offset(z: coverAt)
+                .on(side).part("\(side) finger")
+            pad
+                .at([tip]).offset(z: coverAt)
+                .on(side).part("\(side) pad")
         }
 
         // what stands still
@@ -79,7 +83,7 @@ struct RobotGripper: Assembly {
             .ghost("wrist screws").color(steel)
 
         if holdsBar {
-            Cylinder(d: pad.holds(opening), h: jawHeight + 40)
+            Cylinder(d: Pad.holds(opening), h: jawHeight + 40)
                 .offset(y: links.swing.y + finger.middle, z: coverAt + finger.thickness - jawHeight - 20)
                 .ghost("bar").color("#d8b98a")
         }
@@ -93,8 +97,9 @@ struct RobotGripper: Assembly {
             String(format: "It holds a bar up to %.1f mm thick like this", Pad.holds(opening)),
         ]
     }
+}
 
-    func mirrored(_ left: Bool, @SolidBuilder _ solid: () -> Group) -> Modified {
-        left ? solid().mirrored(.x) : solid().offset()
-    }
+extension Solid {
+    // everything is drawn on the right, and the left is its mirror image
+    fileprivate func on(_ side: String) -> Modified { side == "left" ? mirrored(.x) : offset() }
 }

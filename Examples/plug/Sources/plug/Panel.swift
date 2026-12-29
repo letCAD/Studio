@@ -1,4 +1,4 @@
-import Parts
+import LetCAD
 
 // The chipboard the plug goes in.
 struct Panel: Solid {
@@ -10,6 +10,6 @@ struct Panel: Solid {
 
     var body: some Solid {
         Box(30, 30, thickness)
-            .subtracting { Hole.drilled(d: hole, depth: depth).offset(z: thickness) }
+            .hole(hole, on: .top, depth: .mm(depth))
     }
 }
