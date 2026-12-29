@@ -1,4 +1,4 @@
-# The machine each visitor of the playground gets: Swift, Studio, and the cube example already compiled.
+# The machine each visitor of the playground gets: Swift, Studio, and the examples already compiled.
 # `make playground` makes it, and publishes it
 FROM ubuntu:24.04 AS system
 RUN apt-get update && apt-get install -y --no-install-recommends binutils ca-certificates curl fonts-liberation git \
@@ -14,8 +14,8 @@ WORKDIR /studio
 COPY Package.swift Package.resolved ./
 COPY Sources Sources
 COPY Tests Tests
-COPY Examples/cube /play/cube
 RUN swift build --configuration release --product c2c && .build/release/c2c prepare
+COPY Examples /play
 COPY playground/warm.sh playground/trim.sh /usr/local/bin/
 RUN sh /usr/local/bin/trim.sh && bash /usr/local/bin/warm.sh
 

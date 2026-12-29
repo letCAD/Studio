@@ -1,14 +1,18 @@
 // Vercel runs this for each deployment: takes what `make playground` published for the same commit, tries it, and
-// writes in prepared.json which snapshot the button starts
-import { copyFileSync, writeFileSync } from 'node:fs';
+// writes in prepared.json which snapshot a visitor's machine is made from
+import { cpSync, readdirSync, writeFileSync } from 'node:fs';
 import { deleteOthers, prepare, start, until } from './machine.js';
 
 const { VERCEL_ENV, VERCEL_GIT_REPO_OWNER, VERCEL_GIT_REPO_SLUG, VERCEL_GIT_COMMIT_SHA } = process.env;
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
-copyFileSync('../../Sources/Code2CAD/viewer/examples/cube.png', 'public/cube.png');
+// each has its picture
+const pictures = '../../Sources/Code2CAD/viewer/examples';
+const examples = readdirSync('../../Examples').filter((name) => !name.startsWith('.')).sort();
+cpSync(pictures, 'public/examples', { recursive: true });
+writeFileSync('public/examples.json', JSON.stringify(examples));
 
-// The address of main is public. While it's a trial the button only works on a preview, which Vercel shows to its owner alone
+// The address of main is public. While it's a trial machines only start on a preview, which Vercel shows to its owner alone
 if (VERCEL_ENV !== 'preview') {
   writeFileSync('prepared.json', '{}');
   console.log('Without machines, as this is not a preview');
@@ -25,7 +29,7 @@ let began = Date.now();
 const snapshot = await prepare(archive);
 console.log(`Prepared in ${seconds(Date.now() - began)}`);
 
-const { sandbox, url, times } = await start(snapshot);
+const { sandbox, url, times } = await start(snapshot, 'cube');
 try {
   console.log(`A machine started in ${seconds(times.machine)}, with the model in ${seconds(times.model)}`);
   const { report } = await until(url, (state) => state.current && state.report?.draft === false);
@@ -45,4 +49,4 @@ try {
   await sandbox.stop();
 }
 await deleteOthers(snapshot);
-writeFileSync('prepared.json', JSON.stringify({ snapshot }));
+writeFileSync('prepared.json', JSON.stringify({ snapshot, examples }));

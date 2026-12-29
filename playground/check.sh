@@ -6,7 +6,7 @@ site=cube.example.com
 machine=$(docker run -d --privileged --network none --cpus 2 --memory 4g -v "$(realpath "$1"):/machine.tar.gz:ro" ubuntu:24.04 sleep infinity)
 trap 'docker rm -f "$machine" >/dev/null' EXIT
 docker exec "$machine" sh -c 'mkdir /machine && tar xzf /machine.tar.gz -C /machine'
-docker exec -d "$machine" sh -c "/machine/start.sh $site > /log 2>&1"
+docker exec -d "$machine" sh -c "/machine/start.sh $site cube > /log 2>&1"
 inside() { docker exec "$machine" chroot /machine "$@"; }
 # as the visitor's browser: ask /path [body]
 ask() {

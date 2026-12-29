@@ -1,4 +1,4 @@
-// The visitors' machines on Vercel Sandbox: a snapshot with Studio and the cube, and one started from it
+// The visitors' machines on Vercel Sandbox: a snapshot with Studio and the examples, and one started from it
 import { Sandbox, Snapshot } from '@vercel/sandbox';
 
 const port = 8787;
@@ -30,16 +30,16 @@ export async function prepare(archive) {
   }
 }
 
-// each is about 4 GB, and only the newest is used
+// each is about 5 GB, and only the newest is used
 export async function deleteOthers(kept) {
   for await (const { id, status } of await Snapshot.list()) {
     if (id !== kept && status !== 'deleted') await (await Snapshot.get({ snapshotId: id })).delete();
   }
 }
 
-// A machine for one visitor, once the model is there. Their Swift code runs on it, so it has no way out to the internet,
+// A machine for one visitor with an example open, once the model is there. Their Swift code runs on it, so it has no way out to the internet,
 // no secrets, and it's gone after ten minutes
-export async function start(snapshotId) {
+export async function start(snapshotId, example) {
   const began = Date.now();
   const sandbox = await Sandbox.create({
     source: { type: 'snapshot', snapshotId },
@@ -53,7 +53,7 @@ export async function start(snapshotId) {
   try {
     const times = { machine: Date.now() - began };
     const url = sandbox.domain(port);
-    await sandbox.runCommand({ cmd: '/machine/start.sh', args: [new URL(url).host], sudo: true, detached: true });
+    await sandbox.runCommand({ cmd: '/machine/start.sh', args: [new URL(url).host, example], sudo: true, detached: true });
     await until(url, (state) => state.report);
     times.model = Date.now() - began;
     return { sandbox, url, times };
@@ -61,6 +61,11 @@ export async function start(snapshotId) {
     await sandbox.stop().catch(() => {});
     throw error;
   }
+}
+
+// when the visitor leaves before its time is over
+export async function stop(name) {
+  await (await Sandbox.get({ name })).stop();
 }
 
 // what Studio there says, once it is as wanted

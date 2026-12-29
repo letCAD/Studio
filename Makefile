@@ -35,7 +35,7 @@ publish-examples:
 # newest is used, so the older ones are deleted
 MACHINE = .build/$(shell git rev-parse HEAD).tar.gz
 playground:
-	@test -z "$$(git status --porcelain -- Package.swift Package.resolved Sources Tests Examples/cube playground)" || { echo "Commit your changes first: the machine is named after the commit"; exit 1; }
+	@test -z "$$(git status --porcelain -- Package.swift Package.resolved Sources Tests Examples playground)" || { echo "Commit your changes first: the machine is named after the commit"; exit 1; }
 	mkdir -p .build
 	container system start
 	container builder stop  # one that runs keeps its size, 2 GB at first, which is too little for Swift
