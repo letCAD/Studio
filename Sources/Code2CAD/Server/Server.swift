@@ -6,9 +6,10 @@ import Foundation
     import Sockets
 #endif
 
-// Serves the viewer on this computer only, and looks for saved code. What it does with a request is in Requests.swift
+// Serves the viewer, on this computer only unless it is behind a site, see WebAddress, and looks for saved code. What it does with a request is in Requests.swift
 final class Server: @unchecked Sendable {
     private let port: UInt16
+    private let address: WebAddress
     private let opens: Bool  // the browser, once listening
     private let hasProgram: Bool, isOld: Bool  // see Builder.begin
     private let queue = DispatchQueue(label: "code2cad.server")  // all state is used here only
@@ -25,6 +26,7 @@ final class Server: @unchecked Sendable {
     init(project: Project, code2cad: URL, ready: ReadyExamples.Example?, last: CompiledCode?, compiled hasProgram: Bool, open: Bool, port: UInt16, keeps: Bool)
     {
         (self.port, opens, self.hasProgram, isOld) = (port, open, hasProgram, last != nil)
+        address = WebAddress(port: port)
         patience = keeps ? Date() + 10 : .distantPast
         let previews = project.root.appendingPathComponent(".build/preview-\(project.module)-\(port)")
         let code = ModelCode(project), news = News(queue), help = CodeHelp(code, code2cad: code2cad)
@@ -43,7 +45,8 @@ final class Server: @unchecked Sendable {
             shapes: ShapeEditor(builder: builder, writer: writer),
             parts: PartEditor(queue, builder, writer) { help.libraryNames.globals }, help: help, tests: tests, asker: asker, opener: opener,
             viewer: code2cad.appendingPathComponent("Sources/Code2CAD/viewer"))
-        router = Router(requests.routes, port: port, files: requests.files)
+        let routes = address.isPublic ? requests.routes : requests.routes.merging(requests.askRoutes) { first, _ in first }
+        router = Router(routes, at: address, files: requests.files)
     }
 
     func run() throws -> Never {
@@ -59,7 +62,7 @@ final class Server: @unchecked Sendable {
     private func listen() throws {
         let options = NWParameters.tcp
         options.allowLocalEndpointReuse = true
-        options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+        options.requiredLocalEndpoint = .hostPort(host: .init(address.interface), port: NWEndpoint.Port(rawValue: port)!)
         let listener = try NWListener(using: options)
         listener.newConnectionHandler = { [self] connection in
             connection.start(queue: queue)

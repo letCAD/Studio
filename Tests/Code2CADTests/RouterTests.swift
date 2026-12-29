@@ -1,3 +1,4 @@
+import Code2CADCore
 import Foundation
 import Testing
 @testable import Code2CAD
@@ -16,7 +17,7 @@ import Testing
                 "POST /size": .now { .json(try $0.json([String: Double].self)) },
                 "POST /later": .later { _, reply in reply(.done()) },
                 "POST /no": .now { _ in throw Refusal(.busy, "wait") },
-            ], port: 80, files: { .text("file " + $0.path) })
+            ], at: WebAddress(port: 80, site: nil), files: { .text("file " + $0.path) })
         router.answer(try #require(request)) { given.answer = $0 }
         return try #require(given.answer)
     }
