@@ -136,6 +136,12 @@ private let model = """
         #expect(edits.map(\.swapsValues) == [true])
     }
 
+    @Test func aSizeThatMovedAmongChangedLinesKeepsItsCommittedNumber() {
+        let code = "struct Cube {\n    var depth = 7\n    var side = 34\n}"
+        let hunks = [GitHunk(at: 1, count: 1, old: ["    var side = 30"]), GitHunk(at: 2, count: 1)]
+        #expect(SizePlaces.find(texts: ["Cube.swift": code], sizes: [(key: "side", owner: "Cube", field: "side")], hunks: ["Cube.swift": hunks])["side"]?.committed == 30)
+    }
+
     @Test func onlyNumbersAreSwappedForNumbers() {
         func swaps(_ old: String, _ new: String) -> Bool { NumberEdit(file: "A.swift", line: 0, column: 0, old: old, new: new).swapsValues }
         #expect(swaps("15", "-20") && swaps("-20", "15") && swaps("-0.5", "-1.25") && swaps("2", "3.5"))

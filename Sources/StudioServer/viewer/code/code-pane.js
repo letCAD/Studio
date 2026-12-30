@@ -75,15 +75,19 @@ export function drawCode(scroll) {
     if (hunk && page.code.has(page.shownFile)) {
       const lost = hunk.old.length,
         now = hunk.count;
+      const all = changesAround(git.hunks, hunk);
       const undo = Object.assign(document.createElement('button'), {
         className: 'revert',
-        onclick: () => revert(page.shownFile, hunk),
+        onclick: e => revert(page.shownFile, e.altKey ? all : hunk),
       });
       undo.title = undo.ariaLabel = !lost
         ? `Remove ${now === 1 ? 'this added line' : `these ${now} added lines`} (${keys('⌘Z')} brings ${now === 1 ? 'it' : 'them'} back)`
         : !now
           ? `Bring back ${lost === 1 ? 'the deleted line' : `${lost} deleted lines`}`
-          : `Revert ${now === 1 ? 'this line' : `these ${now} lines`} to the last commit (${keys('⌘Z')} undoes)`;
+          : lost > now
+            ? `Revert this line to the last commit, with the ${lost - now === 1 ? 'line' : `${lost - now} lines`} deleted beside it (${keys('⌘Z')} undoes)`
+            : `Revert ${now === 1 ? 'this line' : `these ${now} lines`} to the last commit (${keys('⌘Z')} undoes)`;
+      if (all.count > now) undo.title += `. ${keys('⌥-click')} for all ${all.count} changed lines here`;
       row.prepend(undo);
     }
     if (git) {
@@ -106,6 +110,17 @@ export function drawCode(scroll) {
     left: 0,
     top: target ? target.offsetTop - $('source').offsetTop - $('source').clientHeight / 3 : 0,
   });
+}
+
+// the changed lines right above and below a changed line, with it, as one change
+function changesAround(hunks, hunk) {
+  let first = hunks.indexOf(hunk),
+    last = first;
+  const touch = (a, b) => a && b && a.at + a.count === b.at;
+  while (touch(hunks[first - 1], hunks[first])) first--;
+  while (touch(hunks[last], hunks[last + 1])) last++;
+  const all = hunks.slice(first, last + 1);
+  return { at: all[0].at, count: all.reduce((n, h) => n + h.count, 0), old: all.flatMap(h => h.old) };
 }
 
 // near: the number of the line, from 0, when it is known; then it is scrolled to again too

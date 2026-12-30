@@ -68,10 +68,16 @@ public enum SizePlaces {
 
     // the code is what counts: a size is changed when its value isn't the one in the last commit
     static func committed(field: String, file: String, line: Int, old: String, hunks: [GitHunk]) -> Double {
-        guard let hunk = hunks.first(where: { line >= $0.at && line < $0.at + $0.count }) else { return sizeNumber(old) }
+        guard let index = hunks.firstIndex(where: { line >= $0.at && line < $0.at + $0.count }) else { return sizeNumber(old) }
+        let hunk = hunks[index]
         guard let pattern = try? Regex<(Substring, Substring)>("^\\s*(?:public )?var \(field)(?:: (?:Double|Int|Bool))? = ((?:true|false)\\b|-?[\\d.]+)") else { return sizeNumber(old) }
         let lines = hunk.old.count == hunk.count ? [line - hunk.at < hunk.old.count ? hunk.old[line - hunk.at] : nil] : hunk.old.map { Optional($0) }
-        let found = lines.compactMap { $0?.firstMatch(of: pattern) }.first
+        // then the changed lines right above and below: the size may have moved among them
+        var (first, last) = (index, index)
+        while first > 0, hunks[first - 1].at + hunks[first - 1].count == hunks[first].at { first -= 1 }
+        while last + 1 < hunks.count, hunks[last].at + hunks[last].count == hunks[last + 1].at { last += 1 }
+        let around = hunks[first...last].flatMap(\.old)
+        let found = (lines + around).lazy.compactMap { $0?.firstMatch(of: pattern) }.first
         return found.map { sizeNumber(String($0.1)) } ?? sizeNumber(old)  // a line the last commit didn't have: what the file says now
     }
 
