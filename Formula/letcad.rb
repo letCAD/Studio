@@ -3,8 +3,8 @@ class Letcad < Formula
   homepage "https://github.com/letCAD/Studio"
   # from git and not the tag's archive, as Studio asks git for its version
   url "https://github.com/letCAD/Studio.git",
-      tag:      "0.1.0",
-      revision: "62ea6f176b6301c10d11685d32b2105948056668"
+      tag:      "0.2.0",
+      revision: "ce0815d7bec9feb884f5a33c8250b247886c0e13"
   license "MIT"
   head "https://github.com/letCAD/Studio.git", branch: "main"
 
