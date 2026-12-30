@@ -1,12 +1,12 @@
 {
   "title": "Parts library",
   "model": "PartsLibrary",
-  "clearance": { "touching": ["helical gear / helical pinion", "ring gear / ring pinion"] },
+  "clearance": { "touching": ["helical gear / helical pinion", "ring gear / ring pinion", "* mount / *"] },
   "parts": [
     { "match": "* screw", "color": "#8d939e" },
     { "match": "* nut", "color": "#d9a441" },
     { "match": "washer", "color": "#d9a441" },
-    { "match": "heat-set insert", "color": "#d9a441" },
+    { "match": "*heat-set insert", "color": "#d9a441" },
     { "match": "holes", "color": "#5b8ec4" },
     { "match": "connector panel", "color": "#5b8ec4" },
     { "match": "JST *", "color": "#e9e4d4" },
@@ -20,6 +20,10 @@
     { "match": "servo *", "color": "#4a4f58" },
     { "match": "* gear", "color": "#8fb3a3" },
     { "match": "* pinion", "color": "#e9e4d4" },
+    { "match": "self-tapping holes", "color": "#5b8ec4" },
+    { "match": "magnet seat", "color": "#5b8ec4" },
+    { "match": "magnet *", "color": "#b9c3cc" },
+    { "match": "* mount", "color": "#5b8ec4" },
     { "match": "battery seat", "color": "#5b8ec4" },
     { "match": "battery *", "color": "#d9603b" }
   ]

@@ -19,9 +19,12 @@ struct PartsLibrary: Assembly {
         Bearings().offset(y: 130)
         Extrusions(length: rail).offset(y: 330)
 
+        SelfTappingScrews().offset(x: 180)
         Standoffs().offset(x: 250)
+        Magnets().offset(x: 360)
         Servos().offset(x: 250, y: 60)
         Gears().offset(x: 275, y: 155)
         Batteries().offset(x: 250, y: 270)
+        CircuitBoards().offset(x: 280, y: 340)
     }
 }

@@ -130,8 +130,8 @@ The first time may take some seconds, while it compiles. `cube` is the smallest 
 
 - [Guide](docs/Guide.md): the viewer, the Mac app, what a project needs, clearances, requirements and `code2cad.json`
 - [letCAD reference](https://github.com/letCAD/letCAD/blob/main/docs/Reference.md): shapes, modifiers and standard parts
-- [letCAD tutorials](https://swiftpackageindex.com/letcad/letcad/0.4.0/tutorials/letcadtutorials): learn letCAD step by step
-- [letCAD documentation](https://swiftpackageindex.com/letCAD/letCAD/0.4.0/documentation/letcad): every type and function, on the Swift Package Index
+- [letCAD tutorials](https://swiftpackageindex.com/letcad/letcad/0.5.0/tutorials/letcadtutorials): learn letCAD step by step
+- [letCAD documentation](https://swiftpackageindex.com/letCAD/letCAD/0.5.0/documentation/letcad): every type and function, on the Swift Package Index
 
 ## Stack
 

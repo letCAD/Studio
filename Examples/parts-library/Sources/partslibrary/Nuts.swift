@@ -19,5 +19,9 @@ struct Nuts: Assembly {
         insert
             .offset(x: 3 * spacing, z: insert.length)
             .part("heat-set insert")
+        // the wide one is only made for M3
+        HeatSetInsert(.m3, style: .wide)
+            .offset(x: 3 * spacing, y: spacing, z: 4)
+            .part("wide heat-set insert")
     }
 }
