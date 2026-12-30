@@ -1,6 +1,6 @@
 import Parts
 
-// Every part in the Parts library, one row per family. The screws, nuts and holes all follow the screw size.
+// Every part in the Parts library and letCAD's gears, one row per family. The screws, nuts and holes all follow the screw size.
 struct PartsLibrary: Assembly {
 
     var screw = 6    // 3, 4, 5, 6, 8
@@ -18,5 +18,10 @@ struct PartsLibrary: Assembly {
         Holes(size: size, spacing: spacing).offset(y: 75)
         Bearings().offset(y: 130)
         Extrusions(length: rail).offset(y: 330)
+
+        Standoffs().offset(x: 250)
+        Servos().offset(x: 250, y: 60)
+        Gears().offset(x: 275, y: 155)
+        Batteries().offset(x: 250, y: 270)
     }
 }
