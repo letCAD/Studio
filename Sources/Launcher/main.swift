@@ -19,7 +19,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
         process.arguments = ["view", "\(port)", "--choose", "--from", studio.appendingPathComponent("Examples").path]  // it opens the browser when it's ready
         var environment = ProcessInfo.processInfo.environment
         // an app opened from Finder has a short PATH, and c2c runs swift and git
-        environment["PATH"] = (environment["PATH"].map { $0 + ":" } ?? "") + "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+        // the Swift that installed Studio comes first, see `make launcher`
+        let swift = Bundle.main.object(forInfoDictionaryKey: "StudioSwift") as? String
+        let folders = [swift, environment["PATH"], "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"]
+        environment["PATH"] = folders.compactMap { $0 }.joined(separator: ":")
         process.environment = environment
         process.currentDirectoryURL = studio
         let pipe = Pipe()

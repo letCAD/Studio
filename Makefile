@@ -71,11 +71,15 @@ launcher:
 	@echo "letCAD Studio is among your applications"
 else
 # built on this Mac, so macOS opens it without asking whether to trust it. Homebrew, which has a sandbox of its own, sets STUDIO_SWIFT_FLAGS
+# The app is told where this Swift is: with another one, such as Xcode's beside swift.org's, the first project opened would
+# build OpenCascade and the viewer again. Homebrew's is a stand-in for while it installs
+launcher: SWIFT = $(shell command -v swift)
 launcher:
 	swift build $(STUDIO_SWIFT_FLAGS) --configuration release --product StudioLauncher
 	rm -rf "$(LAUNCHER)"
 	mkdir -p "$(LAUNCHER)/Contents/MacOS" "$(LAUNCHER)/Contents/Resources"
 	cp Sources/Launcher/Info.plist "$(LAUNCHER)/Contents/Info.plist"
+	case "$(SWIFT)" in */Homebrew/shims/*) ;; *) plutil -insert StudioSwift -string "$(dir $(SWIFT))" "$(LAUNCHER)/Contents/Info.plist" ;; esac
 	cp Sources/Launcher/icon.icns "$(LAUNCHER)/Contents/Resources/"
 	cp .build/release/StudioLauncher "$(LAUNCHER)/Contents/MacOS/"
 	codesign --force --sign - "$(LAUNCHER)"

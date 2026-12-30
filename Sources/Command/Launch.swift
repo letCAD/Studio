@@ -2,7 +2,8 @@ import StudioCore
 import Foundation
 
 // compiles the generated runner; without a log file the output goes to the terminal
-func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool {
+// again: after Studio's library was of another Swift
+func compile(_ project: Project, code2cad: URL, log: URL? = nil, again: Bool = false) throws -> Bool {
     let code = CompiledCode(project)  // before, as it may change meanwhile
     let problems = try writeHarness(project, code2cad: code2cad)
     if !problems.isEmpty {
@@ -19,7 +20,10 @@ func compile(_ project: Project, code2cad: URL, log: URL? = nil) throws -> Bool 
     }
     try process.run()
     process.waitUntilExit()
-    guard process.terminationStatus == 0 else { return false }
+    guard process.terminationStatus == 0 else {
+        guard !again, let log, StudioLibrary(code2cad).isOfAnotherSwift((try? String(contentsOf: log, encoding: .utf8)) ?? "") else { return false }
+        return try compile(project, code2cad: code2cad, log: log, again: true)
+    }
     code?.keep(for: project, code2cad: code2cad)
     return true
 }

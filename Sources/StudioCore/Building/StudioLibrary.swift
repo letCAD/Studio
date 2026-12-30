@@ -33,7 +33,8 @@ public struct StudioLibrary: Sendable {
     var keeping: [String] { modules.map { ["-module-cache-path", $0.path] } ?? [] }
     // Swift 6.4 builds the newer way unless it's asked not to, and says the older one will go
     static let canShare = ask(["build", "--help"]).contains(/\n\s+native\s+- |\(values:[^)]*\bnative\b/)
-    // what it was built with, and when that began. Another one is another library, which its programs are compiled for again
+    // What it was built with, and when that began. Another one is another library, which its programs are compiled for again.
+    // It isn't there while the library is built: what is in the folder then may be of either Swift
     private var mark: URL { code2cad.appendingPathComponent(".build/studio-library.txt") }
 
     // another one after each build of it
@@ -82,7 +83,15 @@ public struct StudioLibrary: Sendable {
         let mark = quoted(self.mark.path), part = quoted(self.mark.path + ".part") + ".$$"
         // the formula for Homebrew sets STUDIO_SWIFT_FLAGS, as Swift has to build without its sandbox there
         // the parser is left out of a project's build, not of this package's, see Package.swift
-        return "mkdir -p \(quoted(code2cad.path + "/.build")) && { echo \(quoted(madeWith)); date +%s; } > \(part) && env -u CODE2CAD_HARNESS swift build $STUDIO_SWIFT_FLAGS --package-path \(quoted(code2cad.path)) --configuration release --product \(Self.product) && \(linking) && mv \(part) \(mark) && "
+        return "mkdir -p \(quoted(code2cad.path + "/.build")) && { echo \(quoted(madeWith)); date +%s; } > \(part) && rm -f \(mark) && env -u CODE2CAD_HARNESS swift build $STUDIO_SWIFT_FLAGS --package-path \(quoted(code2cad.path)) --configuration release --product \(Self.product) && \(linking) && mv \(part) \(mark) && "
+    }
+
+    // Whether a compile failed because another Swift built the library, such as swift.org's beside Xcode's, going by what it
+    // said. Then it's forgotten, and the next compile builds it again
+    public func isOfAnotherSwift(_ said: String) -> Bool {
+        guard said.contains(/compiled module was created by (a different|an older|a newer) version of the compiler|module compiled with Swift [^\n]* cannot be imported by/) else { return false }
+        try? FileManager.default.removeItem(at: mark)
+        return true
     }
 
     // a viewer may still run the one before, so that isn't written over

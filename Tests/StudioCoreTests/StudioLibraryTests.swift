@@ -108,6 +108,33 @@ import Testing
         }
     }
 
+    // Xcode's Swift can't read what swift.org's built
+    @Test func isBuiltAgainWhenAnotherSwiftBuiltIt() throws {
+        guard ProcessInfo.processInfo.environment["LETCAD_HOME"] == nil else { return }
+        try inFolder { studio in
+            for file in ["Package.swift", "Package.resolved"] { try write("", file, in: studio) }
+            let library = StudioLibrary(studio)
+            func build(_ swift: String) throws {
+                let shell = Process()
+                shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+                shell.arguments = ["-c", swift + library.alone[1]]
+                try shell.run()
+                shell.waitUntilExit()
+            }
+            try build(Self.pretending)
+            #expect(library.isBuilt)
+            #expect(!library.isOfAnotherSwift("Fin.swift:2:8: error: cannot find 'x' in scope") && library.isBuilt)
+            #expect(library.isOfAnotherSwift("Fin.swift:2:8: error: compiled module was created by a different version of the compiler ''; rebuild 'LetCAD' and try again: /a") && !library.isBuilt)
+            #expect(library.isOfAnotherSwift("Fin.swift:2:8: error: module compiled with Swift 6.4.2 cannot be imported by the Swift 6.3.2 compiler: /a"))
+            // stopped or failed halfway, what is there may be of either Swift, though it was built before
+            try build(Self.pretending)
+            try FileManager.default.setAttributes([.modificationDate: Date() + 5], ofItemAtPath: studio.appendingPathComponent("Package.swift").path)
+            try build("env() { false; }; ")
+            try FileManager.default.setAttributes([.modificationDate: Date() - 100], ofItemAtPath: studio.appendingPathComponent("Package.swift").path)
+            #expect(!library.isBuilt)
+        }
+    }
+
     // the mark says what it was built with; the page's files are read when it runs, so they aren't part of it
     @Test func isBuiltAgainWhenStudioChanged() throws {
         guard ProcessInfo.processInfo.environment["LETCAD_HOME"] == nil else { return }

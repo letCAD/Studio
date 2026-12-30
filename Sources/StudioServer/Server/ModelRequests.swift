@@ -57,7 +57,7 @@ extension Requests {
 
     // with these sizes
     func build(_ request: Request) throws -> Answer {
-        builder.build(try request.json())
+        builder.buildAgain(try request.json())
         return .done()
     }
 
