@@ -10,6 +10,7 @@ final class StepBuilder: @unchecked Sendable {
         let owner: String
         let step: Int
         var off: [Int]?  // the steps it is made without; nil: those that are off in the code
+        var move: StepMove.Asked?  // with a step moved, which the code doesn't have yet; the others are counted in the new order
     }
 
     struct Asked: Decodable {
@@ -58,7 +59,7 @@ final class StepBuilder: @unchecked Sendable {
 
     func show(_ asked: Asked, _ done: @escaping Done) {
         if asked.at != nil { stopBuild() }
-        ready { [self] problem in
+        ready(asked.at?.move) { [self] problem in
             if let problem { return done(.failure(problem)) }
             guard let place = asked.at else { return done(.success(nil)) }
             stopBuild()
@@ -68,8 +69,8 @@ final class StepBuilder: @unchecked Sendable {
 
     // the program that answers for the part at that step, and the sizes in newer code than its own
     func setProgram(of process: Process, _ arguments: [String], at place: Place) throws -> [String: Double] {
-        guard let made, case let now = code(eyes: made.noEyes == nil), now.differsOnlyInSizes(from: made.code) else { throw Refusal(.notNow, "compiling") }
-        let inCode = StepOff.off(place.owner, in: builder.code.swiftTexts), off = made.noEyes == nil ? place.off ?? inCode : []
+        guard let made, case let now = try code(eyes: made.noEyes == nil, place.move), now.differsOnlyInSizes(from: made.code) else { throw Refusal(.notNow, "compiling") }
+        let inCode = StepOff.off(place.owner, in: try texts(place.move)), off = made.noEyes == nil ? place.off ?? inCode : []
         if let why = made.noEyes, let asked = place.off, asked != inCode { throw Refusal(.impossible, "The steps of this model can't be switched off: \(why)") }
         process.executableURL = made.project.runner
         process.arguments = arguments
@@ -87,14 +88,24 @@ final class StepBuilder: @unchecked Sendable {
     // MARK: - its program
 
     // the model's code as the program has it: a step that is commented out by its eye is in it, so that needs no compile
-    private func code(eyes: Bool) -> SizeCode {
-        guard eyes, builder.code.swiftTexts.contains(where: { $0.value.contains("/* off: ") }) else { return builder.code.latest }
-        return SizeCode(builder.code.texts().merging(StepOff.uncovered(builder.code.swiftTexts)) { $1 })
+    private func code(eyes: Bool, _ move: StepMove.Asked? = nil) throws -> SizeCode {
+        let texts = try texts(move)
+        guard eyes, texts.contains(where: { $0.value.contains("/* off: ") }) else {
+            return move == nil ? builder.code.latest : SizeCode(builder.code.texts().merging(texts) { $1 })
+        }
+        return SizeCode(builder.code.texts().merging(StepOff.uncovered(texts)) { $1 })
     }
 
-    private func ready(_ then: @escaping @Sendable (Refusal?) -> Void) {
-        let now = code(eyes: true)
-        if let made, code(eyes: made.noEyes == nil).differsOnlyInSizes(from: made.code) { return then(nil) }
+    // the Swift files, with that step moved
+    private func texts(_ move: StepMove.Asked?) throws -> [String: String] {
+        guard let move else { return builder.code.swiftTexts }
+        do { return try StepMove.moved(move, in: builder.code.swiftTexts) } catch { throw Refusal(.notNow, "\(error)") }
+    }
+
+    private func ready(_ move: StepMove.Asked? = nil, _ then: @escaping @Sendable (Refusal?) -> Void) {
+        let now: SizeCode, asMade: SizeCode
+        do { (now, asMade) = (try code(eyes: true, move), try code(eyes: made?.noEyes == nil, move)) } catch { return then(error as? Refusal ?? .init(.broken, "\(error)")) }
+        if let made, asMade.differsOnlyInSizes(from: made.code) { return then(nil) }
         if let failed, now.differsOnlyInSizes(from: failed.code) { return then(.init(.impossible, failed.problem)) }
         guard compiling.map({ now.differsOnlyInSizes(from: $0.code) }) != true else {
             compiling?.waiting.append(then)
@@ -103,31 +114,31 @@ final class StepBuilder: @unchecked Sendable {
         stopCompile()
         turns += 1
         compiling = (now, turns, nil, [then])
-        start(turns, noEyes: nil)
+        start(turns, move, noEyes: nil)
     }
 
     // noEyes: what Swift said about the code with every step in a switch of its own. Without those it still steps back
-    private func start(_ turn: Int, noEyes: String?) {
+    private func start(_ turn: Int, _ move: StepMove.Asked?, noEyes: String?) {
         let project = builder.project, copy = self.copy, code2cad = code2cad
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let result = Result { try Self.write(project, to: copy, eyes: noEyes == nil, code2cad: code2cad) }
+            let result = Result { try Self.write(project, to: copy, move, eyes: noEyes == nil, code2cad: code2cad) }
             queue.async { [self] in
                 guard compiling?.turn == turn else { return }
                 switch result {
                 case .failure(let error): compiled("\(error)", nil)
-                case .success(let (project, code)): compile(project, code, turn, noEyes)
+                case .success(let (project, code)): compile(project, code, turn, move, noEyes)
                 }
             }
         }
     }
 
     // the package with every step in its code, and the code as it was
-    private static func write(_ project: Project, to copy: URL, eyes: Bool, code2cad: URL) throws -> (Project, SizeCode) {
+    private static func write(_ project: Project, to copy: URL, _ move: StepMove.Asked?, eyes: Bool, code2cad: URL) throws -> (Project, SizeCode) {
         let made = try AskPreview.copy(project, to: copy)
-        let texts = made.texts(), all = ModelCode.texts(of: made)
+        let written = made.texts(), texts = try move.map { try StepMove.moved($0, in: written) } ?? written, all = ModelCode.texts(of: made).merging(texts) { $1 }
         let code = SizeCode(eyes ? all.merging(StepOff.uncovered(texts)) { $1 } : all)
         let marked = eyes ? StepSketch.marked(StepOff.uncovered(texts)) : texts
-        for (name, text) in StepBack.switching(marked, eyes: eyes, path: { project.sources.appendingPathComponent($0).path }) where text != texts[name] {
+        for (name, text) in StepBack.switching(marked, eyes: eyes, path: { project.sources.appendingPathComponent($0).path }) where text != written[name] {
             try text.write(to: made.sources.appendingPathComponent(name), atomically: true, encoding: .utf8)
         }
         try StepBack.choosing.write(to: made.sources.appendingPathComponent(StepBack.choosingFile), atomically: true, encoding: .utf8)
@@ -135,7 +146,7 @@ final class StepBuilder: @unchecked Sendable {
         return (made, code)
     }
 
-    private func compile(_ project: Project, _ code: SizeCode, _ turn: Int, _ noEyes: String?) {
+    private func compile(_ project: Project, _ code: SizeCode, _ turn: Int, _ move: StepMove.Asked?, _ noEyes: String?) {
         made = nil  // it is written over
         forget()
         let log = folder.appendingPathComponent("steps-compile.txt"), process = Process()
@@ -150,7 +161,7 @@ final class StepBuilder: @unchecked Sendable {
                 guard compiling?.turn == turn else { return }
                 let problem = well ? nil : Compiler.firstError((try? String(contentsOf: log, encoding: .utf8)) ?? "")
                 // the code itself may be fine
-                if let problem, noEyes == nil { return start(turn, noEyes: problem) }
+                if let problem, noEyes == nil { return start(turn, move, noEyes: problem) }
                 if well { made = (code, project, noEyes) }
                 compiled(problem, code)
             }
@@ -184,7 +195,7 @@ final class StepBuilder: @unchecked Sendable {
             throw Refusal(.notNow, "The code changed in the meantime")
         }
         var place = place
-        place.off = (place.off ?? StepOff.off(place.owner, in: builder.code.swiftTexts)).sorted()
+        place.off = try (place.off ?? StepOff.off(place.owner, in: texts(place.move))).sorted()
         let key = Key(place: place, sizes: builder.code.latest.defaults.merging(values) { $1 }, parts: names)
         if let known = kept.first(where: { $0.key == key }) { return done(.success(known.answer)) }
 
@@ -214,7 +225,8 @@ final class StepBuilder: @unchecked Sendable {
                 current = nil
                 let said = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
                 guard let report = Report.read(in: out) else {
-                    return done(.failure(.init(.impossible, said.last { $0.hasPrefix("FAILED: ") }.map { String($0.dropFirst(8)) } ?? "The build crashed")))
+                    let why = said.last { $0.hasPrefix("FAILED: ") }.map { String($0.dropFirst(8)) } ?? "The build crashed"
+                    return done(.failure(.init(.impossible, why.hasPrefix("exportFailed") ? "Nothing is left of the solid, or it is broken" : why)))
                 }
                 let answer = Answer(
                     base: Served.address(of: out), parts: report.all.map { .init(name: $0.name, file: $0.file, edges: $0.edges) },
@@ -290,7 +302,7 @@ final class StepBuilder: @unchecked Sendable {
             }
         }
         struct Line: Encodable { let values, defaults: [String: Double] }
-        let line = try JSONEncoder().encode(Line(values: asked.values, defaults: (isOlder ? self.code(eyes: true) : typed).changes(from: made.code)))
+        let line = try JSONEncoder().encode(Line(values: asked.values, defaults: (isOlder ? try self.code(eyes: true) : typed).changes(from: made.code)))
         try process.run()
         drawing = (turn, process, done)
         try? input.fileHandleForWriting.write(contentsOf: line + Data("\n".utf8))

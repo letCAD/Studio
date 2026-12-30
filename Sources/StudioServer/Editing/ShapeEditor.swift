@@ -78,6 +78,22 @@ struct ShapeEditor {
         return try write(StepOff.edits(asked.off, of: asked.owner, names: asked.names, in: files))
     }
 
+    struct RemoveRequest: Decodable {
+        let owner: String
+        let step: Int  // from 0
+        let names: [String]
+    }
+
+    func removeStep(_ asked: RemoveRequest) throws -> Written {
+        try builder.needCurrent()
+        return try write(StepMove.remove(asked.step, of: asked.owner, names: asked.names, in: files))
+    }
+
+    func moveStep(_ asked: StepMove.Asked) throws -> Written {
+        try builder.needCurrent()
+        return try write(StepMove.move(asked, in: files))
+    }
+
     // MARK: - sketches
 
     struct SketchRequest: Decodable {

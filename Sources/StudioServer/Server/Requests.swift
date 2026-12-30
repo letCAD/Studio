@@ -43,6 +43,8 @@ struct Requests {
             "POST /steps/at": .later(stepBack),
             "POST /steps/sketch": .later(stepSketch),
             "POST /steps/off": .now(keepSteps),
+            "POST /steps/remove": .now(removeStep),
+            "POST /steps/move": .now(moveStep),
             "POST /complete": .now(complete),
             "POST /colors": .now(colors),
             "GET /colors/names": .now(colorNames),

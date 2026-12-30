@@ -44,6 +44,10 @@ extension Requests {
 
     func keepSteps(_ request: Request) throws -> Answer { .json(try shapes.keepSteps(try request.json())) }
 
+    func removeStep(_ request: Request) throws -> Answer { .json(try shapes.removeStep(try request.json())) }
+
+    func moveStep(_ request: Request) throws -> Answer { .json(try shapes.moveStep(try request.json())) }
+
     func draw(_ request: Request) throws -> Answer { .json(try shapes.sketch(try request.json())) }
 
     func pull(_ request: Request) throws -> Answer {
