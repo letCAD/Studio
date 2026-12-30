@@ -51,6 +51,7 @@ public final class NWListener: @unchecked Sendable {
                     }
                 }
                 source.setCancelHandler { [self] in
+                    shutdown(file, Int32(SHUT_RDWR))  // a program that is being started has a copy, which would keep the port
                     close(file)
                     stateUpdateHandler?(.cancelled)  // the port is free now
                 }
