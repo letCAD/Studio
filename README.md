@@ -36,6 +36,7 @@ Each of these is Swift code, and an example to open in Studio. Click one to see 
 <a href="Examples/wrench"><img src="Sources/StudioServer/viewer/examples/wrench.png" width="114" alt="Wrench"></a>
 <a href="Examples/toy-brick"><img src="Sources/StudioServer/viewer/examples/toy-brick.png" width="114" alt="Toy brick"></a>
 <a href="Examples/phone-stand"><img src="Sources/StudioServer/viewer/examples/phone-stand.png" width="114" alt="Phone stand"></a>
+<a href="Examples/syringe-holders"><img src="Sources/StudioServer/viewer/examples/syringe-holders.png" width="114" alt="Syringe holders"></a>
 <a href="Examples/battery-case"><img src="Sources/StudioServer/viewer/examples/battery-case.png" width="114" alt="Battery case"></a>
 <a href="Examples/pipe-clip"><img src="Sources/StudioServer/viewer/examples/pipe-clip.png" width="114" alt="Pipe clip"></a>
 <a href="Examples/screw-mount"><img src="Sources/StudioServer/viewer/examples/screw-mount.png" width="114" alt="Screw mount"></a>
