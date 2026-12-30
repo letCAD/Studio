@@ -1,13 +1,13 @@
 {
-  "originHash" : "72349496ca18cc5a8aa68b9c2dea28c191322d50a65cf10aff1262a0c2778e70",
+  "originHash" : "801229f6f6a2577741f4efefc05cd0618ffec58790bacf1ecca7a6ce803b0442",
   "pins" : [
     {
       "identity" : "letcad",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/letCAD/letCAD.git",
       "state" : {
-        "revision" : "c6ae19aa51323c76df371fe0106772d75a4cb6e9",
-        "version" : "0.4.0"
+        "revision" : "7cc9ea54fdfa0cb3cfac0b088be880b2432726d2",
+        "version" : "0.5.0"
       }
     },
     {
