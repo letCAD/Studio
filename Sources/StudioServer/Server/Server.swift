@@ -85,7 +85,7 @@ final class Server: @unchecked Sendable {
 
     private func begin() {
         print("Viewer: http://localhost:\(port)  (Ctrl+C to stop)")
-        fflush(nil)
+        flushPrinted()
         openBrowser()
         builder.begin(hasProgram: hasProgram, isOld: isOld)
         let timer = DispatchSource.makeTimerSource(queue: queue)
