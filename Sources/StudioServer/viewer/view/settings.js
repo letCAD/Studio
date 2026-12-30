@@ -33,6 +33,16 @@ addEventListener(
   },
   true,
 );
+const themes = $('theme').querySelectorAll('button');
+const showTheme = () => {
+  for (const b of themes) b.setAttribute('aria-checked', b.dataset.theme === theme.chosen);
+};
+for (const b of themes)
+  b.onclick = () => {
+    theme.choose(b.dataset.theme);
+    showTheme();
+  };
+showTheme();
 $('instant').onchange = () => {
   if ($('instant').checked) preview();
   else {

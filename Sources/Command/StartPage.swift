@@ -218,7 +218,7 @@ final class StartPage: @unchecked Sendable {
             let name = path == "/" ? "open.html" : String(path.dropFirst())
             let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "png": "image/png"]
             let file = viewer.appendingPathComponent(name).standardizedFileURL
-            let known = ["open.html", "open.js", "tree.js", "style.css"].contains(name) || NewProject.examples(in: examples).contains { name == "examples/\($0.name).png" }
+            let known = ["open.html", "open.js", "tree.js", "theme.js", "style.css"].contains(name) || NewProject.examples(in: examples).contains { name == "examples/\($0.name).png" }
             guard known, let type = types[file.pathExtension], let data = try? Data(contentsOf: file) else {
                 return send(connection, 404, "text/plain", Data("not found".utf8))
             }
