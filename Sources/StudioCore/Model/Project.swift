@@ -46,7 +46,8 @@ public struct Project: Sendable {
         throw ConfigError("No `struct \(model)`, `Assembly` or single `Solid` in \(root.path)/Sources")
     }
 
-    // the model this file or folder is in: the nearest folder with code2cad.json, or the package's only model
+    // the model this file or folder is in: the nearest folder with code2cad.json, the target it is in when several are models,
+    // or the package's only model
     public static func locate(_ path: URL) throws -> Project? {
         guard let root = packageRoot(of: path) else { return nil }
         let files = FileManager.default
@@ -62,16 +63,37 @@ public struct Project: Sendable {
             }
             folder.deleteLastPathComponent()
         }
-        do { return try Project(root, model: try Config.load(root).model) } catch let problem as ModelProblem { throw ConfigError(problem.description) } catch {}
+        let alone = Result { try Project(root, model: try Config.load(root).model) }
+        // reading Package.swift takes a second, and one folder of code can't be several models
+        let several = !files.fileExists(atPath: Config.file(in: root).path) && codeFolders(of: root).count > 1
+        if several, let target = try PackageInfo.load(root).targets.first(where: { $0.folder == path.standardizedFileURL || isInside(path, $0.folder) }) {
+            let asked = Project(root: root, folder: target.folder, sources: target.folder, module: target.name)
+            if case .solid = try asked.modelRoot(), try models(in: root).count > 1 { return asked }
+        }
+        switch alone {
+        case .success(let project):
+            // the first of several would be a guess
+            guard several, try models(in: root).contains(where: { $0.module == project.module }) else { return project }
+        case .failure(let problem as ModelProblem): throw ConfigError(problem.description)
+        case .failure: break
+        }
         let models = try models(in: root)
         if models.isEmpty { return nil }
         throw ConfigError("Several models here, open one: " + models.map { "letcad \($0.folder.path.dropFirst(root.path.count + 1))" }.joined(separator: ", "))
     }
 
-    // every model in the package: targets whose folder has a code2cad.json
+    // every model in the package: targets whose folder has a code2cad.json, and those that are only solids written with
+    // letCAD. One of those alone is the package's only model, whose folder is the package's
     public static func models(in root: URL) throws -> [Project] {
-        try PackageInfo.load(root).targets.filter { FileManager.default.fileExists(atPath: Config.file(in: $0.folder).path) }
-            .map { Project(root: root, folder: $0.folder, sources: $0.folder, module: $0.name) }
+        let models = try PackageInfo.load(root).targets.map { Project(root: root, folder: $0.folder, sources: $0.folder, module: $0.name) }
+        let marked = { (model: Project) in FileManager.default.fileExists(atPath: Config.file(in: model.folder).path) }
+        let found = models.filter { marked($0) || $0.isSolids }
+        return found.count > 1 && !FileManager.default.fileExists(atPath: Config.file(in: root).path) ? found : found.filter(marked)
+    }
+
+    private static func codeFolders(of root: URL) -> [URL] {
+        let folders = (try? FileManager.default.contentsOfDirectory(at: root.appendingPathComponent("Sources"), includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
+        return folders.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
     }
 
     // a model that can't be told which of its solids to show
