@@ -52,19 +52,38 @@ struct GitChanges {
         var lines: [String: Lines] = [:]
         var file: String?
         var inHunk = false
+        var hunk: GitHunk?, new: [String] = []  // the one being read, and its lines as they are now
+        func close() {
+            if let file, let hunk { lines[file, default: Lines()].add(hunk, new: new) }
+            (hunk, new) = (nil, [])
+        }
         for line in diff.split(separator: "\n") {
             if line.hasPrefix("diff ") {
+                close()
                 (file, inHunk) = (nil, false)
             } else if !inHunk, line.hasPrefix("+++ ") {
                 file = line.hasPrefix("+++ b/") ? String(line.dropFirst(6)) : nil
-            } else if inHunk, let file, line.hasPrefix("-") {
-                lines[file]!.hunks[lines[file]!.hunks.count - 1].old.append(String(line.dropFirst()))
-            } else if line.hasPrefix("@@ "), let file {
+            } else if inHunk, line.hasPrefix("-") {
+                hunk?.old.append(String(line.dropFirst()))
+            } else if inHunk, line.hasPrefix("+") {
+                new.append(String(line.dropFirst()))
+            } else if line.hasPrefix("@@ "), file != nil {
+                close()
                 inHunk = true
-                lines[file, default: Lines()].add(hunk: line)
+                hunk = Self.hunk(line)
             }
         }
+        close()
         return lines
+    }
+
+    // @@ -from,removed +start,count @@
+    private static func hunk(_ line: Substring) -> GitHunk? {
+        let parts = line.split(separator: " ")
+        guard parts.count > 2 else { return nil }
+        let numbers = parts[2].dropFirst().split(separator: ",").map { Int($0) ?? 0 }
+        let start = numbers.first ?? 0, count = numbers.count > 1 ? numbers[1] : 1
+        return GitHunk(at: count == 0 ? start : start - 1, count: count)
     }
 
     private func git(_ arguments: String...) -> String? {
@@ -81,22 +100,16 @@ struct GitChanges {
 }
 
 extension GitChanges.Lines {
-    // @@ -from,removed +start,count @@
-    fileprivate mutating func add(hunk line: Substring) {
-        let parts = line.split(separator: " ")
-        guard parts.count > 2 else { return }
-        func span(_ text: Substring) -> (start: Int, count: Int) {
-            let numbers = text.dropFirst().split(separator: ",").map { Int($0) ?? 0 }
-            return (numbers.first ?? 0, numbers.count > 1 ? numbers[1] : 1)
+    fileprivate mutating func add(_ hunk: GitHunk, new: [String]) {
+        for line in hunk.byLine(new) {
+            if line.count == 0 {
+                deleted.append(line.at)
+            } else if line.old.isEmpty {
+                added.append(line.at + 1)
+            } else {
+                changed.append(line.at + 1)
+            }
+            hunks.append(line)
         }
-        let removed = span(parts[1]).count, (start, count) = span(parts[2])
-        if count == 0 {
-            deleted.append(start)
-        } else if removed == 0 {
-            added += Array(start..<start + count)
-        } else {
-            changed += Array(start..<start + count)
-        }
-        hunks.append(GitHunk(at: count == 0 ? start : start - 1, count: count))
     }
 }

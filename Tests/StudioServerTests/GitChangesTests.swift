@@ -38,6 +38,26 @@ import Testing
         #expect(changed == [folder.path + "/Lid.swift": "M", folder.path + "/New file.swift": "U", folder.path + "/Old.swift": "D"])
     }
 
+    @Test func eachLineOfAChangeIsItsOwn() throws {
+        let lines = try #require(GitChanges.read("""
+        diff --git a/Lid.swift b/Lid.swift
+        --- a/Lid.swift
+        +++ b/Lid.swift
+        @@ -2,2 +2,4 @@ struct Lid {
+        -    var width = 30
+        -    var height = 4
+        +    var width = 34
+        +    var rounding = 2
+        +    var height = 5
+        +
+        @@ -9 +10,0 @@
+        ---count
+        """)["Lid.swift"])
+        #expect(lines.changed == [2, 4] && lines.added == [3, 5] && lines.deleted == [10])
+        #expect(lines.hunks.map(\.at) == [1, 2, 3, 4, 10] && lines.hunks.map(\.count) == [1, 1, 1, 1, 0])
+        #expect(lines.hunks.map(\.old) == [["    var width = 30"], [], ["    var height = 4"], [], ["--count"]])
+    }
+
     @Test func aCompileErrorIsShort() {
         #expect(Compiler.firstError("[3/5]\n/a/b/Cap.swift:8:24: error: cannot find 'x'\nmore") == "Cap.swift, line 8: cannot find 'x'")
         #expect(Compiler.firstError("nothing") == "The code could not be compiled")
