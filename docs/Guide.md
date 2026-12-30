@@ -306,7 +306,16 @@ In a model's own tests, `built.fits(within: 0.2)` from letCAD gives the same lis
 
 ### Several models in one package
 
-A package can hold several models that share code. Give each its own folder and target, with its own `code2cad.json`, and put what they share in a library target:
+A package can hold a library of parts: a folder and a target for each, with one solid or one assembly in it.
+
+```swift
+let parts = ["Lid", "Hook"]  // Sources/Lid, Sources/Hook
+targets: parts.map { .target(name: $0, dependencies: [.product(name: "LetCAD", package: "letCAD")]) }
+```
+
+`letcad Sources/Hook` opens the hook, and what it exports goes in `Sources/Hook/out`. A `code2cad.json` in a part's folder is optional there too. A package with only one such part keeps its `out/` beside `Package.swift`, and so does one with a `code2cad.json` there, which stays one model.
+
+Models with a `build(draft:)` can share a package too. Each needs its own `code2cad.json` in its folder, `{}` is enough, and what they share goes in a library target:
 
 ```swift
 targets: [
@@ -316,7 +325,7 @@ targets: [
 ]
 ```
 
-`letcad` in `lid/` opens the lid, `letcad base` from the package opens the base. `letcad` in the package, or in any folder above it, opens the model used last there. The folder icon above the viewer's left panel shows a file tree of the package: a model's own file opens in the code pane, any other code file (a shared library, `Package.swift`) opens read-only, and a file or folder of another model switches to that model in the same tab. The arrow beside a folder folds or unfolds it, which the browser remembers; at first only the open model is unfolded. The folder with the `code2cad.json` is the model's: its `out/` and the paths its code reads are there. All the models compile in one generated package, so OpenCascade compiles once, and two can be open at once on different ports. What the library exports must be `public`. The viewer only watches the model's own folder, so after changing a library, save one of the model's files to recompile.
+`letcad` in `lid/` opens the lid, `letcad base` from the package opens the base. `letcad` in the package, or in any folder above it, opens the model used last there. The folder icon above the viewer's left panel shows a file tree of the package: a model's own file opens in the code pane, any other code file (a shared library, `Package.swift`) opens read-only, and a file or folder of another model switches to that model in the same tab. The arrow beside a folder folds or unfolds it, which the browser remembers; at first only the open model is unfolded. The model's folder has its `out/`, and the paths its code reads start there. All the models compile in one generated package, so OpenCascade compiles once, and two can be open at once on different ports. What the library exports must be `public`. The viewer only watches the model's own folder, so after changing a library, save one of the model's files to recompile.
 
 [`Geometry.swift`](Geometry.swift) has helpers worth copying when you write with Kernel directly. A project that imports OCCTSwift, as it could before, is asked to import `Kernel` instead: what it has goes by the same names. OpenCascade can report success after a cut or join that did nothing, so its `cut` and `join` check the volume, `round` and `fillet` fall back to smaller radii, and `tube` sweeps a round wire along points.
 

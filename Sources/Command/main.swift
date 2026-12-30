@@ -7,7 +7,7 @@ let usage = """
     letcad build [project] [folder] [--params file] [--draft] [--prebuilt]   writes 3MF, STL and STEP files to folder, project/out by default.
         --prebuilt also keeps its shapes in project/prebuilt, to commit: the model is there at once when somebody opens it first
     A project is a folder or file inside a Swift package with a Model struct. A package can hold several:
-    each in its own target folder with its own code2cad.json, sharing the package's other targets.
+    each in its own target folder, sharing the package's other targets. One that isn't only solids needs a code2cad.json there.
     """
 
 // the code2CAD package, compiled with each project: where this was built from, or CODE2CAD_HOME

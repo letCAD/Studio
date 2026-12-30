@@ -33,12 +33,13 @@ public func modelTree(_ top: URL, depth: Int = 6) -> Folder? {
     return walk(top.standardizedFileURL, depth)
 }
 
-// a folder with its own code2cad.json and target, or a package with one model
+// a target's folder that is a model, see Project.models, or a package with one model
 public func isModel(_ folder: URL) -> Bool {
     let files = FileManager.default
     let hasConfig = files.fileExists(atPath: Config.file(in: folder).path)
     let isPackage = files.fileExists(atPath: folder.appendingPathComponent("Package.swift").path)
-    guard hasConfig || isPackage, let found = try? Project.locate(folder) else { return false }
+    let hasCode = { ((try? files.contentsOfDirectory(atPath: folder.path)) ?? []).contains { $0.hasSuffix(".swift") } }
+    guard hasConfig || isPackage || hasCode(), let found = try? Project.locate(folder) else { return false }
     return found.folder.standardizedFileURL.path == folder.standardizedFileURL.path
 }
 
