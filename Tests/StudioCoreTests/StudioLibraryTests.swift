@@ -31,6 +31,19 @@ import Testing
         }
     }
 
+    // letCAD has a Gear too, and a model of that name is still the project's
+    @Test func aModelMayHaveTheNameOfOneInLetCAD() throws {
+        try inFolder { folder in
+            let root = folder.appendingPathComponent("gear")
+            try write("// swift-tools-version: 6.1\nimport PackageDescription\nlet package = Package(name: \"gear\", targets: [.target(name: \"gear\")])\n", "Package.swift", in: root)
+            try write("import LetCAD\n\nstruct Gear: Solid {\n    var body: some Solid { Box(20) }\n}\n", "Sources/gear/Gear.swift", in: root)
+            let project = Project(root: root, folder: root, sources: root.appendingPathComponent("Sources/gear"), module: "gear")
+            #expect(try writeHarness(project, code2cad: folder) == [])
+            let main = try String(contentsOf: project.harness.appendingPathComponent("Sources/\(project.runnerName)/main.swift"), encoding: .utf8)
+            #expect(main.contains("@testable import struct gear.Gear"))
+        }
+    }
+
     @Test func importingOCCTSwiftSaysWhatToImportInstead() throws {
         try inFolder { folder in
             let root = folder.appendingPathComponent("cube")

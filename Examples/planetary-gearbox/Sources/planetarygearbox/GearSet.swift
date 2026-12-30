@@ -1,4 +1,3 @@
-import Foundation
 import Parts
 
 // What the gears share, and the rest of the gearbox follows.
@@ -9,65 +8,29 @@ struct GearSet {
     let gap = 0.5  // between the gears and the carrier
 
     // Three planets fit evenly when the sun's and the ring's teeth add up to a multiple of 3
-    let ring: Int = 72
-    var sun: Int { ring / (ratio - 1) }
-    var planet: Int { (ring - sun) / 2 }
+    let ringTeeth: Int = 72
+    var sunTeeth: Int { ringTeeth / (ratio - 1) }
+
+    var ring: Gear { Gear(teeth: ringTeeth, module: module, play: play, inside: true) }
+    var sun: Gear { Gear(teeth: sunTeeth, module: module, play: play) }
+    var planet: Gear { Gear(teeth: (ringTeeth - sunTeeth) / 2, module: module, play: play) }
 
     let places: [Double] = [0, 120, 240]                     // of the planets, in degrees
-    var axis: Double { module * (sun + planet) / 2 }         // from the middle to a planet's
+    var axis: Double { sun.distance(to: planet) }            // from the middle to a planet's
     var axles: [SIMD2<Double>] { Pattern.circle(3, d: 2 * axis) }
 
     // The largest bearing that leaves enough of the planet around it. The screw through it is the planet's axle
     var bearing: Bearing.Size {
-        let most = module * (planet - 2.5) - 2 * 2.2
+        let most = planet.root - 2 * 2.2
         return [.b625, .b624].first { $0.dimensions.outer <= most } ?? .b623
     }
     var bearingAt: Double { (width - bearing.dimensions.width) / 2 }  // halfway up the planet
     var axle: Metric { Metric(bearing.dimensions.bore) }
 
     // A planet's own turn at a place around the sun, so its teeth stand in the ring's gaps there
-    func planetAngle(_ place: Double) -> Double { -place * ring / planet }
+    func planetAngle(_ place: Double) -> Double { -place * ring.teeth / planet.teeth }
     // and the sun's, so its teeth stand in the planets' gaps
-    func sunAngle(_ turn: Double) -> Double { turn + 180.0 * (planet - 1) / sun }
-}
-
-// The outline of a gear, or with `inside` of the hole in a ring that such a gear turns in.
-struct Teeth {
-
-    let count: Int
-    let module, play: Double
-    let inside: Bool
-
-    let pressure = Double.pi / 9  // 20°, as nearly all gears
-
-    var outline: some Profile {
-        let pitch = module * count / 2
-        let low = pitch - (inside ? 1 : 1.25) * module, high = pitch + (inside ? 1.25 : 1) * module
-        let tooth = tooth(from: low - module, to: high)
-        return Circle(r: low).adding { for i in 0..<count { tooth.rotated(i * 360.0 / count) } }
-    }
-
-    // Each side is an involute, the path of the end of a string unwound from the base circle. It keeps the speed even.
-    func tooth(from low: Double, to high: Double) -> Outline {
-        let pitch = module * count / 2, base = pitch * cos(pressure)
-        let end = ((high / base) * (high / base) - 1).squareRoot()  // how far the string is unwound at the tip, in radians
-        let half = .pi / (2 * count) + (inside ? play : -play) / (2 * pitch) + tan(pressure) - pressure  // half its angle at the base
-
-        // on the lower side, and mirrored
-        func at(_ r: Double, _ angle: Double) -> SIMD2<Double> { [r * cos(angle), r * sin(angle)] }
-        func mirrored(_ p: SIMD2<Double>) -> SIMD2<Double> { [p.x, -p.y] }
-
-        let start = at(base, -half)
-        let corner = at(high, end - atan(end) - half)
-        let arriving = corner - at(base * end * end / 3, end - half)
-        return Outline(
-            from: at(min(low, base - module), -half),
-            .line(to: start),
-            .curve(start, arriving, to: corner),
-            .arc(through: [high, 0], to: mirrored(corner)),
-            .curve(mirrored(arriving), mirrored(start), to: mirrored(start)),
-            .line(to: at(min(low, base - module), half)))
-    }
+    func sunAngle(_ turn: Double) -> Double { turn + 180.0 * (planet.teeth - 1) / sun.teeth }
 }
 
 // The gear in the middle, with the input shaft. Its boss stands on the bearing in the base.
@@ -83,7 +46,7 @@ struct Sun: Solid {
     var body: some Solid {
         let shaft = bearing.dimensions.bore, down = boss + 8 + sticksOut
 
-        Teeth(count: gears.sun, module: gears.module, play: gears.play, inside: false).outline
+        gears.sun
             .extruded(h: gears.width)
             .adding {
                 Cylinder(d: shaft + 2, h: boss).offset(z: -boss)
@@ -104,7 +67,7 @@ struct Planet: Solid {
     var body: some Solid {
         let bearing = Bearing(gears.bearing)
 
-        Teeth(count: gears.planet, module: gears.module, play: gears.play, inside: false).outline
+        gears.planet
             .subtracting { Circle(d: bearing.outer - 2 * shoulder) }
             .extruded(h: gears.width)
             .subtracting { bearing.seat(depth: gears.width - gears.bearingAt).offset(z: gears.width) }

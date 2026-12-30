@@ -12,6 +12,10 @@ struct Linkage {
 
     static let bearing = Bearing.Size.b623  // in each pivot but the servo's
 
+    // An MG90S or one of its many copies: measure yours. The top of its tabs is at z = 0, against the base
+    let servo = Servo(.mg90s)
+    var hornAt: Double { servo.bodyTop - servo.tabThickness + 0.3 }
+
     let reach, opening: Double
 
     let closed = 5     // the arms' angle from straight ahead when the pads touch, in degrees

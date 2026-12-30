@@ -257,7 +257,7 @@ private func importingOCCTSwift(_ folder: URL) -> String? {
 // the letCAD package as code2CAD's own Package.swift asks for it: SwiftPM wants both to ask for the same
 private var letCADPackage: String {
     ProcessInfo.processInfo.environment["LETCAD_HOME"].map { ".package(name: \"letCAD\", path: \(literal($0)))" }
-        ?? ".package(url: \"https://github.com/letCAD/letCAD.git\", exact: \"0.3.0\")"
+        ?? ".package(url: \"https://github.com/letCAD/letCAD.git\", exact: \"0.4.0\")"
 }
 
 // The ready examples compile with the letCAD commit code2CAD was tested with, the one in its Package.resolved, not the newest
@@ -415,6 +415,7 @@ private func solidsMain(_ project: Project, _ root: String, _ config: Config, pl
     import StudioServer
     import LetCAD
     @testable import \(live ? project.liveModule : project.module)
+    @testable import struct \(live ? project.liveModule : project.module).\(root)  // by its name, as letCAD may have one with the same
 
     private func code2cadRoot() -> \(root) { \(root)() }
 

@@ -4,6 +4,6 @@ import PackageDescription
 let package = Package(
     name: "toy-brick",
     platforms: [.macOS(.v13)],
-    dependencies: [.package(url: "https://github.com/letCAD/letCAD.git", from: "0.3.0")],
+    dependencies: [.package(url: "https://github.com/letCAD/letCAD.git", from: "0.4.0")],
     targets: [.target(name: "toybrick", dependencies: [.product(name: "LetCAD", package: "letCAD"), .product(name: "Parts", package: "letCAD")])]
 )

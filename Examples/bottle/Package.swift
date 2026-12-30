@@ -4,6 +4,6 @@ import PackageDescription
 let package = Package(
     name: "bottle",
     platforms: [.macOS(.v13)],
-    dependencies: [.package(url: "https://github.com/letCAD/letCAD.git", from: "0.3.0")],
+    dependencies: [.package(url: "https://github.com/letCAD/letCAD.git", from: "0.4.0")],
     targets: [.target(name: "bottle", dependencies: [.product(name: "LetCAD", package: "letCAD")])]
 )
