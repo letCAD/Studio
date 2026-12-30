@@ -166,7 +166,7 @@ private func sketch<D: Design>(_ design: D.Type, _ numbers: ToldNumbers?) -> Nev
     Messenger.setDefaultTraceLevel(.warning)
     func answer(_ json: String) {
         print("SKETCH\t" + json)
-        fflush(nil)
+        flushPrinted()
     }
     while let line = readLine() {
         do {
@@ -193,7 +193,7 @@ private func pick<D: Design>(_ design: D.Type) -> Never {
     Messenger.setDefaultTraceLevel(.warning)
     func answer(_ json: String) {
         print("PICK\t" + json)
-        fflush(nil)
+        flushPrinted()
         exit(0)
     }
     func fail(_ message: String) -> Never {

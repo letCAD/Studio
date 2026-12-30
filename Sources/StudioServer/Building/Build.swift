@@ -91,7 +91,7 @@ let previewFile = "preview.json"
 // a line the server reads from the log while building: the step, how much of it is done, and of how much
 func progress(_ step: String, _ done: Int, _ total: Int, since: Date) {
     print("PROGRESS\t\(step)\t\(done)\t\(total)\t\(since.timeIntervalSince1970)")
-    fflush(nil)
+    flushPrinted()
 }
 
 // What OpenCascade made of a model, the slowest step of most builds

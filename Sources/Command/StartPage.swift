@@ -62,7 +62,7 @@ final class StartPage: @unchecked Sendable {
             switch state {
             case .ready:
                 print("Choose a project: http://localhost:\(port)  (Ctrl+C to stop)")
-                fflush(nil)
+                flushPrinted()
                 if open { Desktop.browse("http://localhost:\(port)") }
                 if let first { start(first, nil) }
                 // for the next one opened, if the install couldn't, or Studio was updated without it
