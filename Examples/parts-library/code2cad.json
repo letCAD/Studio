@@ -1,6 +1,7 @@
 {
   "title": "Parts library",
   "model": "PartsLibrary",
+  "clearance": { "touching": ["helical gear / helical pinion", "ring gear / ring pinion"] },
   "parts": [
     { "match": "* screw", "color": "#8d939e" },
     { "match": "* nut", "color": "#d9a441" },
@@ -13,6 +14,13 @@
     { "match": "bearing seat", "color": "#5b8ec4" },
     { "match": "bearing *", "color": "#b9c3cc" },
     { "match": "linear bearing *", "color": "#8fb3a3" },
-    { "match": "extrusion *", "color": "#c8ccd2" }
+    { "match": "extrusion *", "color": "#c8ccd2" },
+    { "match": "standoff *", "color": "#d9a441" },
+    { "match": "servo plate", "color": "#5b8ec4" },
+    { "match": "servo *", "color": "#4a4f58" },
+    { "match": "* gear", "color": "#8fb3a3" },
+    { "match": "* pinion", "color": "#e9e4d4" },
+    { "match": "battery seat", "color": "#5b8ec4" },
+    { "match": "battery *", "color": "#d9603b" }
   ]
 }
