@@ -31,7 +31,7 @@ let cubeHover = -1;
 
 export function paintCube() {
   const style = getComputedStyle(document.body);
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const dark = theme.dark;
   cubeMaterials.forEach((material, i) => {
     const canvas = Object.assign(document.createElement('canvas'), { width: 128, height: 128 });
     const g = canvas.getContext('2d');
@@ -96,5 +96,5 @@ cubeCanvas.onclick = e => {
 $('home').onclick = () => turnTo(page.homeView.clone(), fitDistance(page.homeView));
 
 controls.addEventListener('change', drawCube);
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintCube);
+addEventListener('theme', paintCube);
 paintCube();

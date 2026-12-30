@@ -218,7 +218,6 @@ const round = (n, digits) => String(+n.toFixed(digits));
 export function comparing(ctx) {
   const measure = volumes(ctx.renderer),
     root = new THREE.Group();
-  const dark = matchMedia('(prefers-color-scheme: dark)');
   ctx.scene.add(root);
   /** @type {any} */
   let before; // the model when the drag began, see start
@@ -290,7 +289,7 @@ export function comparing(ctx) {
 
   // faint, and fainter still where the new shape is in front
   function outline(name, { lines, geometry }) {
-    const color = dark.matches ? 0xffffff : 0x18181b;
+    const color = theme.dark ? 0xffffff : 0x18181b;
     if (!around) ctx.scene.add((around = silhouette(color, 0.4)).quad);
     const group = new THREE.Group(),
       front = edgeLines(lines),

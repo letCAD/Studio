@@ -26,7 +26,7 @@ These files are outside the folders:
 - `page.js` is what the page knows: the model on screen, what is selected, what is being changed. Something that more than one file changes is there, as `page.selected`. What only one file changes stays in that file.
 - `tools.js` makes the tools (the chamfer, the hole, the ruler…) and tells each what it needs to know of the page. Their order counts: the first one gets a key or a click first.
 - `helpers.js` has the few small functions used everywhere.
-- `open.html` and `open.js` are the start page, where a model is chosen. `tree.js`, the tree of folders, is for both pages.
+- `open.html` and `open.js` are the start page, where a model is chosen. `tree.js`, the tree of folders, and `theme.js`, light or dark, are for both pages.
 
 The addresses `/preview/` and `/out/` are the server's, for models it built, so the page can't have folders of those names. That is why the preview's folder is called `instant-preview/`.
 
