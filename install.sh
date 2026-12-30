@@ -53,7 +53,15 @@ older_than() {
 download() {
     if [ -d "$dir/.git" ]; then
         say "Updating Studio in $dir"
-        git -C "$dir" pull --ff-only || fail "couldn't update $dir. If you changed the examples there, copy your changes elsewhere or commit them, then run this again."
+        # main's history was replaced once, so an older copy can't fast-forward. It moves to the new one if its
+        # commit was published, not made there. Both ways stop at an edited file that the update changes too
+        git -C "$dir" fetch origin main || fail "couldn't download the update."
+        if git -C "$dir" merge-base --is-ancestor HEAD origin/main || ! grep -q "$(git -C "$dir" rev-parse HEAD)" "$dir/.git/logs/refs/remotes/origin/main"; then
+            git -C "$dir" merge --ff-only origin/main
+        else
+            git -C "$dir" reset --keep origin/main
+        fi || fail "couldn't update $dir. If you changed the examples there, set your changes aside with: git -C \"$dir\" stash -u
+Then run this again, and bring them back with: git -C \"$dir\" stash pop"
     elif [ -e "$dir" ]; then
         fail "$dir already exists and isn't Studio. Choose another folder: curl … | STUDIO_DIR=~/another-folder sh"
     else
