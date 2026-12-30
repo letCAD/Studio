@@ -76,6 +76,27 @@ import Testing
         try await serving(18812) { _ in [] }.cancel()
     }
 
+    // a program that is being started has a copy of every open socket for a moment
+    @Test func thePortIsFreeAgainWhileProgramsStart() async throws {
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<3 {
+                group.addTask {
+                    while !Task.isCancelled {
+                        let process = Process()
+                        process.executableURL = URL(fileURLWithPath: "/bin/true")
+                        try process.run()
+                        process.waitUntilExit()
+                    }
+                }
+            }
+            for _ in 0..<1000 {
+                let listener = try await serving(18820) { _ in [] }
+                try await state(of: listener) { if case .cancelled = $0 { true } else { false } } after: { $0.cancel() }
+            }
+            group.cancelAll()
+        }
+    }
+
     // a page that is closed while it loads the model: each hangs up before it has read all of it
     @Test func othersCanHangUpInTheMiddle() async throws {
         let body = Data(count: 3_000_000)
