@@ -77,17 +77,20 @@ export async function poll() {
     markError(error);
     if (report) {
       const now = JSON.stringify(
-        report.values.map(v => [v.key, v.group, v.label, v.min, v.max, v.standard, v.choices, v.whole]),
+        report.values.map(v => [v.key, v.group, v.label, v.min, v.max, v.standard, v.choices, v.names, v.whole]),
       ); // the JSON order varies
       if (now !== page.definitions && !page.holding) {
         const kept = page.edited && currentSizes();
         page.definitions = now;
-        // a size that became an Int may still be held at a number with decimals
         makeSizes(
-          report.values.map(v => ({
-            ...v,
-            value: kept ? (v.whole ? Math.round(kept[v.key] ?? v.standard) : (kept[v.key] ?? v.standard)) : v.value,
-          })),
+          report.values.map(v => {
+            if (!kept) return v;
+            // the places of an enum's cases say nothing once it has others
+            const same = String(v.names) === String(inputs.get(v.key)?.names),
+              value = (same ? kept[v.key] : undefined) ?? v.standard;
+            // a size that became an Int may still be held at a number with decimals
+            return { ...v, value: v.whole ? Math.round(value) : value };
+          }),
         );
       }
       const matches = report.values.every(v => Number(inputs.get(v.key).number.value) === v.value);

@@ -147,6 +147,7 @@ export function makeSizes(values) {
       min: v.min,
       max: v.max,
       choices: v.choices,
+      names: v.names,
       whole: v.whole,
       standard: v.standard,
     });
@@ -219,7 +220,7 @@ export function drawSizes() {
   for (const [key, i] of inputs) {
     const base = committedSize(key);
     i.row.classList.toggle('changed', Number(i.number.value) !== base);
-    const was = i.box ? (base ? 'on' : 'off') : base;
+    const was = i.box ? (base ? 'on' : 'off') : (i.names?.[base] ?? base);
     i.restore.title = `Back to ${was}, as in the last commit`;
     i.restore.ariaLabel = `${i.label}, back to ${was}`;
     i.tick.style.setProperty('--at', Math.min(1, Math.max(0, (base - i.min) / (i.max - i.min))));

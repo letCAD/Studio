@@ -13,6 +13,7 @@ import Foundation
 // still makes a switch of a number that is 0 or 1,
 // or `// 3, 4, 5, 6, 8 Diameter` for one of a few values. The struct name is the group, unless `Group: ` is in
 // front of the label. `// advanced: 0.1...0.5 Slip` folds it away with the tuning sizes.
+// A `var` that holds an enum is a choice by name, without a comment too, see EnumSize; `// choice: Fin tabs` names it.
 // `// size: 0.8...6 Wall` says the same. The long forms are `// code2cad: 0.8...6 Box: Wall`, `// code2cad: toggle …` and `// code2cad: advanced 0.1...0.5 …`
 public struct SizeMark: Sendable, Equatable {
     public var key, owner, field, file, group, label: String
@@ -20,7 +21,11 @@ public struct SizeMark: Sendable, Equatable {
     public var toggle: Bool
     public var isBool = false  // a toggle written `true` or `false`, 1 or 0 in `value`; the others are the numbers 0 and 1
     public var choices: [Double]? = nil  // the only values allowed, from small to large, nil for a range or a toggle
+    public var names: [String]? = nil  // an enum's cases, whose places from 0 are the choices
+    public var titles: [String]? = nil  // and how they're shown
+    public var type: String? = nil  // the enum, as the code calls it there
     public var line: Int  // of the var, from 0
+    public var column = 0  // of the case written, for an enum
     public var advanced = false  // tuning, folded away in the viewer until asked for
     public var isWhole = false  // an `Int`, a count of something: its slider moves in whole steps
     public var isPlain = false  // a switch without a comment: when it can't be changed, nothing is said about it
@@ -131,6 +136,8 @@ nonisolated(unsafe) private let typedSizeLine = /^\s*(?:(?:public|private|filepr
 nonisolated(unsafe) private let countLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+):\s*Int\s*=\s*(-?[0-9]+)(?![0-9_.])/
 nonisolated(unsafe) private let untypedSizeLine = /^\s*(?:(?:public|private|fileprivate|internal)\s+)?var\s+(\w+)\s*=\s*(-?[0-9]+(?:\.[0-9]+)?)\s*(?:\/\/.*)?$/
 nonisolated(unsafe) private let boolLine = /^\s*(?:(public|private|fileprivate|internal)\s+)?var\s+(\w+)(?:\s*:\s*Bool)?\s*=\s*(true|false)\s*(?:\/\/.*)?$/
+// what the comment of an enum's `var` can say, which needs none
+nonisolated(unsafe) private let choiceComment = /^\s*\/\/\s*(choice|advanced)(:)?(?:\s+(?:([^:]+?):\s+)?(.+?))?\s*$/
 nonisolated(unsafe) let letCADImport = /(?m)^\s*(?:@\w+\s+)*import\s+(?:LetCAD|Parts)\b/
 
 // a `var` that holds a Double, an Int or a Bool, with its name and value. Without a type, a whole number is a Double only where
@@ -283,8 +290,26 @@ private func constants(in line: String) -> [(name: String, value: Double)] {
     }
 }
 
+// an enum's `var`, with the comment at the end of its line, or the one above it, which counts more
+private func choiceMark(_ size: EnumSize, file: String, line: String, above: String?) -> SizeMark {
+    let owner = size.owner.last!
+    var mark = SizeMark(key: size.field, owner: owner, field: size.field, file: file, group: owner, label: words(size.field),
+                        min: 0, max: Double(size.names.count - 1), value: Double(size.value), toggle: false, choices: size.names.indices.map(Double.init),
+                        names: size.names, titles: size.titles, type: size.type, line: size.line, column: size.column, isPlain: true)
+    for comment in [above, trailingComment(line)] {
+        // `// advanced settings are below` is prose
+        guard let said = comment?.firstMatch(of: choiceComment), said.2 != nil || said.1 == "advanced" && said.4 == nil else { continue }
+        mark.advanced = said.1 == "advanced"
+        if let label = said.4 { mark.label = String(label) }
+        if let group = said.3 { mark.group = String(group) }
+        break
+    }
+    return mark
+}
+
 public func scanSizes(_ files: [String: String]) -> SizeScan {
     var scan = SizeScan()
+    let enums = EnumSize.find(in: files)
     for (file, text) in files.sorted(by: { $0.key < $1.key }) {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let wholeIsDouble = text.contains(letCADImport)
@@ -321,6 +346,10 @@ public func scanSizes(_ files: [String: String]) -> SizeScan {
             if pending == nil, nesting.isAtMembers, !owner.isEmpty, let found = plainSwitch(line) {
                 scan.marks.append(SizeMark(key: found.name, owner: owner, field: found.name, file: file, group: owner, label: words(found.name),
                                            min: 0, max: 1, value: found.value, toggle: true, isBool: true, line: i, isPlain: true))
+                continue
+            }
+            if pending == nil, let size = enums[file]?.first(where: { $0.line == i }) {
+                scan.marks.append(choiceMark(size, file: file, line: line, above: i > 0 ? lines[i - 1] : nil))
                 continue
             }
             guard let mark = pending, !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }

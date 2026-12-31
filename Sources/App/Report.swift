@@ -34,6 +34,7 @@ struct Report: Decodable, Equatable {
         let min, max, value, standard: Double
         let toggle: Bool
         var choices: [Double]?
+        var names: [String]?  // what the choices are called, for an enum
         var whole: Bool?  // a count, an Int in the code
         var advanced: Bool?  // a tuning size, folded away
         var id: String { key }

@@ -21,6 +21,13 @@ struct SizeCode: Equatable {
         }
         for mark in scan.marks {
             var lines = rest[mark.file]!.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            if let names = mark.names {
+                let line = lines[mark.line] as NSString, name = names[Int(mark.value)]
+                lines[mark.line] = line.replacingCharacters(in: NSRange(location: mark.column, length: name.utf16.count), with: "?")
+                rest[mark.file] = lines.joined(separator: "\n")
+                defaults[mark.key] = mark.value
+                continue
+            }
             let value = mark.isBool ? /= *(?:true|false)/ : /= *-?[0-9]+(?:\.[0-9]+)?/
             lines[mark.line] = lines[mark.line].replacing(value, with: mark.isBool ? "= ?" : "= #", maxReplacements: 1)
             rest[mark.file] = lines.joined(separator: "\n")

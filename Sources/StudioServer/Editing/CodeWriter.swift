@@ -7,12 +7,12 @@ struct CodeWriter {
     let builder: Builder
     private var code: ModelCode { builder.code }
 
-    // Swaps numbers for numbers, true for false or colours for colours. All of them or none
+    // Swaps numbers for numbers, true for false, an enum's case for another or colours for colours. All of them or none
     func write(_ edits: [NumberEdit]) -> Bool {
         var before: [String: String] = [:]
         var after: [String: [String]] = [:]
         for edit in edits {
-            guard edit.swapsValues || Self.swapsColors(edit) else { return false }
+            guard edit.swapsValues || Self.swapsColors(edit) || edit.swapsCases(in: code.swiftTexts) else { return false }
             if after[edit.file] == nil {
                 guard let text = code.text(edit.file) else { return false }
                 before[edit.file] = text

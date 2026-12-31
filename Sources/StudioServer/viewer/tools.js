@@ -79,7 +79,7 @@ const sizing = {
         group: v.group,
         tint: layerOf(v.key)?.shown,
         built: v.toggle ? undefined : Number(v.value),
-        value: v.toggle ? (Number(n) ? 'on' : 'off') : String(+Number(n).toFixed(3)),
+        value: v.toggle ? (Number(n) ? 'on' : 'off') : (v.names?.[n] ?? String(+Number(n).toFixed(3))),
       };
     }),
     ...(page.shown.report?.constants ?? []).map(c => ({

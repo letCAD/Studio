@@ -153,7 +153,7 @@ public enum VariableEdit {
             utf16 += String(decoding: bytes[utf8..<number.range.lowerBound], as: UTF8.self).utf16.count
             utf8 = number.range.lowerBound
             while seen < utf16 { if t.is(seen, "\n") { line += 1; lineStart = seen + 1 }; seen += 1 }
-            guard number.live, !number.isBool, let value = Double(number.text) else { return nil }
+            guard number.live, number.isNumber, let value = Double(number.text) else { return nil }
             let written = String(decoding: bytes[number.range], as: UTF8.self), signed = written.hasPrefix("-")
             let from = utf16 + (signed ? 1 : 0), to = utf16 + written.utf16.count
             guard let owner = types.filter({ $0.open < from && $0.close > to }).max(by: { $0.open < $1.open }), isInside(t, clean, owner.open, from) else { return nil }

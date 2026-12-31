@@ -863,7 +863,16 @@ private struct SizeRow: View {
     let hover: (Bool) -> Void  // over the eye: what it changes is shown in pink
     var reveal: () -> Void = {}  // its line in the code
 
-    private var was: String { value.toggle ? (committed != 0 ? "on" : "off") : committed.formatted() }
+    private var was: String { value.toggle ? (committed != 0 ? "on" : "off") : name(committed) ?? committed.formatted() }
+
+    // an enum's case, its value being the case's place
+    private func name(_ n: Double) -> String? {
+        guard let names = value.names, let place = Int(exactly: n), names.indices.contains(place) else { return nil }
+        return names[place]
+    }
+
+    // too much to say in buttons side by side
+    private var isMenu: Bool { value.names.map { $0.count > 4 || $0.joined().count + 3 * $0.count > 30 } ?? false }
 
     // an Int only takes whole numbers
     private func allowed(_ n: Double) -> Double { value.whole == true ? n.rounded() : n }
@@ -892,7 +901,7 @@ private struct SizeRow: View {
                     .opacity(edited ? 1 : 0)
                     .disabled(!edited)
                     .help("Back to \(was), as in the last commit")
-                if !value.toggle {
+                if !value.toggle, value.names == nil {
                     TextField("", value: Binding(get: { current }, set: { changed(min(max(allowed($0), value.min), value.max), true) }),
                               format: .number.precision(.fractionLength(0...2)))
                         .textFieldStyle(.plain)
@@ -904,13 +913,18 @@ private struct SizeRow: View {
                         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(edited ? Theme.warn.opacity(0.5) : Theme.input))
                 }
             }
-            if let choices = value.choices, !value.toggle {
+            if let choices = value.choices, isMenu {
+                Picker("", selection: Binding(get: { current }, set: { changed($0, true) })) {
+                    ForEach(choices, id: \.self) { Text(name($0) ?? "").tag($0) }
+                }
+                .labelsHidden()
+            } else if let choices = value.choices, !value.toggle {
                 // a few choices as buttons side by side, as in the browser
                 HStack(spacing: 2) {
                     ForEach(choices, id: \.self) { choice in
                         let on = choice == current
                         Button { changed(choice, true) } label: {
-                            Text(choice.formatted(.number.precision(.fractionLength(0...2)))).font(Theme.small.monospacedDigit())
+                            Text(name(choice) ?? choice.formatted(.number.precision(.fractionLength(0...2)))).font(Theme.small.monospacedDigit())
                                 .fontWeight(on && edited ? .semibold : .regular)
                                 .foregroundStyle(on ? (edited ? Theme.warn : Theme.text) : Theme.dim)
                                 .frame(maxWidth: .infinity, minHeight: 24)

@@ -34,7 +34,7 @@ public enum AskInstructions {
 
         # Style
         Short and plain, as in the examples:
-        - `var` for the two to five sizes someone would like to slide, each with its range beside it: `var width = 60  // 20...120`. Only a number or `true`/`false`, never a formula, and inside the range. `// 3, 4, 5` for a few choices. A count of something is an `Int`, so its slider moves in whole steps: `var rows: Int = 2  // 1...6`.
+        - `var` for the two to five sizes someone would like to slide, each with its range beside it: `var width = 60  // 20...120`. Only a number, `true`/`false` or an enum's case, never a formula, and inside the range. `// 3, 4, 5` for a few choices. A choice between kinds rather than sizes is an enum, without a comment: `enum Tip { case round, flat }`, then `var tip = Tip.round`. A count of something is an `Int`, so its slider moves in whole steps: `var rows: Int = 2  // 1...6`.
         - `let` for the other sizes. No `: Double`; whole numbers are sizes too: `let wall = 2`.
         - Short names that say what it is: `width`, `wall`, `ringHole`. No abbreviations, no `myCube`.
         - `body` is one chain: the main shape, then `.adding`, `.subtracting`, `.fillet`. Longer steps get a `var name: some Solid` of their own.
