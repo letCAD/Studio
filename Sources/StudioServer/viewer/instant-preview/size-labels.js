@@ -226,7 +226,10 @@ export function influence(ctx) {
       .filter(k => on[k])
       .join(word);
   const kindOf = item => (item.constant ? 'constants' : 'variables');
-  const asked = item => on[kindOf(item)];
+  // the advanced ones stay off the model, as they are folded away in the panel, until the setting asks for them
+  const advanced = document.querySelector('#advanced-names');
+  const tucked = item => !!item.advanced && !advanced.checked;
+  const asked = item => on[kindOf(item)] && !tucked(item);
   const layer = Object.assign(document.createElement('div'), { id: 'names', hidden: true });
   const lines = svg('svg');
   lines.setAttribute('aria-hidden', true);
@@ -252,7 +255,7 @@ export function influence(ctx) {
     const next = new Map();
     for (const m of now) {
       const item = items.get(m.key) ?? make(m.key);
-      Object.assign(item, { need: undefined, tint: undefined, constant: undefined }, m, {
+      Object.assign(item, { need: undefined, tint: undefined, constant: undefined, advanced: undefined }, m, {
         name: same.get(m.name) > 1 && m.group ? `${m.group}.${m.name}` : m.name,
       });
       const text = `${item.name} = ${item.value}`;
@@ -649,7 +652,8 @@ export function influence(ctx) {
 
   function tell() {
     const all = [...items.values()].filter(asked),
-      left = all.filter(i => !i.found).length;
+      left = all.filter(i => !i.found).length,
+      some = [...items.values()].some(i => on[kindOf(i)] && tucked(i)); // left out, so nothing is said of them
     for (const [kind, button] of Object.entries(toggles)) {
       const mine = all.filter(i => kindOf(i) === kind),
         missing = mine.filter(i => !i.found).length;
@@ -660,9 +664,9 @@ export function influence(ctx) {
       !any() || !ctx.built()
         ? ''
         : !all.length
-          ? `This model has no ${kinds(' or ')}`
+          ? `This model has no ${kinds(' or ')}${some ? ' but advanced ones' : ''}`
           : part && !left && !all.some(i => i.shapes?.some(s => s.name === part))
-            ? `None of the ${kinds(' and ')} changes ${part.replaceAll('_', ' ')}`
+            ? `None of the ${kinds(' and ')}${some ? ' shown' : ''} changes ${part.replaceAll('_', ' ')}`
             : '';
     note.hidden = !note.textContent;
   }
@@ -915,6 +919,11 @@ export function influence(ctx) {
     };
     turn(kind, (localStorage.getItem(`influence.${kind}`) ?? localStorage.getItem('influence')) === 'on'); // `influence` was one switch for both
   }
+  advanced.checked = localStorage.getItem('influence.advanced') === 'on';
+  advanced.onchange = () => {
+    localStorage.setItem('influence.advanced', advanced.checked ? 'on' : 'off');
+    show();
+  };
   tell();
 
   return {

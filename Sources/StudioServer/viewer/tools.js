@@ -78,6 +78,7 @@ const sizing = {
         says: v.label,
         group: v.group,
         tint: layerOf(v.key)?.shown,
+        advanced: v.advanced,
         built: v.toggle ? undefined : Number(v.value),
         value: v.toggle ? (Number(n) ? 'on' : 'off') : (v.names?.[n] ?? String(+Number(n).toFixed(3))),
       };
