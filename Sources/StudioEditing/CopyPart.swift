@@ -50,26 +50,10 @@ extension Deleting {
 
     // MARK: - its line
 
-    // the one of these lines that makes this part. The names are given as letCAD does it: the second Post is "post-2"
+    // the one of these lines that makes this part
     func line(of part: RenameRequest.Part, in shown: String) throws -> (Line, all: [Line]) {
-        guard let type = part.owner, !type.isEmpty else { throw Refusal(text: "Studio can't tell which code makes this part. Change it in the code") }
-        let lines = lines(of: type), base = partName(ofType: type)
-        guard let first = lines.first else { throw Refusal(text: "\(type) has no line of its own in the assembly. Change it in the code") }
-        let given = lines.map { name($0, base) }
-        var found = first
-        if lines.count > 1 {
-            var taken = Set(given.compactMap { $0 }), all: [String] = []
-            for name in given {
-                var free = name ?? base, n = 1
-                while name == nil, !taken.insert(free).inserted { n += 1; free = "\(base)-\(n)" }
-                all.append(free)
-            }
-            // else one makes several, or none
-            guard all.sorted() == asked.parts.filter({ $0.owner == type }).map(\.name).sorted(), all.count(where: { $0 == part.name }) == 1 else {
-                throw Refusal(text: "\(type) is used in several places. Change the one you mean in the code")
-            }
-            found = lines[all.firstIndex(of: part.name)!]
-        }
+        let (own, lines) = try ownLines(of: part)
+        guard own.count == 1, let found = own.first else { throw several(part) }
         // directly in the assembly that is shown
         var up = found.item.parent
         while let at = up, !at.is(AccessorBlockSyntax.self) {
@@ -82,8 +66,37 @@ extension Deleting {
         return (found, lines)
     }
 
+    // the lines that make this part, of all those of its struct. A pattern is one line, for all its copies; references without
+    // a name of their own are one part. The names are given as letCAD does it: the second Post is "post-2"
+    func ownLines(of part: RenameRequest.Part) throws -> (own: [Line], all: [Line]) {
+        guard let type = part.owner, !type.isEmpty else { throw Refusal(text: "Studio can't tell which code makes this part. Change it in the code") }
+        let lines = lines(of: type), base = partName(ofType: type)
+        guard !lines.isEmpty else { throw Refusal(text: "\(type) has no line of its own in the assembly. Change it in the code") }
+        let known = Set(asked.parts.filter { $0.owner == type }.map(\.name))
+        guard lines.count > 1, known.count > 1 else { return (lines, lines) }
+        let given = lines.map { name($0, base) }
+        var taken = Set(given.compactMap { $0 }), all: [String] = []
+        for name in given {
+            var free = name ?? base, n = 1
+            while name == nil, !taken.insert(free).inserted { n += 1; free = "\(base)-\(n)" }
+            all.append(free)
+        }
+        // else one makes several, or none, or it isn't known which assembly comes first
+        guard Set(all) == known, Set(lines.map { body($0.item) }).count == 1 else { throw several(part) }
+        return (zip(lines, all).filter { $1 == part.name }.map(\.0), lines)
+    }
+
+    // the assembly's that a line is in
+    private func body(_ item: CodeBlockItemSyntax) -> SyntaxIdentifier? {
+        var up = item.parent
+        while let at = up, !at.is(AccessorBlockSyntax.self) { up = at.parent }
+        return up?.id
+    }
+
+    private func several(_ part: RenameRequest.Part) -> Refusal { Refusal(text: "\(part.owner ?? "") is used in several places. Change the one you mean in the code") }
+
     // every line of an assembly that is only this type, also by a property that holds it, in the order they are written
-    private func lines(of type: String) -> [Line] {
+    func lines(of type: String) -> [Line] {
         var found: [Line] = [], seen: Set<SyntaxIdentifier> = []
         let isOwn = names.declarations(of: type).contains(where: \.isType)
         for (i, token) in isOwn ? names.references(toGlobalType: type) : names.places(of: type) where ownCode(Syntax(token)) == nil {

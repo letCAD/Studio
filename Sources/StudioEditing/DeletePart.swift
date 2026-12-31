@@ -46,8 +46,11 @@ struct Deleting {
         guard case .solid(let shown) = root else { throw Refusal(text: "This model is put together by a build function. Delete the part in the code") }
         guard let type = part.owner, !type.isEmpty else { throw Refusal(text: "Studio can't tell which code makes this part. Delete it in the code") }
         let gone = Set(asked.parts.filter { $0.owner == type }.map(\.name))
-        // one of several, each on its own line: the others stay, with the struct
-        if gone.count > 1, asked.printed.contains(where: { $0 != part.name }), let (own, all) = try? line(of: part, in: shown), all.count == gone.count { return try one(own, type, part.name) }
+        // one of several, on a line of its own: the others stay, with the struct
+        if gone.count > 1, lines(of: type).count > 1 {
+            guard asked.printed.contains(where: { $0 != part.name }) else { throw Refusal(text: "It's the only part, so there would be no model left") }
+            return try one(ownLines(of: part).own, type, part.name)
+        }
         guard type != shown, !asked.printed.allSatisfy(gone.contains) else { throw Refusal(text: "It's the only part, so there would be no model left") }
         let declared = names.declarations(of: type).filter(\.isType)
         guard !declared.isEmpty else { throw Refusal(text: "\(type) isn't a struct of this model. Delete its line in the assembly") }
@@ -106,11 +109,19 @@ struct Deleting {
         return .init(edits: edits, files: names.sorted(), type: type, shows: file(self.names.files[home].path), parts: gone.sorted())
     }
 
-    private func one(_ line: Line, _ type: String, _ part: String) throws -> DeleteAnswer.Deleted {
-        let source = names.files[line.file]
-        let edit = FileEdit(file: source.path, text: source.text, changes: try changes([Cut(range: range(line.item))], line.file))
-        try check([edit], try root(asked.code.map { ($0.path, $0.text) })!)
-        return .init(edits: [edit], files: [], type: type, shows: file(source.path), parts: [part])
+    private func one(_ lines: [Line], _ type: String, _ part: String) throws -> DeleteAnswer.Deleted {
+        try checkNotEmpty(lines.map(\.item))
+        var cuts: [Int: [Cut]] = [:]
+        for line in lines { cuts[line.file, default: []].append(Cut(range: range(line.item), new: try content(of: made(line.item), type, in: line.item, line.file) ?? "")) }
+        let edits = try cuts.sorted { $0.key < $1.key }.map { i, cuts in FileEdit(file: names.files[i].path, text: names.files[i].text, changes: try changes(cuts, i)) }
+        try check(edits, try root(asked.code.map { ($0.path, $0.text) })!)
+        return .init(edits: edits, files: [], type: type, shows: file(names.files[lines[0].file].path), parts: [part])
+    }
+
+    // the `Cup(…)` that a line starts with
+    func made(_ item: CodeBlockItemSyntax) -> FunctionCallExprSyntax? {
+        let base = steps(item).last.flatMap { $0.access.base.map(Syntax.init) } ?? Syntax(item.item)
+        return base.as(FunctionCallExprSyntax.self)
     }
 
     // MARK: - what a use of it is
