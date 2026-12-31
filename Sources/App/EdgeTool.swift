@@ -72,7 +72,7 @@ final class EdgeTool: ObservableObject, ModelTool {
 
     // another model is shown: its lines are others
     func modelChanged() {
-        guard let id = workspace?.engine?.report?.id, id != shown else { return }
+        guard let id = workspace?.modelId, id != shown else { return }
         (shown, faces, words, over) = (id, [:], [:], nil)
         hovered = mark()
         if kind != nil, part != nil { clear("The model changed, click the \(kind!.byFace ? "faces" : "edges") again") }
@@ -199,10 +199,11 @@ final class EdgeTool: ObservableObject, ModelTool {
 
     // MARK: - writing it
 
-    struct Asked: Encodable { let owner, step: String; let size: Double; let rule: String?; let limit: Double?; let variable: Bool }
+    struct Asked: Encodable { let owner, step: String; let size: Double; let rule: String?; let limit: Double?; let variable: Bool; let after: StepEdit.Place? }
 
     func apply() async {
         guard !busy, let kind, let part, let workspace, let owner = workspace.owner(of: part)?.name else { return }
+        if let problem = workspace.steps.onlySketch(owner) { return tell(problem, bad: true) }
         guard size > 0 else { return tell("Give a size above 0 mm", bad: true) }
         let limit = kind.byFace ? faces(of: part)?.thickest(open: open) : nil
         if let limit, size >= limit - 1e-6 { return tell("Too thick: the walls would meet, keep it under \(numberText((limit * 100).rounded(.down) / 100)) mm", bad: true) }
@@ -212,7 +213,7 @@ final class EdgeTool: ObservableObject, ModelTool {
         await finding?.value
         guard mine == turn, all || rule != nil else { return }
         sizes[kind] = size
-        let problem = await workspace.write(Asked(owner: owner, step: kind.rawValue, size: size, rule: all ? nil : rule, limit: limit, variable: named), to: "/bevel")
+        let problem = await workspace.write(Asked(owner: owner, step: kind.rawValue, size: size, rule: all ? nil : rule, limit: limit, variable: named, after: workspace.steps.place(in: owner)), to: "/bevel", in: owner)
         guard self.kind == kind else { return }
         if let problem { tell(problem, bad: true) } else { clear() }
     }
@@ -221,7 +222,7 @@ final class EdgeTool: ObservableObject, ModelTool {
 
     func faces(of part: String) -> PartFaces? {
         if let known = faces[part] { return known }
-        guard let mesh = workspace?.engine?.meshes[part] else { return nil }
+        guard let mesh = workspace?.mesh(of: part) else { return nil }
         let made = PartFaces(corners: mesh.positions, sharp: mesh.edges.sharp, smooth: mesh.edges.smooth)
         faces[part] = made
         return made
@@ -229,7 +230,7 @@ final class EdgeTool: ObservableObject, ModelTool {
 
     private func mark(_ part: String? = nil, lines: Set<Int> = [], sides: [PartFaces.Side] = []) -> Marks {
         marks += 1
-        guard let part, let mesh = workspace?.engine?.meshes[part] else { return Marks(id: marks) }
+        guard let part, let mesh = workspace?.mesh(of: part) else { return Marks(id: marks) }
         return Marks(id: marks, part: part, lines: lines.sorted().map { mesh.edges.sharp[$0] },
                      corners: sides.flatMap(\.triangles).flatMap { mesh.positions[3 * $0..<3 * $0 + 3] })
     }

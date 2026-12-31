@@ -102,11 +102,11 @@ struct StepsBar: View {
 
     var body: some View {
         if let shown = steps.shown {
-            let state = steps.state, note = note(shown), isBad = state.problem != nil || state.unkept != nil
+            let state = steps.state, note = note(shown), isBad = state.problem != nil || state.unkept != nil || state.broken != nil
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title(shown)).font(Theme.small).fontWeight(.medium)
-                    if !note.isEmpty { Text(note).font(Theme.tiny).foregroundStyle(isBad ? Theme.bad : Theme.dim).help(state.problem?.text ?? "") }
+                    if !note.isEmpty { Text(note).font(Theme.tiny).foregroundStyle(isBad ? Theme.bad : Theme.dim).help(state.problem?.text ?? state.broken ?? "") }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -138,6 +138,7 @@ struct StepsBar: View {
         let state = steps.state
         if let unkept = state.unkept { return unkept }
         if let problem = state.problem { return shown.words(of: problem) }
+        if let broken = state.broken { return "With this step the part can't be made to its end: \(StepsShown.firstSentence(broken)). ⌘Z takes it back" }
         if state.slow { return shown.move == nil ? "compiling its steps, this takes longest the first time" : "compiling the part with its steps in this order" }
         if shown.move != nil { return state.same && !state.busy ? "the part looks the same" : "" }
         return state.flat ? "only a sketch yet, shown as a thin sheet" : state.needed ? "it makes the solid, so it stays" : ""

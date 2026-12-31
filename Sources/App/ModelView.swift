@@ -140,7 +140,7 @@ struct ModelView: NSViewRepresentable {
     var fitMeshes: [String: Mesh] = [:]
     var changeMeshes: [String: Mesh] = [:]
     var changed = 0  // goes up when the meshes are others for the same report, as those of a step
-    var leave: (() -> Void)?  // for Escape while a part is shown at one of its steps, when the tools wait
+    var leave: (() -> Void)?  // for Escape while a part is shown at one of its steps
     var sketch: Sketch?  // the instant preview, drawn instead of the meshes it has
     var names: SizeNames?  // told how the camera sees the model
     var tools: [any ModelTool] = []  // the one that is on takes the clicks
@@ -285,8 +285,8 @@ struct ModelView: NSViewRepresentable {
         }
 
         func pressed(_ event: NSEvent) -> Bool {
-            guard let leave else { return tools.contains { $0.pressed(event) } }
-            guard event.keyCode == 53, !(event.window?.firstResponder is NSText) else { return false }
+            if tools.contains(where: { $0.pressed(event) }) { return true }
+            guard let leave, event.keyCode == 53, !(event.window?.firstResponder is NSText) else { return false }
             leave()
             return true
         }
@@ -532,7 +532,7 @@ struct ModelView: NSViewRepresentable {
         func under(_ point: CGPoint) -> ModelHit? {
             // a new model may be known a moment before it is drawn: its triangles are others
             tools.forEach { $0.modelChanged() }
-            guard tools.allSatisfy({ $0.shown == shownId }), let view, let hit = hit(at: point), let part = hit.node.name else { return nil }
+            guard let shownId, tools.allSatisfy({ $0.shown == "\(shownId)/\(shownChange)" }), let view, let hit = hit(at: point), let part = hit.node.name else { return nil }
             return ModelHit(part: part, point: SIMD3(hit.localCoordinates), triangle: hit.faceIndex, reach: reach(hit, view))
         }
 

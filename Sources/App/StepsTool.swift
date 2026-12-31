@@ -14,6 +14,7 @@ final class StepsTool: ObservableObject {
         var impossible = false  // the step can't go there
         var problem: StepsShown.Problem?
         var unkept: String?  // why it isn't written
+        var broken: String?  // what a step added here broke after it
     }
 
     // where the server finds a part that isn't shown whole
@@ -34,7 +35,7 @@ final class StepsTool: ObservableObject {
     @Published private(set) var shown: StepsShown?
     @Published private(set) var state = State()
     @Published private(set) var meshes: [String: Mesh] = [:]  // shown in place of the model's
-    private(set) var drawn = 0  // goes up when they change
+    private(set) var drawn = 0 { didSet { workspace?.tools.forEach { $0.modelChanged() } } }  // goes up when they change
     @Published private(set) var chosen: Path?
     @Published var pointed: Path?
     @Published private var unfolded: Set<Path> = []
@@ -43,8 +44,9 @@ final class StepsTool: ObservableObject {
     private var base: String?  // the build the meshes are of
     private var known: [String]?, back: Int?  // while a step is moved: what was wrong before, and the step shown before
     private var code = ""  // without its numbers, as it was
-    private var expected: (step: Int, leaving: Bool)?  // to show once the code is read again, when it is changed here
+    private var expected: (step: Int, leaving: Bool, checks: Bool)?  // to show once the code is read again, when it is changed here
     private var leaving = false  // the whole part, once it is built with that
+    private var checks = false, before: [String] = []  // the whole part is to be made with what was added, and what was wrong with it already
     private var turn = 0, asking = false, again = false
     private var reading: Task<Void, Never>?, built: String?
 
@@ -153,9 +155,9 @@ final class StepsTool: ObservableObject {
     private func show(_ part: CodeSteps.Part, _ step: Int, _ off: [Int], move: StepsShown.Move? = nil) {
         guard move != nil || step < part.steps.count - 1 || off != part.off else { return now() }
         if shown?.part.owner != part.owner { forget() }
-        workspace?.stepping()
-        (known, back, leaving) = (nil, nil, false)
+        (known, back, leaving, checks) = (nil, nil, false, false)
         (shown, code) = (StepsShown(part, step: step, off: off, move: move), codeNow)
+        workspace?.stepping()
         state = State(flat: state.flat)
         turn += 1
         ask()
@@ -176,7 +178,7 @@ final class StepsTool: ObservableObject {
     private func forget() {
         turn += 1
         if !meshes.isEmpty { (meshes, drawn) = ([:], drawn + 1) }
-        (base, expected, leaving, known, back, state) = (nil, nil, false, nil, nil, State())
+        (base, expected, leaving, checks, known, back, state) = (nil, nil, false, false, nil, nil, State())
     }
 
     // for what is asked of a part in the model; nil when it is whole
@@ -201,6 +203,7 @@ final class StepsTool: ObservableObject {
             repeat {
                 again = false
                 await load()
+                if checks, !again, shown != nil { await checkWhole() }
             } while again && shown != nil
             late.cancel()
             asking = false
@@ -214,16 +217,31 @@ final class StepsTool: ObservableObject {
         return await engine.steps(At(owner: owner, step: step, off: asWritten || move != nil ? nil : shown.off, move: move), workspace.values)
     }
 
+    // what was added may be fine there, and break a step after it
+    private func checkWhole() async {
+        let mine = turn, now = await wholeProblems()
+        guard mine == turn, !again, let now else { return }
+        checks = false
+        state.broken = now.first { !before.contains($0) }
+    }
+
+    // of the part as its code makes it; nil when it was stopped
+    private func wholeProblems() async -> [String]? {
+        guard let shown else { return nil }
+        switch await answer(shown, shown.part.steps.count - 1, asWritten: true) {
+        case .done(let whole): return whole.problems
+        case .problem("stopped"): return nil
+        case .problem(let text): return [text]
+        }
+    }
+
     private func load() async {
         guard let shown, let url = workspace?.engine?.url else { return }
         let mine = turn
         if shown.move != nil, known == nil {
-            let before = await answer(shown, shown.part.steps.count - 1, asWritten: true)
+            let before = await wholeProblems()
             guard mine == turn else { return }
-            switch before {
-            case .done(let was): known = was.problems
-            case .problem(let text): known = [text]
-            }
+            known = before ?? []
         }
         let answer = await answer(shown, shown.step)
         guard mine == turn else { return }
@@ -288,7 +306,7 @@ final class StepsTool: ObservableObject {
                 chosen = nil
                 shown?.step = expected.step
                 shown?.move = nil
-                (leaving, code) = (expected.leaving, codeNow)
+                (leaving, checks, code) = (expected.leaving, expected.checks, codeNow)
                 (self.expected, known, back, state) = (nil, nil, nil, State(flat: state.flat))
             } else {
                 now()
@@ -323,6 +341,38 @@ final class StepsTool: ObservableObject {
         }
     }
 
+    // MARK: - the shape tools, which write after the step shown
+
+    struct Wrote { let owner: String; let step: Int }
+
+    // whole: for one that needs the part as it is now
+    func allows(whole: Bool = false) -> Bool { shown.map { !whole && !$0.isTurned && $0.move == nil } ?? true }
+
+    func place(in owner: String) -> StepEdit.Place? {
+        guard let shown, shown.part.owner == owner, shown.part.steps.indices.contains(shown.step) else { return nil }
+        return .init(step: shown.step, name: shown.part.steps[shown.step].name)
+    }
+
+    func onlySketch(_ owner: String) -> String? {
+        shown?.part.owner == owner && state.flat ? "There is only a sketch at this step, go on to the one that makes it a solid" : nil
+    }
+
+    // a call is about to be written there: it is shown next, and whether the part can still be made to its end
+    func writing(in owner: String) async -> Wrote? {
+        guard let place = place(in: owner) else { return nil }
+        before = await wholeProblems() ?? []
+        expected = (place.step + 1, false, true)
+        return Wrote(owner: owner, step: place.step + 1)
+    }
+    func wroteNothing() { expected = nil }
+
+    // ⌘Z takes it out and shows the step before it, ⇧⌘Z brings it back
+    func stepping(_ wrote: Wrote, back: Bool) {
+        guard let shown, shown.part.owner == wrote.owner, allows() else { return }
+        let step = !back ? wrote.step : shown.step >= wrote.step ? shown.step - 1 : shown.step
+        expected = (step, back && step >= shown.part.steps.count - 2, !back)
+    }
+
     // MARK: - in the code
 
     private struct Off: Encodable { let owner: String; let off: [Int]; let names: [String] }
@@ -344,7 +394,7 @@ final class StepsTool: ObservableObject {
         let owner = shown?.part.owner
         state.writing = true
         Task {
-            expected = then
+            expected = (then.step, then.leaving, false)
             let problem = await workspace.write(asked, to: path)
             guard shown?.part.owner == owner else { return }
             state.writing = false
@@ -360,7 +410,7 @@ final class StepsTool: ObservableObject {
         Task {
             if let here {
                 let now = here.step >= n ? here.step - 1 : here.step
-                expected = (now, now >= part.steps.count - 2)
+                expected = (now, now >= part.steps.count - 2, false)
             }
             let problem = await workspace.write(Gone(owner: part.owner, step: n, names: part.steps.map(\.name)), to: "/steps/remove")
             if problem != nil { expected = nil }

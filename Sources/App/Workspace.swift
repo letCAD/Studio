@@ -404,7 +404,11 @@ final class Workspace: ObservableObject {
         struct Asked: Encodable { let edits: [FileEdit]; let parts: [String: String]; let back: Bool }
         guard let engine else { return nil }
         let parts = back ? Dictionary(step.parts.map { ($1, $0) }, uniquingKeysWith: { a, _ in a }) : step.parts
-        if let problem = await engine.send(Asked(edits: step.edits, parts: parts, back: back), to: "/edits") { return problem }
+        if let wrote = step.step { steps.stepping(wrote, back: back) }
+        if let problem = await engine.send(Asked(edits: step.edits, parts: parts, back: back), to: "/edits") {
+            steps.wroteNothing()
+            return problem
+        }
         namesChange(step, back: back)
         // the file shown has its other name, or is gone
         if let edit = step.edits.first(where: { ((back ? $0.to ?? $0.file : $0.file) as NSString).lastPathComponent == file }) {
@@ -554,9 +558,10 @@ final class Workspace: ObservableObject {
         }
     }
 
-    // a part is about to be shown at one of its steps: the tools write for the whole one
+    // a part is shown at one of its steps, where only some tools can write
     func stepping() {
-        tools.forEach { $0.stop() }
+        push.stop()
+        if !steps.allows() { tools.forEach { $0.stop() } }
         clearPick()
         hideSketch()
         hover(nil)

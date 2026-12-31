@@ -12,7 +12,7 @@ protocol ModelTool: AnyObject {
     func hover(_ hit: Hit?)
     func pressed(_ event: NSEvent) -> Bool  // a key, true when it was for this
     func modelChanged()
-    var shown: String? { get }  // the report it knows the meshes of
+    var shown: String? { get }  // the model it knows the meshes of, see Workspace.modelId
 }
 
 extension ModelTool {
@@ -27,11 +27,18 @@ extension Workspace {
 
     // it was turned on, so the others aren't
     func took(_ tool: any ModelTool) {
-        guard steps.shown == nil else { return tool.stop() }  // they write for the whole part
+        guard steps.allows(whole: tool === push) else {
+            tool.stop()
+            return say("\(tool === push ? "Push and pull works on the whole part" : "The shape tools work on the part as its code makes it"): go back to now first", good: false)
+        }
         for other in tools where other !== tool { other.stop() }
         clearPick()
         selected = nil
     }
+
+    // the model as it is drawn: with a part at one of its steps it has other surfaces for the same report
+    var modelId: String? { engine?.report.map { "\($0.id)/\(steps.drawn)" } }
+    func mesh(of part: String) -> Mesh? { steps.meshes[part] ?? engine?.meshes[part] }
 
     // the struct that makes a part, and what to say of the others it makes; nil when it has no code of its own
     func owner(of part: String) -> (name: String, also: String)? {
@@ -46,8 +53,9 @@ extension Workspace {
     // the rule for those points of the part as its code makes it. what: is looked for; verb: what is done with it
     func rule(for part: String, _ points: [SIMD3<Double>], reach: Double, _ what: String, to verb: String) async -> FoundRule {
         guard let engine, let owner = owner(of: part)?.name else { return .problem("The builder isn't running") }
+        if let problem = steps.onlySketch(owner) { return .problem(problem) }
         let pick = Engine.PickRequest.Pick(file: "code2cad-\(owner)", line: 1, part: part, points: points.map { [$0.x, $0.y, $0.z] }, reach: reach)
-        switch await engine.pick(.init(values: values, pick: pick)) {
+        switch await engine.pick(.init(values: values, pick: pick, at: steps.at(part))) {
         case .offline: return .problem("The builder isn't running")
         case .busy: return .problem("Wait for the code to compile, then click again")
         case .failed: return .problem("The \(what) could not be found")
@@ -82,11 +90,13 @@ struct ShapeButtons: View {
                 ForEach(EdgeTool.Kind.allCases, id: \.self) { kind in
                     button(kind.title, "\(kind.title) (\(kind.key.uppercased()))", on: edges.kind == kind, ShapeIcon(kind: kind)) { edges.toggle(kind) }
                 }
+                .disabled(!steps.allows()).opacity(steps.allows() ? 1 : 0.5)
                 button("Hole", "Hole or cutout", on: hole.isOn, Image(systemName: "circle.square").font(.system(size: 13))) { hole.toggle() }
+                    .disabled(!steps.allows()).opacity(steps.allows() ? 1 : 0.5)
                 button("Pull", "Push and pull (P)", on: push.isOn, Image(systemName: "arrow.up.and.down").font(.system(size: 12))) { push.toggle() }
+                    .disabled(!steps.allows(whole: true)).opacity(steps.allows(whole: true) ? 1 : 0.5)
             }
-            .disabled(steps.shown != nil).opacity(steps.shown != nil ? 0.5 : 1)
-            .help(steps.shown != nil ? "These work on the whole part, as its code makes it: go back to now first" : "")
+            .help(steps.allows(whole: true) ? "" : steps.allows() ? "Push and pull works on the whole part: go back to now first" : "These work on the part as its code makes it: go back to now first")
         }
     }
 
