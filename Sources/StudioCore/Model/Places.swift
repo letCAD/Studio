@@ -44,6 +44,18 @@ public struct NumberEdit: Codable, Sendable, Equatable {
         return old.wholeMatch(of: /-?\d+(\.\d+)?/) != nil && new.wholeMatch(of: /-?\d{1,6}(\.\d{1,6})?/) != nil
     }
 
+    // the file with it, nil when the old one isn't there
+    public func made(in text: String) -> String? {
+        var lines = text.components(separatedBy: "\n")
+        guard lines.indices.contains(line) else { return nil }
+        var units = Array(lines[line].utf16)
+        let end = column + old.utf16.count
+        guard column >= 0, end <= units.count, units[column..<end].elementsEqual(old.utf16) else { return nil }
+        units.replaceSubrange(column..<end, with: new.utf16)
+        lines[line] = String(decoding: units, as: UTF16.self)
+        return lines.joined(separator: "\n")
+    }
+
     // the name of a case for another one of the same enum, where a size holds it. texts: the model's files
     public func swapsCases(in texts: [String: String]) -> Bool {
         EnumSize.find(in: texts)[file]?.contains { $0.line == line && $0.column == column && $0.name == old && $0.names.contains(new) } == true

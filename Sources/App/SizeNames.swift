@@ -62,7 +62,7 @@ final class SizeNames: ObservableObject {
     @Published var advanced = UserDefaults.standard.bool(forKey: "names.advanced") { didSet { switched("names.advanced", advanced) } }
     @Published private(set) var hasAdvanced = false
 
-    var eye: Eye? { didSet { if eye != oldValue { place(); workspace?.hole.looked() } } }
+    var eye: Eye? { didSet { if eye != oldValue { place(); workspace?.hole.looked(); workspace?.push.looked() } } }
     var sees: (P) -> Bool = { _ in true }
     var panels: [CGRect] = [] { didSet { if panels != oldValue { place() } } }  // in front of the model, the names stay clear of them
 
@@ -190,7 +190,7 @@ final class SizeNames: ObservableObject {
     // MARK: - what each changes
 
     // the model shown, nil while another one is built
-    private var shownModel: String? {
+    var shownModel: String? {
         guard let state = workspace?.engine?.state, let report = workspace?.engine?.report, state.building == nil || state.changes == true else { return nil }
         return "\(state.code) \(report.values.map(\.value))"
     }
@@ -477,7 +477,7 @@ final class SizeNames: ObservableObject {
     private var escape: Any?
 
     // how far along the surface's way the pointer is
-    private static func along(_ p: CGPoint, _ start: P, _ out: P, _ eye: Eye) -> Double {
+    static func along(_ p: CGPoint, _ start: P, _ out: P, _ eye: Eye) -> Double {
         let d = eye.ray(p), w = start - eye.at, b = simd_dot(out, d)
         return (b * simd_dot(w, d) - simd_dot(w, out)) / max(1e-6, 1 - b * b)
     }

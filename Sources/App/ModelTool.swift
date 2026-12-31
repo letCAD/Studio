@@ -23,7 +23,7 @@ extension ModelTool {
 struct ModelHit { let part: String; let point: SIMD3<Double>; let triangle: Int; let reach: Double }
 
 extension Workspace {
-    var tools: [any ModelTool] { [edges, hole] }
+    var tools: [any ModelTool] { [edges, hole, push] }
 
     // it was turned on, so the others aren't
     func took(_ tool: any ModelTool) {
@@ -55,12 +55,23 @@ extension Workspace {
             return .problem(error.contains("code2cad-") ? "The body of \(owner) isn't one solid with its modifiers, \(verb) it in the code" : error)
         }
     }
+
+    // which way a part stands that its code turned, nil when it can't be told
+    func axes(of part: String, _ faces: PartFaces, mirrors: Bool, to verb: String) async throws -> PartAxes? {
+        try await PartAxes.find(faces, mirrors: mirrors) { points in
+            switch await rule(for: part, points, reach: 0.001, "side", to: verb) {
+            case .answer(let answer): return answer.rule ?? ""
+            case .problem(let problem): throw ConfigError(problem)
+            }
+        }
+    }
 }
 
 // the tools that change the shape, among the others
 struct ShapeButtons: View {
     @ObservedObject var edges: EdgeTool
     @ObservedObject var hole: HoleTool
+    @ObservedObject var push: PushTool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -70,6 +81,7 @@ struct ShapeButtons: View {
                     button(kind.title, "\(kind.title) (\(kind.key.uppercased()))", on: edges.kind == kind, ShapeIcon(kind: kind)) { edges.toggle(kind) }
                 }
                 button("Hole", "Hole or cutout", on: hole.isOn, Image(systemName: "circle.square").font(.system(size: 13))) { hole.toggle() }
+                button("Pull", "Push and pull (P)", on: push.isOn, Image(systemName: "arrow.up.and.down").font(.system(size: 12))) { push.toggle() }
             }
         }
     }
