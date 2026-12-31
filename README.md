@@ -68,7 +68,7 @@ struct Cover: Solid {
 }
 ```
 
-A `var` that is `true` or `false` is a switch, without a comment.
+A `var` that is `true` or `false` is a switch, without a comment, and one that holds an `enum` of yours is a choice between its cases, by name.
 
 That file is a whole model. Several parts go together in an `Assembly`, written the same way:
 

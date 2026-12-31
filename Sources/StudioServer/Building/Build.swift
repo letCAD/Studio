@@ -20,6 +20,7 @@ public struct Report: Codable {
         public var standard: Double  // the code's own
         public let toggle: Bool
         public var choices: [Double]? = nil  // the only values allowed
+        public var names: [String]? = nil  // what the choices are called, for an enum in the code, whose value is the place of its case
         public var whole: Bool? = nil  // true for a count, an Int in the code
         public var advanced: Bool? = nil  // true for a tuning size, folded away in the viewer
     }
@@ -267,7 +268,7 @@ public func build<D: Design>(_ model: D, standard: D = D(), config: Config, requ
     report.values = D.parameters.map {
         let place = D.place(of: $0.written)
         return .init(key: $0.key, group: $0.group, label: $0.label, owner: place.owner, field: place.field, min: $0.range.lowerBound,
-                     max: $0.range.upperBound, value: model[keyPath: $0.path], standard: standard[keyPath: $0.path], toggle: $0.toggle, choices: $0.choices,
+                     max: $0.range.upperBound, value: model[keyPath: $0.path], standard: standard[keyPath: $0.path], toggle: $0.toggle, choices: $0.choices, names: $0.titles,
                      whole: $0.isWhole ? true : nil, advanced: $0.isAdvanced ? true : nil)
     }
 

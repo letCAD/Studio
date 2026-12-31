@@ -4,7 +4,10 @@ import { sizeID } from './sizes.js';
 // a size that can only be one of a few values: buttons side by side, or a menu when there are many
 export const choiceText = n => String(Number(n));
 export function choicePicker(v, choose) {
-  const many = v.choices.length > 6 || v.choices.some(c => choiceText(c).length > 5);
+  const text = c => v.names?.[c] ?? choiceText(c); // an enum's case has a name
+  const many = v.names
+    ? v.names.length > 4 || v.names.join('').length + 3 * v.names.length > 30
+    : v.choices.length > 6 || v.choices.some(c => choiceText(c).length > 5);
   let shown = []; // the values on offer: the choices, and the current value when the code has another one
   let element;
   if (many) {
@@ -36,11 +39,11 @@ export function choicePicker(v, choose) {
           if (many)
             return Object.assign(document.createElement('option'), {
               value: c,
-              textContent: choiceText(c) + (off ? ' (not a choice)' : ''),
+              textContent: text(c) + (off ? ' (not a choice)' : ''),
             });
           const b = Object.assign(document.createElement('button'), {
             type: 'button',
-            textContent: choiceText(c),
+            textContent: text(c),
             className: off ? 'off' : '',
           });
           b.setAttribute('role', 'radio');

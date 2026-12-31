@@ -209,6 +209,18 @@ That's `// <min>...<max> <Label>`, or a list of numbers separated by commas when
 
 A `var` that is `true` or `false` is a switch, without a comment, and your code can say `if rounded { … }`. Flipping it writes `true` or `false` into the code. Its name is the label; `// toggle: Rounded corners` gives it another, and `// advanced` folds it away. Make it a `let` or `private` to keep it out of the viewer. Older models with a number that is 0 or 1, `var rounded = 1  // toggle`, still get their switch.
 
+**Choices with names are an `enum`.** A `var` that holds one of your own enums shows its cases by name, without a comment, and picking one writes it into the code:
+
+```swift
+struct Fin: Solid {
+    enum Tabs: String { case two = "Two tabs", fcs = "FCS II", futures }
+
+    var tabs = Tabs.futures     // or: var tabs: Tabs = .futures
+}
+```
+
+A case is called by its name in words, or by the text it is given, as `fcs` is here. `// choice: Fin tabs` gives the choice another label, and `// advanced` folds it away. It can be any enum in the model's own code with two or more cases that carry no values; it needs no `String` or `CaseIterable`. Your code says `switch tabs { … }`, so Swift tells you when a case is missing. A few short names show as buttons side by side, others as a menu, and `letcad build --params` takes the case's name: `{"tabs": "fcs"}`. As with a switch, a `let` or `private` keeps it out of the viewer.
+
 **Counts are an `Int`.** `var rows: Int = 2  // 1...6` gets a slider that moves in whole steps and only writes whole numbers.
 
 `var width = 40` is a size, and stays one when a slider writes 40.5 into it; `var width: Double = 40` works as well. In a file that doesn't import LetCAD, write `40.0` or the type, because Swift makes a bare `40` an `Int` there.

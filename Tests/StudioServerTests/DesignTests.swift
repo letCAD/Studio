@@ -2,7 +2,8 @@ import Foundation
 import Testing
 @testable import StudioServer
 
-private struct Lid { var open = true; var screws: Int = 4 }
+private struct Lid { var open = true; var screws: Int = 4; var tip = Tip.flat }
+private enum Tip { case round, flat }
 
 // a model whose pilot is written 2 deep in the code, under a slider that starts at 3
 private struct Pilot: Design {
@@ -14,6 +15,7 @@ private struct Pilot: Design {
         .size("width", "Cover", "Width", 4...20, \.width),
         .toggle("open", "Lid", "Open", \.lid.open),
         .size("screws", "Lid", "Screws", 2...8, \.lid.screws),
+        .choice("tip", "Lid", "Tip", [("round", "Round"), ("flat", "Flat end")], \.lid.tip, [.round, .flat]),
     ] }
     func assemble(draft: Bool, only: Set<String>?) throws -> Assembly { throw BuildError("not built in tests") }
 }
@@ -43,6 +45,25 @@ private struct Pilot: Design {
         #expect(try Pilot(values: ["screws": 6]).lid.screws == 6)
         #expect(throws: BuildError.self) { try Pilot(values: ["screws": 6.5]) }
         #expect(!Pilot.parameters[1].whole().allows(5.5))
+    }
+
+    @Test func anEnumIsToldByThePlaceOfItsCaseOrItsName() throws {
+        let tip = Pilot.parameters[4]
+        #expect(tip.titles == ["Round", "Flat end"] && Pilot()[keyPath: tip.path] == 1 && Pilot.place(of: tip.written) == ("Lid", "tip"))
+        #expect(try Pilot(values: ["tip": 0]).lid.tip == .round)
+        #expect(throws: BuildError.self) { try Pilot(values: ["tip": 2]) }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data(#"{"tip": "round"}"#.utf8).write(to: file)
+        #expect(try Pilot(overrides: file).lid.tip == .round)
+        try Data(#"{"tip": "square"}"#.utf8).write(to: file)
+        #expect { try Pilot(overrides: file) } throws: { "\($0)".contains("square is not one of round, flat") }
+    }
+
+    @Test func onlyAnEnumsCaseChanged() {
+        let code = "enum Tip { case round, flat }\nstruct Lid {\n    var tip = Tip.flat\n}"
+        let flat = SizeCode(["Lid.swift": code]), round = SizeCode(["Lid.swift": code.replacing("Tip.flat", with: "Tip.round")])
+        #expect(round.differsOnlyInSizes(from: flat) && round.changes(from: flat) == ["tip": 0])
     }
 
     @Test func onlyASwitchChanged() {

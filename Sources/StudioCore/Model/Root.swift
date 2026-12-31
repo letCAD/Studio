@@ -60,9 +60,19 @@ struct SizeAsking {
         for (i, mark) in marks.enumerated() {
             defaults.append("\(mark.value)")
             let value = mark.isBool ? /=\s*(code2cadFlag\([^)]*\)|true|false)/ : /=\s*(code2cad(?:Whole|Decimal)\([^)]*\)|-?[0-9]+(?:\.[0-9]+)?)/
+            let named = /=\s*(code2cadCase\([^)]*\)|[\w.]*\.\w+)/
             guard var lines = self.texts[mark.file]?.components(separatedBy: "\n"), lines.indices.contains(mark.line),
-                  let found = lines[mark.line].firstMatch(of: value) else { continue }
+                  let found = lines[mark.line].firstMatch(of: mark.names == nil ? value : named) else { continue }
             let written = String(found.1)
+            if let names = mark.names {
+                // by name, as the file with the answers can't always see the enum. The live program may have been told another
+                let told = written.firstMatch(of: /^code2cadCase\((\d+)/), name = "\"\(names[Int(mark.value)])\""
+                let list = names.map { "\"\($0)\"" }.joined(separator: ", ")
+                defaults[i] = "Double([\(list)].firstIndex(of: \(told.map { "code2cadNumbers[\($0.1)] ?? " } ?? "")\(name)) ?? \(Int(mark.value)))"
+                lines[mark.line].replaceSubrange(found.1.startIndex..<found.1.endIndex, with: "code2cadChoice(\(i), [\(names.map { "\(mark.type ?? "").\($0)" }.joined(separator: ", "))], \(written))")
+                self.texts[mark.file] = lines.joined(separator: "\n")
+                continue
+            }
             defaults[i] = mark.isBool ? "\(written) ? 1 : 0" : written
             lines[mark.line].replaceSubrange(found.1.startIndex..<found.1.endIndex, with: "\(mark.isBool ? "code2cadSwitch" : mark.isWhole ? "code2cadCount" : "code2cadSize")(\(i), \(written))")
             self.texts[mark.file] = lines.joined(separator: "\n")
@@ -87,7 +97,11 @@ struct SizeAsking {
             code2cadSizes.indices.contains(place) ? code2cadSizes[place] != 0 : written()
         }
 
-        // each size as the code writes it, a switch as 1 or 0
+        func code2cadChoice<T>(_ place: Int, _ cases: @autoclosure () -> [T], _ written: @autoclosure () -> T) -> T {
+            code2cadSizes.indices.contains(place) ? cases()[Int(code2cadSizes[place])] : written()
+        }
+
+        // each size as the code writes it, a switch as 1 or 0, an enum's case as its place
         func code2cadWritten(_ place: Int) -> Double {
             switch place {
         \(defaults.enumerated().map { "    case \($0.offset): return \($0.element)" }.joined(separator: "\n"))

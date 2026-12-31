@@ -71,6 +71,7 @@ public struct Parameter<D> {
     let written: PartialKeyPath<D>  // the property in the code, which `path` reads as a Double when it is a Bool or an Int
     public let toggle: Bool  // 0 or 1, or false or true, shown as a switch
     public let choices: [Double]?  // the only values allowed, shown as buttons or a menu
+    public private(set) var names, titles: [String]?  // an enum's cases, whose places are the choices, and how they're shown
     public private(set) var isWhole = false  // a count, an Int in the code
     public var isAdvanced = false  // a tuning size, folded away in the viewer until asked for
 
@@ -120,6 +121,26 @@ public struct Parameter<D> {
         Self(key, group, label, choices.first!...choices.last!, path, choices: choices)
     }
 
+    // a choice by name, told and reported as the place of the case: (name, title)
+    public static func choice(_ key: String, _ group: String, _ label: String, _ cases: [(String, String)], _ path: WritableKeyPath<D, Double>) -> Self {
+        var p = Self(key, group, label, 0...Double(cases.count - 1), path, choices: cases.indices.map(Double.init))
+        (p.names, p.titles) = (cases.map(\.0), cases.map(\.1))
+        return p
+    }
+
+    // the same where the model has the enum itself, values being its cases in that order
+    public static func choice<E: Hashable>(_ key: String, _ group: String, _ label: String, _ cases: [(String, String)], _ path: WritableKeyPath<D, E>, _ values: [E]) -> Self {
+        let place = choice(key, group, label, cases, path.appending(path: \.[placeIn: values]))
+        var p = Self(place, written: path)
+        (p.names, p.titles) = (place.names, place.titles)
+        return p
+    }
+
+    private init(_ p: Self, written: PartialKeyPath<D>) {
+        self.written = written
+        (key, group, label, range, path, toggle, choices) = (p.key, p.group, p.label, p.range, p.path, p.toggle, p.choices)
+    }
+
     // the same for an Int, told and reported as a Double
     public static func size(_ key: String, _ group: String, _ label: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<D, Int>) -> Self {
         Self(key, group, label, range, count: path)
@@ -147,6 +168,13 @@ extension Int {
     }
 }
 
+extension Hashable {
+    fileprivate subscript(placeIn cases: [Self]) -> Double {
+        get { Double(cases.firstIndex(of: self) ?? 0) }
+        set { self = cases[Int(newValue)] }
+    }
+}
+
 extension Bool {
     fileprivate var asNumber: Double {
         get { self ? 1 : 0 }
@@ -154,11 +182,16 @@ extension Bool {
     }
 }
 
-// a value in a sizes file: a number, or true or false for a switch
+// a value in a sizes file: a number, true or false for a switch, or the name of an enum's case
 private struct SizeValue: Decodable {
     let number: Double
+    var name: String? = nil
     init(from decoder: any Decoder) throws {
         let value = try decoder.singleValueContainer()
+        if let name = try? value.decode(String.self) {
+            (self.name, number) = (name, .nan)
+            return
+        }
         number = try (try? value.decode(Bool.self)).map { $0 ? 1 : 0 } ?? value.decode(Double.self)
     }
 }
@@ -180,8 +213,15 @@ public struct View: Codable, Sendable {
 extension Design {
     // checks the limits, except for defaults written in the code
     public init(overrides file: URL, on base: Self = Self(), checked: Bool = true) throws {
-        let values = try JSONDecoder().decode([String: SizeValue].self, from: Data(contentsOf: file)).mapValues(\.number)
-        try self.init(values: values, on: base, checked: checked, from: file.lastPathComponent)
+        let values = try JSONDecoder().decode([String: SizeValue].self, from: Data(contentsOf: file))
+        let numbers = try Dictionary(uniqueKeysWithValues: values.map { key, value in
+            guard let name = value.name else { return (key, value.number) }
+            guard let p = Self.parameters.first(where: { $0.key == key }) else { throw BuildError("\(file.lastPathComponent), unknown size \(key)") }
+            guard let names = p.names else { throw BuildError("\(p.group), \(p.label): \"\(name)\" is not a number") }
+            guard let place = names.firstIndex(of: name) else { throw BuildError("\(p.group), \(p.label): \(name) is not one of \(names.joined(separator: ", "))") }
+            return (key, Double(place))
+        })
+        try self.init(values: numbers, on: base, checked: checked, from: file.lastPathComponent)
     }
 
     public init(values: [String: Double], on base: Self = Self(), checked: Bool = true, from source: String = "sizes") throws {
@@ -192,7 +232,7 @@ extension Design {
             // a size as the code writes it is the model's own, even outside its slider: the Mac app sends every size
             guard !checked || p.allows(value) || value == written[keyPath: p.path] else {
                 if let choices = p.choices {
-                    throw BuildError("\(p.group), \(p.label): \(value) is not one of \(choices.map { "\($0)" }.joined(separator: ", "))")
+                    throw BuildError("\(p.group), \(p.label): \(value) is not one of \((p.names ?? choices.map { "\($0)" }).joined(separator: ", "))")
                 }
                 if p.toggle { throw BuildError("\(p.group), \(p.label): \(value) is not true or false, 1 or 0") }
                 if p.isWhole, p.range.contains(value) { throw BuildError("\(p.group), \(p.label): \(value) is not a whole number") }

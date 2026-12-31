@@ -5,15 +5,18 @@ import Foundation
 // (as Xcode's previews do), so the running program can be told new ones and describes the model again, without a compile.
 // It follows a number wherever the code takes it: through formulas, loops and other parts' sizes.
 // The viewer builds the model with that program too when only numbers changed, so a constant doesn't wait for the compile
-// A `true` or `false` given to a property or an argument's default, `var round = true`, is told the same way
+// A `true` or `false` given to a property or an argument's default, `var round = true`, is told the same way, and so is the
+// case of an enum that is a size, `var tabs = Tabs.futures`
 
 // one file, read as Swift enough to find its numbers
 public struct NumberCode: Sendable, Equatable {
     public struct Number: Sendable, Equatable {
         public let range: Range<Int>  // in UTF-8
-        public let text: String  // "-0.4", with its sign when it's its own; or "true"
+        public let text: String  // "-0.4", with its sign when it's its own; or "true"; or "futures", an enum's case
+        var cases: String? = nil  // the enum's, as a dictionary by name
         var isBool: Bool { text == "true" || text == "false" }
-        var isDecimal: Bool { text.contains { ".eE".contains($0) } }
+        var isNumber: Bool { !isBool && cases == nil }
+        var isDecimal: Bool { isNumber && text.contains { ".eE".contains($0) } }
         public let live: Bool  // false where the running program can't be told another: patterns, attributes, values made only once
         let once: Bool  // a value made only once, so only a program that has just started can be told another
     }
@@ -23,15 +26,16 @@ public struct NumberCode: Sendable, Equatable {
     private var wholeIsDouble = false  // `7` is a Double as `7.0` is, so one can be told for the other
     private var bytes: [UInt8] = []
 
-    public init(_ text: String) {
+    // enums: the sizes in it that hold one
+    init(_ text: String, enums: [EnumSize] = []) {
         bytes = Array(text.utf8)
         wholeIsDouble = text.contains(letCADImport) && !text.contains("IntegerLiteralType")
-        read()
+        read(Dictionary(enums.map { ($0.written.lowerBound, $0) }, uniquingKeysWith: { a, _ in a }))
     }
 
     // whether a program told the new code's numbers makes what the new code would. Where `7` is an Int, `7.0` for it is another type
     func keepsTypes(in new: NumberCode) -> Bool {
-        wholeIsDouble && new.wholeIsDouble || zip(numbers, new.numbers).allSatisfy { $0.isBool || $0.isDecimal == $1.isDecimal }
+        wholeIsDouble && new.wholeIsDouble || zip(numbers, new.numbers).allSatisfy { !$0.isNumber || $0.isDecimal == $1.isDecimal }
     }
 
     // the numbers that are others in the new code, by their place among this file's, nil when anything else changed
@@ -59,7 +63,8 @@ public struct NumberCode: Sendable, Equatable {
     }
 
     private static func question(_ number: Number, _ place: Int) -> String {
-        "\(number.isBool ? "code2cadFlag" : number.isDecimal ? "code2cadDecimal" : "code2cadWhole")(\(place), "
+        if let cases = number.cases { return "code2cadCase(\(place), \(cases), " }
+        return "\(number.isBool ? "code2cadFlag" : number.isDecimal ? "code2cadDecimal" : "code2cadWhole")(\(place), "
     }
 
     // Where a "(" that `asking` has at a line and column is in the new code, which differs only in numbers, spacing and
@@ -90,7 +95,7 @@ public struct NumberCode: Sendable, Equatable {
     private static let declarations: Set<String> = ["var", "let", "func", "init", "struct", "enum", "extension", "class", "actor", "protocol", "subscript", "typealias", "import"]
     private static let directives: Set<String> = ["if", "elseif", "available", "unavailable", "sourceLocation"]
 
-    private mutating func read() {
+    private mutating func read(_ enums: [Int: EnumSize]) {
         var levels = [Level()]
         var kept: [UInt8] = []
         var directive = false  // until the end of the line
@@ -108,7 +113,13 @@ public struct NumberCode: Sendable, Equatable {
         }
         while i < end {
             let c = bytes[i]
-            if space(c) {
+            if let size = enums[i] {
+                let level = levels[levels.count - 1]
+                let cases = "[" + size.names.map { "\"\($0)\": \(size.type).\($0)" }.joined(separator: ", ") + "]"
+                numbers.append(Number(range: size.written, text: size.name, cases: cases, live: !level.frozen, once: level.frozen))
+                kept += bytes[i..<size.written.upperBound - size.name.utf8.count] + [3]
+                i = size.written.upperBound
+            } else if space(c) {
                 if c == 10 {
                     directive = false
                     if levels[levels.count - 1].parentheses == 0 { levels[levels.count - 1].pattern = false }
@@ -254,7 +265,8 @@ public struct LiveCode: Sendable, Equatable {
 
     // texts: the model's files by name; main.swift isn't part of the model, nor is anything that isn't Swift
     public init(_ texts: [String: String]) {
-        files = texts.filter { $0.key.hasSuffix(".swift") && $0.key != "main.swift" }.mapValues(NumberCode.init)
+        let texts = texts.filter { $0.key.hasSuffix(".swift") && $0.key != "main.swift" }, enums = EnumSize.find(in: texts)
+        files = Dictionary(uniqueKeysWithValues: texts.map { ($0, NumberCode($1, enums: enums[$0] ?? [])) })
     }
 
     // the numbers that are others in the new code, by their place among all the files', nil when anything else changed
@@ -309,6 +321,13 @@ public struct LiveCode: Sendable, Equatable {
     func code2cadDecimal<T: ExpressibleByFloatLiteral>(_ place: Int, _ written: T) -> T {
         guard !code2cadNumbers.isEmpty, let text = code2cadNumbers[place] else { return written }
         return code2cadTold(text, written)
+    }
+
+    func code2cadCase<T>(_ place: Int, _ cases: @autoclosure () -> [String: T], _ written: T) -> T {
+        guard !code2cadNumbers.isEmpty, let name = code2cadNumbers[place] else { return written }
+        if let told = cases()[name] { return told }
+        code2cadMissed = true
+        return written
     }
 
     func code2cadFlag<T: ExpressibleByBooleanLiteral>(_ place: Int, _ written: T) -> T {

@@ -25,7 +25,7 @@ extension GitHunk {
     private static func alike(_ old: [String], _ new: [String]) -> [(old: Int, new: Int)] {
         guard !old.isEmpty, old.count * new.count <= 40_000 else { return [] }  // a file written anew has no lines to follow
         let a = old.map(letters), b = new.map(letters)
-        let shared = a.map { x in b.map { shared(x, $0) } }
+        let shared = a.map { x in b.map { Self.shared(x, $0) } }
         var best = [[Int]](repeating: [Int](repeating: 0, count: b.count + 1), count: a.count + 1)
         for i in a.indices.reversed() {
             for j in b.indices.reversed() {

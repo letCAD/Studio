@@ -15,20 +15,22 @@ export function placeOf(key) {
       text: place.text,
       old: place.old,
       committed: place.committed,
+      cases: place.cases,
     }
   );
 }
 
-// a value in the code as a number, true is 1; and a number as the code has it, true or false where one of those was
-const sizeNumber = text => ({ true: 1, false: 0 })[text] ?? Number(text);
-const sizeText = (value, old) =>
-  old === 'true' || old === 'false' ? String(value !== 0) : String(Number(value.toFixed(6)));
+// a value in the code as a number, true is 1 and an enum's case its place; and a number as the code has it, true or false
+// where one of those was
+const sizeNumber = (text, cases) => (cases ? cases.indexOf(text) : ({ true: 1, false: 0 }[text] ?? Number(text)));
+const sizeText = (value, { old, cases }) =>
+  cases ? cases[value] : old === 'true' || old === 'false' ? String(value !== 0) : String(Number(value.toFixed(6)));
 
 // slider values that the Swift files don't have yet
 export function unsaved() {
   return Object.entries(currentSizes()).flatMap(([key, value]) => {
     const place = placeOf(key);
-    return place && sizeNumber(place.old) !== value ? [{ ...place, new: sizeText(value, place.old) }] : [];
+    return place && sizeNumber(place.old, place.cases) !== value ? [{ ...place, new: sizeText(value, place) }] : [];
   });
 }
 
@@ -63,7 +65,8 @@ export async function saveNumbers(edits) {
     page.code.set(edit.file, lines.join('\n'));
     for (const [key, i] of inputs) {
       const place = placeOf(key);
-      if (place?.file === edit.file && place.line === edit.line) i.number.value = i.slider.value = sizeNumber(edit.new);
+      if (place?.file === edit.file && place.line === edit.line)
+        i.number.value = i.slider.value = sizeNumber(edit.new, place.cases);
     }
   }
   sizeLabels.values();

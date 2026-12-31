@@ -333,7 +333,7 @@ private func runnerMain(_ project: Project, place: Place, live: Bool) throws -> 
             continue
         }
         let keyPath = "\\.\((path + [mark.field]).joined(separator: "."))"  // a Bool and an Int have functions of their own
-        sizes.append(parameter(mark, keyPath))
+        sizes.append(parameter(mark, keyPath, isEnum: true))
     }
     let axes = (config.anchors ?? [:]).sorted { $0.key < $1.key }
     // a model whose build takes `only:` builds just the parts asked for, the others are left out after a whole build
@@ -368,7 +368,13 @@ private func runnerMain(_ project: Project, place: Place, live: Bool) throws -> 
     return (main, problems)
 }
 
-private func parameter(_ mark: SizeMark, _ keyPath: String) -> String {
+// isEnum: whether a choice by name is the enum itself there, not the place of its case
+private func parameter(_ mark: SizeMark, _ keyPath: String, isEnum: Bool = false) -> String {
+    if let names = mark.names, let titles = mark.titles {
+        let cases = zip(names, titles).map { "(\(literal($0)), \(literal($1)))" }.joined(separator: ", ")
+        let values = isEnum ? ", [\(names.map { ".\($0)" }.joined(separator: ", "))]" : ""
+        return "            .choice(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), [\(cases)], \(keyPath)\(values))\(mark.advanced ? ".advanced()" : ""),"
+    }
     let kind = mark.toggle ? "toggle(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), \(keyPath))"
         : mark.choices.map { list in "choice(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), [\(list.map { "\($0)" }.joined(separator: ", "))], \(keyPath))" }
         ?? "size(\(literal(mark.key)), \(literal(mark.group)), \(literal(mark.label)), (\(mark.min))...(\(mark.max)), \(keyPath))"
