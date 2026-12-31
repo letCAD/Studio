@@ -225,9 +225,27 @@ final class Engine: ObservableObject {
     }
 
     // the files as they are now, and first the state, which says the model shown is older than they are
-    private func reload() async {
+    func reload() async {
         if let state: EngineState = await get("/state") { self.state = state }
         if let files: [SourceFile] = await get("/code") { self.files = files }
+    }
+
+    // a change to the parts: what it did, or why not. The server says it in words
+    enum Answer<Done: Decodable> {
+        case done(Done), problem(String)
+        var problem: String? { if case .problem(let text) = self { text } else { "Something went wrong" } }
+    }
+
+    func ask<Done: Decodable>(_ path: String, _ body: some Encodable) async -> Answer<Done> {
+        guard let (status, data) = await send(path, body) else { return .problem("The builder isn't running") }
+        if status == 200, let done = try? JSONDecoder().decode(Done.self, from: data) { return .done(done) }
+        return .problem(status == 409 ? String(decoding: data, as: UTF8.self) : "Open the model again, its builder is older than this app")
+    }
+
+    // as `ask`, where only what is wrong matters
+    func send(_ body: some Encodable, to path: String) async -> String? {
+        guard let (status, data) = await send(path, body) else { return "the builder isn't running" }
+        return status == 200 ? nil : String(decoding: data, as: UTF8.self)
     }
 
     // slider values into the Swift files, only where they still have the old numbers

@@ -141,11 +141,13 @@ struct ModelView: NSViewRepresentable {
     var changeMeshes: [String: Mesh] = [:]
     var sketch: Sketch?  // the instant preview, drawn instead of the meshes it has
     var onClick: (_ part: String?, _ point: SIMD3<Double>, _ reach: Double, _ option: Bool, _ shift: Bool) -> Void = { _, _, _, _, _ in }
+    var menu: (_ part: String) -> [PartAction] = { _ in [] }  // of a right-click on it
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> SCNView {
-        let view = SCNView()
+        let view = ModelSceneView()
+        view.partMenu = { [weak coordinator = context.coordinator] in coordinator?.menu(at: $0) }
         view.scene = context.coordinator.scene
         view.allowsCameraControl = true
         view.autoenablesDefaultLighting = false
@@ -163,6 +165,7 @@ struct ModelView: NSViewRepresentable {
     func updateNSView(_ view: SCNView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onClick = onClick
+        coordinator.partMenu = menu
         coordinator.home = report?.views?.first?.direction
         if let look, coordinator.lookToken != look.token {
             coordinator.lookToken = look.token
@@ -224,6 +227,8 @@ struct ModelView: NSViewRepresentable {
         var cutPlane: SIMD4<Float>?  // in the model's millimetres, what is beyond it is dropped
         private var sketchShown: (id: Int?, pixels: CGFloat, colors: [String: Int], hidden: Set<String>, cut: SIMD4<Float>?)?
         var onClick: (String?, SIMD3<Double>, Double, Bool, Bool) -> Void = { _, _, _, _, _ in }
+
+        var partMenu: (String) -> [PartAction] = { _ in [] }
 
         override init() {
             super.init()
@@ -394,13 +399,18 @@ struct ModelView: NSViewRepresentable {
             overlayRoot.addChildNode(node)
         }
 
-        @objc func clicked(_ gesture: NSClickGestureRecognizer) {
-            guard let view else { return }
-            let flags = NSApp.currentEvent?.modifierFlags ?? []
-            let at = gesture.location(in: view)
-            let hits = view.hitTest(at, options: [.searchMode: SCNHitTestSearchMode.all.rawValue, .ignoreHiddenNodes: true])
+        func menu(at point: CGPoint) -> NSMenu? {
+            guard let name = hit(at: point)?.node.name else { return nil }
+            let actions = partMenu(name)
+            return actions.isEmpty ? nil : ActionMenu(actions)
+        }
+
+        // the part there, in front
+        private func hit(at point: CGPoint) -> SCNHitTestResult? {
+            guard let view else { return nil }
+            return view.hitTest(point, options: [.searchMode: SCNHitTestSearchMode.all.rawValue, .ignoreHiddenNodes: true])
                 .filter { $0.node.parent === parts }
-                .filter { hit in  // not what the cut took away
+                .first { hit in  // not what the cut took away
                     guard let cut else { return true }
                     let p = hit.localCoordinates
                     let v = [p.x, p.y, p.z][cut.axis]
@@ -409,7 +419,12 @@ struct ModelView: NSViewRepresentable {
                     let plane = lo + (hi - lo) * cut.at
                     return cut.flipped ? v >= plane : v <= plane
                 }
-            guard let hit = hits.first else { return onClick(nil, .zero, 0, flags.contains(.option), flags.contains(.shift)) }
+        }
+
+        @objc func clicked(_ gesture: NSClickGestureRecognizer) {
+            guard let view else { return }
+            let flags = NSApp.currentEvent?.modifierFlags ?? []
+            guard let hit = hit(at: gesture.location(in: view)) else { return onClick(nil, .zero, 0, flags.contains(.option), flags.contains(.shift)) }
             let p = hit.localCoordinates
             // how far from an edge a click still means it: a few pixels at the click
             let distance = simd_distance(camera.simdWorldPosition, SIMD3<Float>(hit.worldCoordinates))
@@ -438,5 +453,30 @@ struct ModelView: NSViewRepresentable {
             view.pointOfView = camera
             view.defaultCameraController.target = world
         }
+    }
+}
+
+// a right-click opens the part's menu; a drag with that button still moves the camera
+final class ModelSceneView: SCNView {
+    var partMenu: (CGPoint) -> NSMenu? = { _ in nil }
+    private var pressed: NSPoint?
+
+    override func rightMouseDown(with event: NSEvent) {
+        pressed = event.locationInWindow
+        super.rightMouseDown(with: event)
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        super.rightMouseUp(with: event)
+        guard let pressed, hypot(event.locationInWindow.x - pressed.x, event.locationInWindow.y - pressed.y) < 4,
+              let menu = partMenu(convert(event.locationInWindow, from: nil)) else { return }
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu = partMenu(convert(event.locationInWindow, from: nil)) {
+            return NSMenu.popUpContextMenu(menu, with: event, for: self)
+        }
+        super.mouseDown(with: event)
     }
 }
