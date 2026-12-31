@@ -148,7 +148,7 @@ struct ModelView: NSViewRepresentable {
     var sketch: Sketch?  // the instant preview, drawn instead of the meshes it has
     var names: SizeNames?  // told how the camera sees the model
     var tools: [any ModelTool] = []  // the one that is on takes the clicks
-    var marks: [EdgeTool.Marks] = []  // what the edge tool has selected, and what is under the pointer
+    var marks: [EdgeTool.Marks] = []  // what the tool has selected, then what is under the pointer
     var onClick: (_ part: String?, _ point: SIMD3<Double>, _ reach: Double, _ option: Bool, _ shift: Bool) -> Void = { _, _, _, _, _ in }
     var menu: (_ part: String) -> [PartAction] = { _ in [] }  // of a right-click on it
 
@@ -471,10 +471,10 @@ struct ModelView: NSViewRepresentable {
             for node in parts.childNodes { node.childNodes.filter { $0.name == "mark" }.forEach { $0.removeFromParentNode() } }
             for (n, mark) in asked.enumerated() {
                 guard let part = parts.childNodes.first(where: { $0.name == mark.part }) else { continue }
-                let color = nsColor(n == 0 ? 0xf97316 : 0xfdba74)
+                let isOver = n == asked.count - 1, color = nsColor(isOver ? 0xfdba74 : 0xf97316)
                 var nodes: [SCNNode] = []
                 if !mark.corners.isEmpty {
-                    let geometry = Mesh(positions: mark.corners, normals: mark.corners.map { _ in SIMD3(0, 0, 1) }).geometry(), material = Self.material(color, transparency: n == 0 ? 0.65 : 0.5)
+                    let geometry = Mesh(positions: mark.corners, normals: mark.corners.map { _ in SIMD3(0, 0, 1) }).geometry(), material = Self.material(color, transparency: isOver ? 0.5 : 0.65)
                     material.lightingModel = .constant
                     material.writesToDepthBuffer = false
                     material.readsFromDepthBuffer = true
@@ -591,6 +591,10 @@ struct ModelView: NSViewRepresentable {
         @objc func clicked(_ gesture: NSClickGestureRecognizer) {
             guard let view else { return }
             let event = NSApp.currentEvent, flags = event?.modifierFlags ?? []
+            if let tool = tool as? any PointTool {
+                let at = gesture.location(in: view)
+                return tool.click(CGPoint(x: at.x, y: view.bounds.height - at.y), under(at), freely: flags.contains(.option))
+            }
             if let tool { return tool.click(under(gesture.location(in: view)), adding: flags.contains(.shift), twice: event?.type == .leftMouseUp && event?.clickCount == 2) }
             guard let hit = hit(at: gesture.location(in: view)) else { return onClick(nil, .zero, 0, flags.contains(.option), flags.contains(.shift)) }
             let p = hit.localCoordinates
@@ -627,6 +631,7 @@ struct ModelView: NSViewRepresentable {
         func moved(to point: CGPoint?) {
             guard let view, let tool else { return }
             if let tool = tool as? any HoldTool { return tool.point(point.map { CGPoint(x: $0.x, y: view.bounds.height - $0.y) }, freely: NSEvent.modifierFlags.contains(.option)) }
+            if let tool = tool as? any PointTool { return tool.point(point.map { CGPoint(x: $0.x, y: view.bounds.height - $0.y) }, point.flatMap(under), freely: NSEvent.modifierFlags.contains(.option)) }
             tool.hover(point.flatMap(under))
         }
 

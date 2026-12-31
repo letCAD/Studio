@@ -89,6 +89,7 @@ final class Workspace: ObservableObject {
     let flat = FlatTool()  // the 2D sketches in place of the model
     let move = MoveTool()  // and whole parts, somewhere else
     let repeater = RepeatTool()  // or in a pattern
+    let measure = MeasureTool()
     let ask = AskTool()  // a part or a change in words
     let tests = TestTool()  // how far a part bends
     let steps = StepsTool()  // what a part's code does, and the part as it was after one of them
@@ -114,6 +115,7 @@ final class Workspace: ObservableObject {
         draw.follow(self)
         move.follow(self)
         repeater.follow(self)
+        measure.follow(self)
         steps.follow(self)
         flat.follow(self)
         ask.follow(self)
@@ -616,7 +618,7 @@ final class Workspace: ObservableObject {
         ask.hide()
         tests.hideResult()
         tools.filter { $0.whole != nil }.forEach { $0.stop() }
-        if !steps.allows() { tools.forEach { $0.stop() } }
+        if !steps.allows() { tools.filter { !$0.looks }.forEach { $0.stop() } }
         clearPick()
         hideSketch()
         hover(nil)
@@ -718,15 +720,21 @@ final class Workspace: ObservableObject {
 
     // where each part goes when exploded, or moved in the code that isn't built yet
     var offsets: [String: SIMD3<Float>] {
+        var out = moves
+        guard let report = engine?.report, explode > 0 else { return out }
+        for part in report.parts + report.references {
+            guard let e = part.explode, e.count == 3 else { continue }
+            out[part.name, default: .zero] += SIMD3(Float(e[0] * explode), Float(e[1] * explode), Float(e[2] * explode))
+        }
+        return out
+    }
+
+    // of those, how far parts were moved since they were built
+    var moves: [String: SIMD3<Float>] {
         guard let report = engine?.report else { return [:] }
         var out: [String: SIMD3<Float>] = [:]
         for (parts, by) in shifts.filter({ $0.on?.contains(report.id) ?? true }).map({ ($0.parts, $0.by) }) + [move.shift].compactMap({ $0 }) {
             for part in parts { out[part, default: .zero] += SIMD3<Float>(by) }
-        }
-        guard explode > 0 else { return out }
-        for part in report.parts + report.references {
-            guard let e = part.explode, e.count == 3 else { continue }
-            out[part.name, default: .zero] += SIMD3(Float(e[0] * explode), Float(e[1] * explode), Float(e[2] * explode))
         }
         return out
     }

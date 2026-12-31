@@ -13,12 +13,25 @@ protocol ModelTool: AnyObject {
     func pressed(_ event: NSEvent) -> Bool  // a key, true when it was for this
     func modelChanged()
     var whole: String? { get }  // its name, when it only works on a part as its whole code makes it
+    var looks: Bool { get }  // it changes nothing, so it also works on a part at one of its steps
     var shown: String? { get }  // the model it knows the meshes of, see Workspace.modelId
 }
 
 extension ModelTool {
     func hover(_ hit: Hit?) {}
     var whole: String? { nil }
+    var looks: Bool { false }
+}
+
+// one that also takes what is beside the surface under the pointer, such as an edge. Points are of the view from the top, as Eye has them
+@MainActor
+protocol PointTool: ModelTool {
+    func point(_ at: CGPoint?, _ hit: Hit?, freely: Bool)  // nil when it is gone
+    func click(_ at: CGPoint, _ hit: Hit?, freely: Bool)
+}
+
+extension PointTool {
+    func click(_ hit: Hit?, adding: Bool, twice: Bool) {}
 }
 
 // one that things are held by on the model, before the camera takes the drag. Points are of the view from the top, as Eye has them
@@ -40,11 +53,11 @@ extension HoldTool {
 struct ModelHit { let part: String; let point: SIMD3<Double>; let triangle: Int; let reach: Double }
 
 extension Workspace {
-    var tools: [any ModelTool] { [draw, edges, hole, push, move, repeater, tests] }  // the first one takes every key while it is on
+    var tools: [any ModelTool] { [draw, edges, hole, push, move, repeater, tests, measure] }  // the first one takes every key while it is on
 
     // it was turned on, so the others aren't
     func took(_ tool: any ModelTool) {
-        guard steps.allows(whole: tool.whole != nil) else {
+        guard tool.looks || steps.allows(whole: tool.whole != nil) else {
             tool.stop()
             return say("\(tool.whole.map { "\($0) works on the whole part" } ?? "The shape tools work on the part as its code makes it"): go back to now first", good: false)
         }
