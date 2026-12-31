@@ -120,4 +120,36 @@ import Testing
         #expect(problem("Cap()", ghosts: ["battery", "cup"]).contains("only part you make"))
         #expect(problem("Cap()", ghosts: ["battery", "cap"]).contains("isn't on its line"))
     }
+
+    // two pegs of one struct: only the one that is asked for changes
+    private func pegs(_ lines: String...) -> [String: String] {
+        ["Assembly.swift": "import LetCAD\n\nstruct Case: Assembly {\n    var body: some Assembly {\n\(lines.map { "        \($0)\n" }.joined())    }\n}\n",
+         "Peg.swift": "import LetCAD\n\nstruct Peg: Solid {\n    var body: some Solid { Box(3) }\n}\n", "Cap.swift": cap,
+         "Container.swift": "import LetCAD\n\nstruct Container: Solid {\n    @PartsBuilder var content: Parts\n    var body: some Solid { content }\n}\n"]
+    }
+    private let two = ["cap": "Cap", "peg": "Peg", "peg-2": "Peg"]
+
+    @Test func deletesOneOfTwo() throws {
+        let boxed = pegs("Container {", "    Peg()", "    Peg().offset(x: 5)", "}", "Cap()"), parts = two.merging(["container": "Container"]) { a, _ in a }
+        #expect(try after(boxed, ask(boxed, "peg-2", parts, ghosts: [])) == pegs("Container {", "    Peg()", "}", "Cap()"))
+        #expect(try after(boxed, ask(boxed, "peg", parts, ghosts: [])) == pegs("Container {", "    Peg().offset(x: 5)", "}", "Cap()"))
+        let shown = pegs("Peg()", "Peg().offset(x: 5).ghost(\"peg-2\")", "Cap()")
+        #expect(try after(shown, ask(shown, "peg-2", two, ghosts: ["peg-2"])) == pegs("Peg()", "Cap()"))
+        // it can't tell which, so none goes
+        let looped = pegs("Peg()", "for i in 1...2 { Peg().offset(x: Double(i)) }", "Cap()")
+        #expect(ask(looped, "peg", two.merging(["peg-3": "Peg"]) { a, _ in a }, ghosts: []).problem?.contains("several places") == true)
+    }
+
+    @Test func refersToOneOfTwo() throws {
+        func changed(_ part: String, _ ghosts: Set<String>, _ lines: String...) throws -> String? {
+            let files = pegs(lines[0], lines[1], "Cap()"), answer = refer(files, part, ghosts: ghosts, two)
+            return try #require(answer.changed, "\(answer.problem ?? "")").edits.first?.applied(to: files["Assembly.swift"]!)
+        }
+        func code(_ lines: String...) -> String? { pegs(lines[0], lines[1], "Cap()")["Assembly.swift"] }
+        #expect(try changed("peg", [], "Peg()", "Peg().offset(x: 5)") == code("Peg().ghost()", "Peg().offset(x: 5)"))
+        // with its name, as references without one are all the same part
+        #expect(try changed("peg-2", [], "Peg()", "Peg().offset(x: 5)") == code("Peg()", "Peg().offset(x: 5).ghost(\"peg-2\")"))
+        #expect(try changed("peg-2", ["peg-2"], "Peg()", "Peg().offset(x: 5).ghost(\"peg-2\")") == code("Peg()", "Peg().offset(x: 5)"))
+        #expect(try changed("peg", ["peg", "peg-2"], "Peg().ghost()", "Peg().ghost(\"peg-2\")") == code("Peg()", "Peg().ghost(\"peg-2\")"))
+    }
 }
