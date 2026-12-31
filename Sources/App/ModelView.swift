@@ -141,6 +141,8 @@ struct ModelView: NSViewRepresentable {
     var changeMeshes: [String: Mesh] = [:]
     var sketch: Sketch?  // the instant preview, drawn instead of the meshes it has
     var names: SizeNames?  // told how the camera sees the model
+    var tool: EdgeTool?  // takes the clicks while it is on
+    var marks: [EdgeTool.Marks] = []  // what it has selected, and what is under the pointer
     var onClick: (_ part: String?, _ point: SIMD3<Double>, _ reach: Double, _ option: Bool, _ shift: Bool) -> Void = { _, _, _, _, _ in }
     var menu: (_ part: String) -> [PartAction] = { _ in [] }  // of a right-click on it
 
@@ -149,6 +151,9 @@ struct ModelView: NSViewRepresentable {
     func makeNSView(context: Context) -> SCNView {
         let view = ModelSceneView()
         view.partMenu = { [weak coordinator = context.coordinator] in coordinator?.menu(at: $0) }
+        view.moved = { [weak coordinator = context.coordinator] in coordinator?.moved(to: $0) }
+        view.pressed = { [weak tool] in tool?.pressed($0) ?? false }
+        context.coordinator.tool = tool
         view.scene = context.coordinator.scene
         view.allowsCameraControl = true
         view.autoenablesDefaultLighting = false
@@ -179,6 +184,7 @@ struct ModelView: NSViewRepresentable {
             coordinator.show(report, meshes)
             if !coordinator.framed { coordinator.frame(view); coordinator.framed = true }
         }
+        coordinator.mark(marks, pixels: view.window?.backingScaleFactor ?? 2)
         if coordinator.resetToken != resetToken {
             coordinator.resetToken = resetToken
             coordinator.frame(view)
@@ -229,6 +235,8 @@ struct ModelView: NSViewRepresentable {
         var lookToken = 0
         var overlays = Overlays()
         var overlayMeshes = Set<String>()
+        weak var tool: EdgeTool?
+        private var marks: [EdgeTool.Marks] = []
         var cut: Cut?
         var cutPlane: SIMD4<Float>?  // in the model's millimetres, what is beyond it is dropped
         private var sketchShown: (id: Int?, pixels: CGFloat, colors: [String: Int], hidden: Set<String>, cut: SIMD4<Float>?)?
@@ -305,7 +313,7 @@ struct ModelView: NSViewRepresentable {
                 mesh.edges.nodes().forEach(node.addChildNode)
                 parts.addChildNode(node)
             }
-            cut = nil  // set again for the new materials
+            (cut, marks) = (nil, [])  // set again for the new materials
         }
 
         func setCut(_ asked: Cut?) {
@@ -361,6 +369,42 @@ struct ModelView: NSViewRepresentable {
                 if let mesh = changeMeshes[name] { add(mesh, color: NSColor(srgbRed: 0.9, green: 0.09, blue: 0.48, alpha: 1), seeThrough: 0.55) }
             }
             for edge in overlays.edges { line(edge, NSColor(srgbRed: 0.98, green: 0.45, blue: 0.09, alpha: 1)) }
+            let wanted = cut
+            cut = nil
+            setCut(wanted)
+        }
+
+        // what the edge tool selected, on its part: it moves with it when the model is exploded
+        func mark(_ asked: [EdgeTool.Marks], pixels: CGFloat) {
+            guard asked != marks else { return }
+            marks = asked
+            for node in parts.childNodes { node.childNodes.filter { $0.name == "mark" }.forEach { $0.removeFromParentNode() } }
+            for (n, mark) in asked.enumerated() {
+                guard let part = parts.childNodes.first(where: { $0.name == mark.part }) else { continue }
+                let color = nsColor(n == 0 ? 0xf97316 : 0xfdba74)
+                var nodes: [SCNNode] = []
+                if !mark.corners.isEmpty {
+                    let geometry = Mesh(positions: mark.corners, normals: mark.corners.map { _ in SIMD3(0, 0, 1) }).geometry(), material = Self.material(color, transparency: n == 0 ? 0.65 : 0.5)
+                    material.lightingModel = .constant
+                    material.writesToDepthBuffer = false
+                    material.readsFromDepthBuffer = true
+                    geometry.materials = [material]
+                    let node = SCNNode(geometry: geometry)
+                    // a little nearer, so the face it is on doesn't cover it
+                    material.shaderModifiers?[.geometry] = "#pragma body\nfloat4 here = scn_node.modelViewTransform * float4(_geometry.position.xyz, 1.0);\nhere.xyz *= 0.999;\n_geometry.position = scn_node.inverseModelViewTransform * here;"
+                    nodes.append(node)
+                }
+                for node in EdgeLines(sharp: mark.lines).nodes() {
+                    node.geometry?.firstMaterial?.diffuse.contents = color
+                    node.geometry?.firstMaterial?.setValue(NSNumber(value: Float(3 * pixels)), forKey: "lineWidth")
+                    nodes.append(node)
+                }
+                for node in nodes {
+                    node.name = "mark"
+                    node.renderingOrder = 12 + n
+                    part.addChildNode(node)
+                }
+            }
             let wanted = cut
             cut = nil
             setCut(wanted)
@@ -456,14 +500,29 @@ struct ModelView: NSViewRepresentable {
 
         @objc func clicked(_ gesture: NSClickGestureRecognizer) {
             guard let view else { return }
-            let flags = NSApp.currentEvent?.modifierFlags ?? []
+            let event = NSApp.currentEvent, flags = event?.modifierFlags ?? []
+            if let tool, tool.kind != nil { return tool.click(under(gesture.location(in: view)), adding: flags.contains(.shift), twice: event?.type == .leftMouseUp && event?.clickCount == 2) }
             guard let hit = hit(at: gesture.location(in: view)) else { return onClick(nil, .zero, 0, flags.contains(.option), flags.contains(.shift)) }
             let p = hit.localCoordinates
-            // how far from an edge a click still means it: a few pixels at the click
-            let distance = simd_distance(camera.simdWorldPosition, SIMD3<Float>(hit.worldCoordinates))
+            onClick(hit.node.name, SIMD3(Double(p.x), Double(p.y), Double(p.z)), max(0.05, reach(hit, view)), flags.contains(.option), flags.contains(.shift))
+        }
+
+        // how far from an edge a click still means it: a few pixels at the click
+        private func reach(_ hit: SCNHitTestResult, _ view: SCNView) -> Double {
+            let distance = simd_distance((view.pointOfView ?? camera).simdWorldPosition, SIMD3<Float>(hit.worldCoordinates))
             let fov = Float(camera.camera?.fieldOfView ?? 35) * .pi / 180
-            let reach = max(0.05, Double(7 * 2 * distance * tan(fov / 2) / Float(max(view.bounds.height, 1))))
-            onClick(hit.node.name, SIMD3(Double(p.x), Double(p.y), Double(p.z)), reach, flags.contains(.option), flags.contains(.shift))
+            return Double(7 * 2 * distance * tan(fov / 2) / Float(max(view.bounds.height, 1)))
+        }
+
+        // what the edge tool needs to know of a place in the view
+        func under(_ point: CGPoint) -> EdgeTool.Hit? {
+            guard let view, let hit = hit(at: point), let part = hit.node.name else { return nil }
+            return EdgeTool.Hit(part: part, point: SIMD3(hit.localCoordinates), triangle: hit.faceIndex, reach: reach(hit, view))
+        }
+
+        func moved(to point: CGPoint?) {
+            guard let tool, tool.kind != nil else { return }
+            tool.hover(point.flatMap(under))
         }
 
         // looks at the whole model from the front right, above, like the browser's Angle view
@@ -492,16 +551,44 @@ struct ModelView: NSViewRepresentable {
 // a right-click opens the part's menu; a drag with that button still moves the camera
 final class ModelSceneView: SCNView {
     var partMenu: (CGPoint) -> NSMenu? = { _ in nil }
-    private var pressed: NSPoint?
+    var moved: (CGPoint?) -> Void = { _ in }  // the pointer, nil when it is gone
+    var pressed: (NSEvent) -> Bool = { _ in false }  // a key, true when it is used
+    private var rightPressed: NSPoint?
+    private var keys: Any?
+
+    // keys work wherever the focus is in the window, but not while something is typed
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        keys.map(NSEvent.removeMonitor)
+        keys = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { self.map { event.window === $0.window && $0.pressed(event) } == true } ? nil : event
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        moved(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        moved(nil)
+    }
 
     override func rightMouseDown(with event: NSEvent) {
-        pressed = event.locationInWindow
+        rightPressed = event.locationInWindow
         super.rightMouseDown(with: event)
     }
 
     override func rightMouseUp(with event: NSEvent) {
         super.rightMouseUp(with: event)
-        guard let pressed, hypot(event.locationInWindow.x - pressed.x, event.locationInWindow.y - pressed.y) < 4,
+        guard let from = rightPressed, hypot(event.locationInWindow.x - from.x, event.locationInWindow.y - from.y) < 4,
               let menu = partMenu(convert(event.locationInWindow, from: nil)) else { return }
         NSMenu.popUpContextMenu(menu, with: event, for: self)
     }

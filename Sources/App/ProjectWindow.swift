@@ -71,7 +71,7 @@ private struct ModelScreen: View {
         HSplitView {
             Sidebar(workspace: workspace, engine: engine)
                 .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
-            Viewport(workspace: workspace, engine: engine)
+            Viewport(workspace: workspace, engine: engine, edges: workspace.edges)
                 .frame(minWidth: 380)
             if workspace.showCode {
                 CodePane(workspace: workspace, engine: engine)
@@ -104,6 +104,7 @@ private struct ModelScreen: View {
 private struct Viewport: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject var engine: Engine
+    @ObservedObject var edges: EdgeTool
 
     var body: some View {
         ZStack {
@@ -116,7 +117,7 @@ private struct Viewport: View {
                       resetToken: workspace.resetToken, look: workspace.look, offsets: workspace.offsets, clear: workspace.clearness, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
                       overlays: overlays, fitMeshes: engine.fitMeshes,
                       changeMeshes: Dictionary(workspace.changes.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a }),
-                      sketch: workspace.instant ? workspace.sketch : nil, names: workspace.names) { part, point, reach, option, shift in
+                      sketch: workspace.instant ? workspace.sketch : nil, names: workspace.names, tool: edges, marks: [edges.selected, edges.hovered]) { part, point, reach, option, shift in
                 if option, let part { workspace.pick(part: part, point: point, reach: reach, adding: shift) } else {
                     workspace.selected = part
                     if let part { workspace.revealCode(of: part) }  // as the browser: click a part to see its code
@@ -135,6 +136,7 @@ private struct Viewport: View {
                     }
                     Spacer()
                     Notes(workspace: workspace, engine: engine).besideNames()
+                    EdgeBar(tool: edges).besideNames()
                 }
                 .padding(14)
             }
@@ -378,6 +380,7 @@ private struct ToolsPanel: View {
                 WebSlider(value: $workspace.cutAt, range: 0...1)
             }
             NamesSwitches(names: names)
+            ShapeButtons(tool: workspace.edges)
             let views = report.views ?? []
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {

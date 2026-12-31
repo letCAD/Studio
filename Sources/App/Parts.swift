@@ -32,6 +32,12 @@ struct PartsStep {
     var labels: [String: String] = [:]
 }
 
+// what a shape tool wrote, for undo, and where
+struct Written: Decodable {
+    let edits: [FileEdit]
+    let file, find: String
+}
+
 extension Workspace {
     func actions(for part: Report.Part) -> [PartAction] {
         guard let report = engine?.report else { return [] }
@@ -182,7 +188,7 @@ extension Workspace {
     // MARK: - what they share
 
     // one change after the other, once what is typed and slid is in the files. Gives what is wrong, or nothing
-    private func change(_ work: @escaping (Engine) async -> String?) async -> String? {
+    func change(_ work: @escaping (Engine) async -> String?) async -> String? {
         var problem: String?
         await inOrder { [self] in
             guard let engine else { return }
@@ -193,6 +199,18 @@ extension Workspace {
             loadFolders()
         }.value
         return problem
+    }
+
+    // a call in the code of a part: a chamfer, a rounding or a hollow
+    func write(_ asked: some Encodable, to path: String) async -> String? {
+        return await change { engine in
+            let answer: Engine.Answer<Written> = await engine.ask(path, asked)
+            guard case .done(let done) = answer else { return answer.problem }
+            self.remember(PartsStep(edits: done.edits))
+            await engine.reload()
+            if self.showCode { self.revealCode(done.file, find: done.find) }
+            return nil
+        }
     }
 
     private func show(_ place: DeleteAnswer.Place) async {

@@ -17,6 +17,7 @@ struct EngineState: Decodable {
 
 struct Report: Decodable, Equatable {
     struct Part: Decodable, Equatable, Identifiable {
+        var owner: String?  // the struct that makes it
         let name, file, layer: String
         let volume: Double
         let color: Int?
