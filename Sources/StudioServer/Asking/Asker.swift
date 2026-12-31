@@ -5,30 +5,6 @@ import enum LetCAD.Picking
 // The viewer's Ask panel: the request under way, its answer until it is taken or cleared, and which model is asked. All of
 // it is used on the server's queue. The key is only read when it is needed, and never sent to the page
 final class Asker: @unchecked Sendable {
-    struct Page: Encodable {
-        struct Provider: Encodable { let id, name, address, model: String; let keys: String? }
-        let providers: [Provider]  // with the address and the model chosen for each
-        let provider: String
-        let host: String  // where the request and the code go
-        let hasKey, needsKey: Bool
-        let keptIn: String  // where the key is
-        let thinking: String?  // low, medium or high, nil if this one can't be told
-        let step: String?  // while it is working
-        let written: String?  // so far
-        let seconds: Int?
-        let id: Int  // of the request, for the page to tell a new answer
-        let asked: String?
-        let answer: Asking.Answer?
-        let problem: String?
-        let preview: AskPreview.Page?  // the answer as a part
-    }
-    struct Change: Decodable {
-        let provider: String
-        let model, address: String?
-        let key: String?  // a new one, "" to forget it, nil to leave it
-        let thinking: AskProvider.Thinking?
-    }
-
     private let queue: DispatchQueue
     private var settings = AskSettings.load()
     private var hasKey: [String: Bool] = [:]  // by address
@@ -51,7 +27,7 @@ final class Asker: @unchecked Sendable {
         }
     }
 
-    func page(_ done: @escaping @Sendable (Page) -> Void) {
+    func page(_ done: @escaping @Sendable (AskPage) -> Void) {
         let address = settings.chosen.address
         if hasKey[address] != nil { return done(page()) }
         away({ AskKey.exists(for: address) }) { [self] in
@@ -60,19 +36,15 @@ final class Asker: @unchecked Sendable {
         }
     }
 
-    private func page() -> Page {
-        let chosen = settings.chosen
-        let providers = AskProvider.all.map { one in
-            var own = settings
-            own.provider = one.id
-            return Page.Provider(id: one.id, name: one.name, address: own.chosen.address, model: own.chosen.model, keys: one.keys)
-        }
-        return Page(providers: providers, provider: chosen.id, host: chosen.host, hasKey: hasKey[chosen.address] ?? false, needsKey: !chosen.isHere, keptIn: AskKey.place, thinking: chosen.thinks ? (settings.thinking ?? .low).rawValue : nil, step: work?.step, written: work?.written,
-                    seconds: work.map { Int(Date().timeIntervalSince($0.since)) }, id: id, asked: asked, answer: answer, problem: problem, preview: preview.page)
+    private func page() -> AskPage {
+        var page = AskPage(settings, hasKey: hasKey[settings.chosen.address] ?? false)
+        (page.step, page.written, page.seconds) = (work?.step, work?.written, work.map { Int(Date().timeIntervalSince($0.since)) })
+        (page.id, page.asked, page.answer, page.problem, page.preview) = (id, asked, answer, problem, preview.page)
+        return page
     }
 
     // done: what is wrong, or nothing
-    func change(_ asked: Change, _ done: @escaping @Sendable (String?) -> Void) {
+    func change(_ asked: AskPage.Change, _ done: @escaping @Sendable (String?) -> Void) {
         guard !isWorking else { return done("It is still writing") }
         guard AskProvider.all.contains(where: { $0.id == asked.provider }) else { return done("Studio doesn't know this provider") }
         var new = AskSettings.load()  // another window may have changed it

@@ -5,23 +5,15 @@ import Foundation
 // package, in the viewer's own folder, and compiled and built there as soon as the answer is whole. So it runs before
 // anyone has read it: AskAnswer.refusals was asked first, and isn't a sandbox. All of it is used on the server's queue
 final class AskPreview: @unchecked Sendable {
-    struct Page: Encodable {
-        struct Part: Encodable { let name, file: String; let edges: String?; let color: Int; let ghost: Bool }
-        let state: String  // building, shown or failed
-        var base: String?  // where the parts' files are
-        var parts: [Part] = []
-        var problems: [String] = []  // what the build found, or why there is none
-    }
-
     private let queue: DispatchQueue, folder: URL, code2cad: URL
     private var turn = 0
     private var process: Process?
     private var working = false
-    private var result: Page?
+    private var result: AskPage.Preview?
 
     init(_ queue: DispatchQueue, in folder: URL, code2cad: URL) { (self.queue, self.folder, self.code2cad) = (queue, folder, code2cad) }
 
-    var page: Page? { result ?? (working ? Page(state: "building") : nil) }
+    var page: AskPage.Preview? { result ?? (working ? .init(.building) : nil) }
 
     func show(_ project: Project, _ edits: [FileEdit]) {
         clear()
@@ -54,7 +46,7 @@ final class AskPreview: @unchecked Sendable {
         (process, working, result) = (nil, false, nil)
     }
 
-    private func fail(_ problem: String) { result = Page(state: "failed", problems: [problem]) }
+    private func fail(_ problem: String) { result = .init(.failed, problems: [problem]) }
 
     private func build(_ project: Project) {
         let name = "ask-\(turn)-\(Int(Date().timeIntervalSince1970))", out = folder.appendingPathComponent(name)
@@ -68,12 +60,12 @@ final class AskPreview: @unchecked Sendable {
     }
 
     // in the colours the viewer will paint them in
-    private static func page(_ report: Report, base: String, marks: [ColorMark]) -> Page {
+    private static func page(_ report: Report, base: String, marks: [ColorMark]) -> AskPage.Preview {
         let ghosts = Set(report.references.map(\.name)), hidden = Set(report.layers.filter { !$0.visible }.map(\.label)), colors = report.partColors(marks)
         let parts = (report.parts + report.references).filter { !hidden.contains($0.layer) }.map {
-            Page.Part(name: $0.name, file: $0.file, edges: $0.edges, color: colors[$0.name] ?? 0x999999, ghost: ghosts.contains($0.name))
+            AskPage.Preview.Part(name: $0.name, file: $0.file, edges: $0.edges, color: colors[$0.name] ?? 0x999999, ghost: ghosts.contains($0.name))
         }
-        return Page(state: "shown", base: base, parts: parts, problems: report.problems + report.notes)
+        return .init(.shown, base: base, parts: parts, problems: report.problems + report.notes)
     }
 
     // done: whether it ended well, and what it said. Not called for one that was stopped

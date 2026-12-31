@@ -85,6 +85,7 @@ final class Workspace: ObservableObject {
     let edges = EdgeTool()  // chamfers, roundings and hollows made on it
     let hole = HoleTool()  // and holes
     let push = PushTool()  // and faces pulled out or pushed in
+    let ask = AskTool()  // a part or a change in words
     let steps = StepsTool()  // what a part's code does, and the part as it was after one of them
     private var forward: AnyCancellable?
     private var writing: Task<Void, Never>?  // slider values going into the code, a moment after they stop changing
@@ -94,6 +95,7 @@ final class Workspace: ObservableObject {
     private var followed: [(since: String?, step: PartsStep, back: Bool)] = []  // parts with another name, until the model has it
     var coming: String?  // a part just added, selected once it is built
     @Published var naming: NameAsked?
+    private var built: String?  // the report known last
     private var asked: [String: Double]?  // sizes sent to build and not shown yet: older reports don't move the sliders back
 
     init(folder: URL) {
@@ -103,6 +105,7 @@ final class Workspace: ObservableObject {
         hole.follow(self)
         push.follow(self)
         steps.follow(self)
+        ask.follow(self)
     }
 
     // finds the model in the folder, as c2c does: reading Package.swift runs `swift package`, so not on the main thread
@@ -128,6 +131,7 @@ final class Workspace: ObservableObject {
     func open(_ model: URL) {
         engine?.stop()
         steps.reset()
+        ask.reset()
         let engine = Engine(project: model)
         forward = engine.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         self.engine = engine
@@ -158,6 +162,7 @@ final class Workspace: ObservableObject {
         let kit = sourceKit
         Task { await kit?.stop() }
         names.stop()
+        ask.reset()
         engine?.stop()
         if let engine { Running.remove(engine) }
     }
@@ -212,6 +217,8 @@ final class Workspace: ObservableObject {
     func reportChanged() {
         refreshShared()
         if folders == nil { loadFolders() }
+        ask.modelChanged(isNew: engine?.report?.id != built)
+        built = engine?.report?.id
         tools.forEach { $0.modelChanged() }
         steps.modelChanged()
         defer { if sketch != nil, !typedShown, let report = engine?.report, builtAsShown(report) { sketch = nil } }
@@ -231,6 +238,7 @@ final class Workspace: ObservableObject {
     func set(_ key: String, _ value: Double, done: Bool) {
         values[key] = value
         asked = values
+        ask.hide()
         if live { engine?.build(values, now: done) }
         sketchNow()
         if done { writeLater() }
@@ -284,6 +292,7 @@ final class Workspace: ObservableObject {
     func buildFailed() {
         if !typedShown { sketch = nil }
         push.buildFailed()
+        ask.buildFailed()
     }
 
     // a slider held, then let go: its last value is built at once, and the report's sizes are shown again after
@@ -401,15 +410,15 @@ final class Workspace: ObservableObject {
     }
 
     private func stepParts(_ step: PartsStep, back: Bool) async -> String? {
-        struct Asked: Encodable { let edits: [FileEdit]; let parts: [String: String]; let back: Bool }
         guard let engine else { return nil }
         let parts = back ? Dictionary(step.parts.map { ($1, $0) }, uniquingKeysWith: { a, _ in a }) : step.parts
         if let wrote = step.step { steps.stepping(wrote, back: back) }
-        if let problem = await engine.send(Asked(edits: step.edits, parts: parts, back: back), to: "/edits") {
+        if let problem = await engine.send(EditsAsked(edits: step.edits, parts: parts, back: back), to: "/edits") {
             steps.wroteNothing()
             return problem
         }
         namesChange(step, back: back)
+        if let id = step.asked { ask.moved(id, isIn: !back) }
         // the file shown has its other name, or is gone
         if let edit = step.edits.first(where: { ((back ? $0.to ?? $0.file : $0.file) as NSString).lastPathComponent == file }) {
             file = ((back ? edit.file : edit.to ?? edit.file) as NSString).lastPathComponent
@@ -560,8 +569,18 @@ final class Workspace: ObservableObject {
 
     // a part is shown at one of its steps, where only some tools can write
     func stepping() {
+        ask.hide()
         push.stop()
         if !steps.allows() { tools.forEach { $0.stop() } }
+        clearPick()
+        hideSketch()
+        hover(nil)
+    }
+
+    // a suggested part takes the place of the model
+    func lookAtSuggested() {
+        tools.forEach { $0.stop() }
+        steps.now()
         clearPick()
         hideSketch()
         hover(nil)
@@ -704,6 +723,7 @@ final class Workspace: ObservableObject {
         guard engine?.files.contains(where: { $0.name == name }) == true else { return }
         showCode = true
         otherFile = nil
+        ask.closeFile()
         file = name
         tokens += 1
         reveal = (tokens, name, line, find, quiet)
@@ -743,6 +763,7 @@ final class Workspace: ObservableObject {
         Task {
             if let text = await engine.file(path) {
                 showCode = true
+                ask.closeFile()
                 otherFile = (path, text)
             }
         }

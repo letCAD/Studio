@@ -141,6 +141,7 @@ struct ModelView: NSViewRepresentable {
     var changeMeshes: [String: Mesh] = [:]
     var changed = 0  // goes up when the meshes are others for the same report, as those of a step
     var leave: (() -> Void)?  // for Escape while a part is shown at one of its steps
+    var suggested: AskTool.Suggested?  // a part to look at in place of the model
     var sketch: Sketch?  // the instant preview, drawn instead of the meshes it has
     var names: SizeNames?  // told how the camera sees the model
     var tools: [any ModelTool] = []  // the one that is on takes the clicks
@@ -188,6 +189,7 @@ struct ModelView: NSViewRepresentable {
             coordinator.show(report, meshes)
             if !coordinator.framed { coordinator.frame(view); coordinator.framed = true }
         }
+        coordinator.suggest(suggested, view, pixels: view.window?.backingScaleFactor ?? 2)
         coordinator.mark(marks, pixels: view.window?.backingScaleFactor ?? 2)
         if coordinator.resetToken != resetToken {
             coordinator.resetToken = resetToken
@@ -229,6 +231,7 @@ struct ModelView: NSViewRepresentable {
         let model = SCNNode()  // in the model's millimetres, Z up as in code2CAD
         let parts = SCNNode()
         let overlayRoot = SCNNode()
+        let suggestion = SCNNode()  // of a language model, in place of them
         let preview = Preview()
         let camera = SCNNode()
         weak var view: SCNView?
@@ -257,6 +260,7 @@ struct ModelView: NSViewRepresentable {
             scene.rootNode.addChildNode(model)
             model.addChildNode(parts)
             model.addChildNode(overlayRoot)
+            model.addChildNode(suggestion)
             model.addChildNode(preview.root)
             camera.camera = SCNCamera()
             camera.camera?.automaticallyAdjustsZRange = true
@@ -330,12 +334,39 @@ struct ModelView: NSViewRepresentable {
             (cut, marks) = (nil, [])  // set again for the new materials
         }
 
+        private var suggested: AskTool.Suggested?
+        private var seen: SCNNode { suggested == nil ? parts : suggestion }
+
+        // seen from the same side as before, near or far enough
+        func suggest(_ asked: AskTool.Suggested?, _ view: SCNView, pixels: CGFloat) {
+            guard asked != suggested else { return }
+            suggested = asked
+            suggestion.childNodes.forEach { $0.removeFromParentNode() }
+            for (part, mesh) in asked?.parts ?? [] {
+                let color = nsColor(part.color), geometry = mesh.geometry()
+                geometry.materials = [Self.material(color, transparency: part.ghost ? 0.6 : 1)]
+                let node = SCNNode(geometry: geometry)
+                for lines in mesh.edges.nodes() {
+                    guard let kind = EdgeLines.Kind.allCases.first(where: { $0.rawValue == lines.name }) else { continue }
+                    lines.geometry?.firstMaterial?.diffuse.contents = EdgeLines.color(color, kind.strength)
+                    lines.geometry?.firstMaterial?.setValue(NSNumber(value: Float(kind.width * pixels)), forKey: "lineWidth")
+                    node.addChildNode(lines)
+                }
+                suggestion.addChildNode(node)
+            }
+            for node in [parts, overlayRoot, preview.root] { node.isHidden = asked != nil }
+            let away = (view.pointOfView ?? camera).simdWorldPosition - SIMD3<Float>(view.defaultCameraController.target), wanted = cut
+            frame(view, from: [Double(away.x), Double(-away.z), Double(away.y)])
+            cut = nil
+            setCut(wanted)
+        }
+
         func setCut(_ asked: Cut?) {
             guard asked != cut else { return }
             cut = asked
             var plane = SCNVector4(0, 0, 1, 1e9)
             if let asked {
-                let (low, high) = parts.boundingBox
+                let (low, high) = seen.boundingBox
                 let lo = [low.x, low.y, low.z], hi = [high.x, high.y, high.z]
                 let at = lo[asked.axis] + (hi[asked.axis] - lo[asked.axis]) * asked.at
                 var n: [CGFloat] = [0, 0, 0]
@@ -344,7 +375,7 @@ struct ModelView: NSViewRepresentable {
             }
             cutPlane = asked == nil ? nil : SIMD4(Float(plane.x), Float(plane.y), Float(plane.z), Float(plane.w))
             let value = NSValue(scnVector4: plane)
-            for node in parts.childNodes.flatMap({ [$0] + $0.childNodes }) + overlayRoot.childNodes { node.geometry?.materials.forEach { $0.setValue(value, forKey: "cutPlane") } }
+            for node in (parts.childNodes + suggestion.childNodes).flatMap({ [$0] + $0.childNodes }) + overlayRoot.childNodes { node.geometry?.materials.forEach { $0.setValue(value, forKey: "cutPlane") } }
         }
 
         // the parts the preview draws, again only when it or what it looks like changed
@@ -545,7 +576,7 @@ struct ModelView: NSViewRepresentable {
         var home: [Double]?
 
         func frame(_ view: SCNView, from asked: [Double]? = nil) {
-            let (low, high) = parts.boundingBox
+            let (low, high) = seen.boundingBox
             let center = SCNVector3((low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2)
             let world = model.convertPosition(center, to: nil)
             let size = max(high.x - low.x, high.y - low.y, high.z - low.z, 1)

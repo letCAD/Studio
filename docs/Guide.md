@@ -125,6 +125,7 @@ The app that `make launcher` puts in `~/Applications`, which opens the browser, 
 - **Chamfer**, **Round** and **Hollow**, among the tools, or the keys C, F and H: click an edge or a face, ⇧-click for more, double-click for the whole part, then Return. It writes the same code as the browser.
 - **Hole**, beside them: click a surface, drag the hole into place, then Return. The shapes, places and depths are the browser's.
 - **Pull**, beside it, or the key P: click a face, then drag it or its arrow out or in (⇧ for steps of 0.1), or type the size and press Return. As in the browser, the list says which number of your code moves the face, and has the others and **Only this face**.
+- **Ask**, above the sizes, makes a part or a change you describe in words, and shows it before it's in your code, see [Ask](#ask).
 - ⌘Z takes back any of these, a slider, a template or a colour, and ⇧⌘Z does it again. While you type in the code it undoes the typing first.
 - The model's code on the right, with Xcode's colours for Swift, ⌘S to save and rebuild, ⌘/ to comment, ⌘[ ⌘] to indent, and completion with Esc or ⌃Space.
 - ⌘E exports every part as 3MF, STL and STEP, all the printed ones as `plate.3mf`, and the whole model as `assembly.step`, with the checks (`letcad build` with the sizes shown), ⌘R rebuilds, ⌘0 fits the model, ⇧⌘B opens the same model in the browser, ⇧⌘X in Xcode.
@@ -412,7 +413,7 @@ Both go in `~/Library/Application Support/code2CAD/tools`, about 160 MB, or on L
 
 ## Ask
 
-The sparkle icon in the browser viewer takes a part or a change in your own words, such as "a key cover for a 26 mm key" or "make the walls thicker", and an AI model writes the letCAD code. The Mac app doesn't have it yet. In a new project the part takes the place of the box it starts with; otherwise your parts stay.
+The sparkle icon in the browser viewer, or **Ask** above the sizes in the Mac app, takes a part or a change in your own words, such as "a key cover for a 26 mm key" or "make the walls thicker", and an AI model writes the letCAD code. In a new project the part takes the place of the box it starts with; otherwise your parts stay.
 
 Choose xAI, OpenAI, Anthropic, Google Gemini or OpenRouter and paste your own API key. "Another address" takes any service with OpenAI's chat completions, also one on your computer such as Ollama. The model's name can be changed, as providers replace them often.
 

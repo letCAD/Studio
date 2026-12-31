@@ -248,6 +248,10 @@ final class Engine: ObservableObject {
         return status == 200 ? nil : String(decoding: data, as: UTF8.self)
     }
 
+    // the request described in words and its answer, see AskTool
+    func askPage() async -> AskPage? { await get("/ask") }
+    func askModels() async -> [String]? { await get("/ask/models") }
+
     // slider values into the Swift files, only where they still have the old numbers
     func write(_ edits: [NumberEdit]) async -> Bool {
         let done = await post("/numbers", edits)
