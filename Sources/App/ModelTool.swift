@@ -23,7 +23,7 @@ extension ModelTool {
 struct ModelHit { let part: String; let point: SIMD3<Double>; let triangle: Int; let reach: Double }
 
 extension Workspace {
-    var tools: [any ModelTool] { [edges, hole, push] }
+    var tools: [any ModelTool] { [edges, hole, push, tests] }
 
     // it was turned on, so the others aren't
     func took(_ tool: any ModelTool) {
@@ -33,6 +33,7 @@ extension Workspace {
         }
         for other in tools where other !== tool { other.stop() }
         ask.hide()
+        tests.hideResult()
         clearPick()
         selected = nil
     }

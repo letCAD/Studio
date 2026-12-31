@@ -4,24 +4,6 @@ import struct LetCAD.Material
 
 // Tests how far a part bends, with Gmsh and CalculiX, one at a time. All of it is used on the server's queue
 final class TestRunner: @unchecked Sendable {
-    struct Progress: Encodable {
-        let id: String  // of the test
-        let step: String
-        let answers: Int  // so far, the last of them in result.json; closer ones follow
-    }
-
-    // the tests in simulation.json, and whether Gmsh and CalculiX are here
-    struct Page: Encodable {
-        let file: SimulationFile
-        let error: String?
-        let tools: SimulationTools
-        let folder: String  // where the tools are installed
-        let install: String  // the same by hand
-        let installing: String?
-        let installFailure: String?
-        let presets: [PartMaterial]
-    }
-
     private let queue: DispatchQueue, builder: Builder
     let installer: ToolInstaller
     private var current: (id: String, folder: URL, process: Process)?
@@ -36,10 +18,11 @@ final class TestRunner: @unchecked Sendable {
 
     var running: [Process] { [current?.process].compactMap { $0 } + installer.running }
 
-    var page: Page {
+    // the tests in simulation.json, and whether Gmsh and CalculiX are here
+    var page: SimulationPage {
         var file = SimulationFile(), problem: String?
         do { file = try SimulationFile.load(project.folder) } catch { problem = "\(error)" }
-        return Page(
+        return SimulationPage(
             file: file, error: problem, tools: .find(), folder: SimulationTools.folder.path, install: installer.command,
             installing: installer.step, installFailure: installer.failure, presets: Material.presets.map(PartMaterial.init))
     }
@@ -113,11 +96,11 @@ final class TestRunner: @unchecked Sendable {
         }
     }
 
-    var progress: Progress? {
+    var progress: SimulationProgress? {
         current.map { run in
             let lines = ((try? String(contentsOf: log(run.folder), encoding: .utf8)) ?? "").split(separator: "\n")
             let step = lines.last { $0.hasPrefix("PROGRESS\t") }.map { String($0.dropFirst(9)) }
-            return Progress(id: run.id, step: step ?? "Starting", answers: lines.count { $0.hasPrefix("ANSWER\t") })
+            return SimulationProgress(id: run.id, step: step ?? "Starting", answers: lines.count { $0.hasPrefix("ANSWER\t") })
         }
     }
 }

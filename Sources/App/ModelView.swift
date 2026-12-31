@@ -142,6 +142,8 @@ struct ModelView: NSViewRepresentable {
     var changed = 0  // goes up when the meshes are others for the same report, as those of a step
     var leave: (() -> Void)?  // for Escape while a part is shown at one of its steps
     var suggested: AskTool.Suggested?  // a part to look at in place of the model
+    var bent: TestTool.Bent?  // a tested part, in place of the model
+    var pressed: [TestTool.Mark] = []  // what holds and presses on a part in its test
     var sketch: Sketch?  // the instant preview, drawn instead of the meshes it has
     var names: SizeNames?  // told how the camera sees the model
     var tools: [any ModelTool] = []  // the one that is on takes the clicks
@@ -190,6 +192,7 @@ struct ModelView: NSViewRepresentable {
             if !coordinator.framed { coordinator.frame(view); coordinator.framed = true }
         }
         coordinator.suggest(suggested, view, pixels: view.window?.backingScaleFactor ?? 2)
+        coordinator.bend(bent, pressed)
         coordinator.mark(marks, pixels: view.window?.backingScaleFactor ?? 2)
         if coordinator.resetToken != resetToken {
             coordinator.resetToken = resetToken
@@ -200,7 +203,7 @@ struct ModelView: NSViewRepresentable {
         let sketched = coordinator.showSketch(sketch, view.device, pixels: pixels, colors: colors, hidden: hidden)
         for node in coordinator.parts.childNodes {
             let name = node.name ?? ""
-            node.isHidden = hidden.contains(name) || sketched.contains(name)
+            node.isHidden = hidden.contains(name) || sketched.contains(name) || (bent != nil && bent?.clear != name)
             node.simdPosition = offsets[name] ?? .zero
             node.opacity = CGFloat(1 - (clear[name] ?? 0) * 0.92)
             let material = node.geometry?.firstMaterial
@@ -232,6 +235,7 @@ struct ModelView: NSViewRepresentable {
         let parts = SCNNode()
         let overlayRoot = SCNNode()
         let suggestion = SCNNode()  // of a language model, in place of them
+        let bending = SCNNode(), pressing = SCNNode()  // of a test
         let preview = Preview()
         let camera = SCNNode()
         weak var view: SCNView?
@@ -260,7 +264,7 @@ struct ModelView: NSViewRepresentable {
             scene.rootNode.addChildNode(model)
             model.addChildNode(parts)
             model.addChildNode(overlayRoot)
-            model.addChildNode(suggestion)
+            [suggestion, bending, pressing].forEach(model.addChildNode)
             model.addChildNode(preview.root)
             camera.camera = SCNCamera()
             camera.camera?.automaticallyAdjustsZRange = true
@@ -320,6 +324,8 @@ struct ModelView: NSViewRepresentable {
 
         func show(_ report: Report, _ meshes: [String: Mesh]) {
             shownId = report.id
+            let boxes = meshes.values.compactMap(\.box), first = boxes.first
+            if let first { size = simd_length(boxes.reduce(first.high) { simd_max($0, $1.high) } - boxes.reduce(first.low) { simd_min($0, $1.low) }) }
             parts.childNodes.forEach { $0.removeFromParentNode() }
             for part in report.parts + report.references {
                 guard let mesh = meshes[part.name] else { continue }
@@ -361,6 +367,25 @@ struct ModelView: NSViewRepresentable {
             setCut(wanted)
         }
 
+        private var size: Float = 1  // across the whole model, also what is hidden
+        private var bent: TestTool.Bent?, pressed: [TestTool.Mark] = [], pressedOn: String?
+
+        func bend(_ asked: TestTool.Bent?, _ marks: [TestTool.Mark]) {
+            if marks != pressed || pressedOn != shownId {
+                (pressed, pressedOn) = (marks, shownId)
+                pressing.childNodes.forEach { $0.removeFromParentNode() }
+                marks.flatMap { BentPart.nodes($0, size: size) }.forEach(pressing.addChildNode)
+            }
+            guard asked != bent else { return }
+            bent = asked
+            bending.childNodes.forEach { $0.removeFromParentNode() }
+            asked.map { BentPart.nodes($0, size: size) }?.forEach(bending.addChildNode)
+            for node in [overlayRoot, preview.root] { node.isHidden = asked != nil || suggested != nil }
+            let wanted = cut
+            cut = nil
+            setCut(wanted)
+        }
+
         func setCut(_ asked: Cut?) {
             guard asked != cut else { return }
             cut = asked
@@ -375,7 +400,7 @@ struct ModelView: NSViewRepresentable {
             }
             cutPlane = asked == nil ? nil : SIMD4(Float(plane.x), Float(plane.y), Float(plane.z), Float(plane.w))
             let value = NSValue(scnVector4: plane)
-            for node in (parts.childNodes + suggestion.childNodes).flatMap({ [$0] + $0.childNodes }) + overlayRoot.childNodes { node.geometry?.materials.forEach { $0.setValue(value, forKey: "cutPlane") } }
+            for node in (parts.childNodes + suggestion.childNodes + bending.childNodes).flatMap({ [$0] + $0.childNodes }) + overlayRoot.childNodes { node.geometry?.materials.forEach { $0.setValue(value, forKey: "cutPlane") } }
         }
 
         // the parts the preview draws, again only when it or what it looks like changed

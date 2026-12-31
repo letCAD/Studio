@@ -60,7 +60,7 @@ extension Workspace {
             PartAction(title: isReference ? "Make This Part" : "Use as Reference Only", enabled: whole) { self.refer(name) },
             PartAction(title: "Delete", enabled: whole) { self.delete(name) },
             .divider(2),
-        ] + (isReference ? [] : [PartAction(title: "Export 3MF…", enabled: !report.draft) { self.export(part, as: "3mf") }]) + [  // for slicers, so only what is printed
+        ] + tests.actions(for: name) + (isReference ? [] : [PartAction(title: "Export 3MF…", enabled: !report.draft) { self.export(part, as: "3mf") }]) + [  // for slicers, so only what is printed
             PartAction(title: "Export STL…", enabled: !report.draft) { self.export(part, as: "stl") },
             PartAction(title: "Export STEP…", enabled: !report.draft) { self.export(part, as: "step") },
         ]
@@ -197,6 +197,7 @@ extension Workspace {
         await inOrder { [self] in
             guard let engine else { return }
             problem = await saveAll()
+            await tests.allSaved()
             if problem == nil { problem = await work(engine) }
             await engine.reload()
             refreshShared()

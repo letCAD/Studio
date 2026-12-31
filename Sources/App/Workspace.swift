@@ -86,11 +86,12 @@ final class Workspace: ObservableObject {
     let hole = HoleTool()  // and holes
     let push = PushTool()  // and faces pulled out or pushed in
     let ask = AskTool()  // a part or a change in words
+    let tests = TestTool()  // how far a part bends
     let steps = StepsTool()  // what a part's code does, and the part as it was after one of them
     private var forward: AnyCancellable?
     private var writing: Task<Void, Never>?  // slider values going into the code, a moment after they stop changing
     private var queue: Task<Void, Never>?  // the changes to the code made with the sliders, the colours and ⌘Z, one after the other
-    private enum Step { case numbers([NumberEdit]), parts(PartsStep) }
+    private enum Step { case numbers([NumberEdit]), parts(PartsStep), lines(CodeEdit) }
     private var done: [Step] = [], undone: [Step] = []  // for ⌘Z and ⇧⌘Z: what was written in one go
     private var followed: [(since: String?, step: PartsStep, back: Bool)] = []  // parts with another name, until the model has it
     var coming: String?  // a part just added, selected once it is built
@@ -106,6 +107,7 @@ final class Workspace: ObservableObject {
         push.follow(self)
         steps.follow(self)
         ask.follow(self)
+        tests.follow(self)
     }
 
     // finds the model in the folder, as c2c does: reading Package.swift runs `swift package`, so not on the main thread
@@ -132,6 +134,7 @@ final class Workspace: ObservableObject {
         engine?.stop()
         steps.reset()
         ask.reset()
+        tests.reset()
         let engine = Engine(project: model)
         forward = engine.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         self.engine = engine
@@ -218,6 +221,7 @@ final class Workspace: ObservableObject {
         refreshShared()
         if folders == nil { loadFolders() }
         ask.modelChanged(isNew: engine?.report?.id != built)
+        tests.modelIsNew(engine?.report?.id != built)
         built = engine?.report?.id
         tools.forEach { $0.modelChanged() }
         steps.modelChanged()
@@ -380,14 +384,17 @@ final class Workspace: ObservableObject {
         inOrder { [self] in
             writing?.cancel()
             await writeSizes()  // of a slider let go of just now
+            await tests.allSaved()
             guard !sliding, let step = back ? done.last : undone.last else { return }
             let files: [String] = switch step {
             case .numbers(let edits): edits.map(\.file)
+            case .lines(let edit): [edit.file]
             case .parts(let step): step.edits.flatMap { [$0.file, $0.to ?? $0.file] }.map { ($0 as NSString).lastPathComponent }
             }
             if let file = files.first(where: { drafts[$0] != nil }) { return notice = "Save or revert what you typed in \(file) first" }
             let problem = switch step {
             case .numbers(let edits): await stepNumbers(edits, back: back)
+            case .lines(let edit): await stepLines(edit, back: back)
             case .parts(let step): await stepParts(step, back: back)
             }
             if back { done.removeLast() } else { undone.removeLast() }
@@ -406,6 +413,16 @@ final class Workspace: ObservableObject {
         asked = values
         refreshShared()
         sketchNow()
+        return nil
+    }
+
+    private func stepLines(_ step: CodeEdit, back: Bool) async -> String? {
+        var edit = step
+        if back { (edit.remove, edit.insert) = (step.insert, step.remove) }
+        guard let engine, await engine.send(edit, to: "/lines") == nil else { return "the code changed in the meantime" }
+        tests.undone()
+        await engine.reload()
+        refreshShared()
         return nil
     }
 
@@ -436,6 +453,8 @@ final class Workspace: ObservableObject {
         namesChange(step, back: false)
     }
 
+    func remember(_ edit: CodeEdit) { remember(.lines(edit)) }
+
     private func remember(_ step: Step) {
         done = (done + [step]).suffix(100)
         undone = []
@@ -443,7 +462,9 @@ final class Workspace: ObservableObject {
 
     private func namesChange(_ step: PartsStep, back: Bool) {
         asked = nil  // the sizes can have other names too: show what it builds
-        if !step.parts.isEmpty { followed.append((engine?.report?.id, step, back)) }
+        guard !step.parts.isEmpty else { return }
+        followed.append((engine?.report?.id, step, back))
+        tests.renamed(back ? Dictionary(step.parts.map { ($1, $0) }, uniquingKeysWith: { a, _ in a }) : step.parts)
     }
 
     var templateMenus: [TemplateMenu] {
@@ -570,6 +591,7 @@ final class Workspace: ObservableObject {
     // a part is shown at one of its steps, where only some tools can write
     func stepping() {
         ask.hide()
+        tests.hideResult()
         push.stop()
         if !steps.allows() { tools.forEach { $0.stop() } }
         clearPick()
@@ -579,6 +601,13 @@ final class Workspace: ObservableObject {
 
     // a suggested part takes the place of the model
     func lookAtSuggested() {
+        tests.hideResult()
+        lookAtOther()
+    }
+
+    // or a bent one
+    func lookAtOther() {
+        if tests.drawing != nil { ask.hide(); selected = nil }
         tools.forEach { $0.stop() }
         steps.now()
         clearPick()
