@@ -72,6 +72,12 @@ struct AppCommands: Commands {
             Button("Revert File") { workspace?.revert() }
                 .disabled(workspace?.unsaved != true)
         }
+        CommandGroup(replacing: .undoRedo) {
+            Button("Undo") { step(back: true) }
+                .keyboardShortcut("z")
+            Button("Redo") { step(back: false) }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+        }
         CommandGroup(replacing: .importExport) {
             Button("Export 3MF, STL and STEP…") { workspace?.exportAll() }
                 .keyboardShortcut("e")
@@ -91,6 +97,15 @@ struct AppCommands: Commands {
                 .keyboardShortcut("x", modifiers: [.command, .shift])
             Button("Show in Finder") { workspace?.showInFinder() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
+        }
+    }
+
+    // typing first, where the caret is, then what was changed with the sliders and the colours
+    private func step(back: Bool) {
+        if let typing = (NSApp.keyWindow?.firstResponder as? NSTextView)?.undoManager, back ? typing.canUndo : typing.canRedo {
+            back ? typing.undo() : typing.redo()
+        } else {
+            workspace?.step(back: back)
         }
     }
 }

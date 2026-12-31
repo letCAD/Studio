@@ -118,6 +118,7 @@ swift run code2CADApp   # or straight from this folder
 - Open a project with ⌘O, from Open Recent (shared with `letcad`'s start page), or by dropping its folder on a window. A folder that holds several models offers a list.
 - File → New from Template (⌘N) copies one of the examples as a new project.
 - Sizes as sliders, menus and switches on the left, with a draft while you drag and the exact model after, the requirements above them with ✓ or ✗, and advanced sizes folded away. Parts with their colours, to hide, show alone, or export one as 3MF, STL or STEP.
+- ⌘Z takes back a slider, a template or a colour, and ⇧⌘Z does it again. While you type in the code it undoes the typing first.
 - The model's code on the right, with Xcode's colours for Swift, ⌘S to save and rebuild, ⌘/ to comment, ⌘[ ⌘] to indent, and completion with Esc or ⌃Space.
 - ⌘E exports every part as 3MF, STL and STEP, all the printed ones as `plate.3mf`, and the whole model as `assembly.step`, with the checks (`letcad build` with the sizes shown), ⌘R rebuilds, ⌘0 fits the model, ⇧⌘B opens the same model in the browser, ⇧⌘X in Xcode.
 

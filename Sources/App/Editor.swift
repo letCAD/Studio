@@ -69,6 +69,7 @@ struct Editor: NSViewRepresentable {
         // another file, or the file changed on disk: keep the caret where it was when it still fits
         let caret = view.selectedRange()
         view.string = text
+        context.coordinator.typing.removeAllActions()  // what was typed before isn't where it was
         view.setSelectedRange(NSRange(location: min(caret.location, (text as NSString).length), length: 0))
         context.coordinator.highlight(view)
     }
@@ -91,6 +92,9 @@ struct Editor: NSViewRepresentable {
         private var asking: Task<Void, Never>?
         private var shown: [Suggestion] = []  // the last answer, filtered again as the word grows
         private var took = false  // an entry was just put in: its own last letter doesn't ask again
+        let typing = UndoManager()  // only of the file shown
+
+        func undoManager(for view: NSTextView) -> UndoManager? { typing }
 
         init(_ parent: Editor) {
             self.parent = parent

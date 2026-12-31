@@ -22,7 +22,7 @@ public struct SizePlace: Codable, Sendable, Equatable {
     var isWhole: Bool { text.contains(": Int =") }
 
     // what the code has there as a number, and the other way round
-    func value(_ text: String) -> Double { cases.map { $0.firstIndex(of: text).map(Double.init) ?? .nan } ?? sizeNumber(text) }
+    public func value(_ text: String) -> Double { cases.map { $0.firstIndex(of: text).map(Double.init) ?? .nan } ?? sizeNumber(text) }
     func written(_ value: Double) -> String? {
         guard let cases else { return boolText.contains(old) ? (value != 0 ? "true" : "false") : numberText(value) }
         return Int(exactly: value).flatMap { cases.indices.contains($0) ? cases[$0] : nil }
