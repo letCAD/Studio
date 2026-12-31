@@ -71,10 +71,10 @@ private struct ModelScreen: View {
         HSplitView {
             Sidebar(workspace: workspace, engine: engine)
                 .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
-            Viewport(workspace: workspace, engine: engine, edges: workspace.edges)
+            Viewport(workspace: workspace, engine: engine, edges: workspace.edges, steps: workspace.steps)
                 .frame(minWidth: 380)
             if workspace.showCode {
-                CodePane(workspace: workspace, engine: engine)
+                CodePane(workspace: workspace, engine: engine, steps: workspace.steps)
                     .frame(minWidth: 340, idealWidth: 460)
             }
         }
@@ -82,7 +82,7 @@ private struct ModelScreen: View {
         .onChange(of: engine.files) { _ in workspace.reportChanged(); workspace.codeChanged() }
         .onChange(of: engine.state?.error != nil && engine.state?.building == nil) { failed in if failed { workspace.buildFailed() } }
         .onChange(of: engine.state?.colors ?? []) { _ in workspace.refreshShared() }
-        .onExitCommand { workspace.clearPick() }
+        .onExitCommand { workspace.steps.shown == nil ? workspace.clearPick() : workspace.steps.leave() }
         .sheet(item: $workspace.naming) { NameSheet(asked: $0) }
         .toolbar {
             ToolbarItemGroup {
@@ -105,6 +105,7 @@ private struct Viewport: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject var engine: Engine
     @ObservedObject var edges: EdgeTool
+    @ObservedObject var steps: StepsTool
 
     var body: some View {
         ZStack {
@@ -113,14 +114,16 @@ private struct Viewport: View {
                 RadialGradient(colors: [Theme.color(0xffffff, 0x27272a), Theme.view], center: UnitPoint(x: 0.5, y: 0.4),
                                startRadius: 0, endRadius: max(geometry.size.width, geometry.size.height) * 0.6)
             }
-            ModelView(report: engine.report, meshes: engine.meshes, colors: partColors, hidden: workspace.hiddenParts, selected: workspace.selected,
+            ModelView(report: engine.report, meshes: engine.meshes.merging(steps.meshes) { $1 }, colors: partColors, hidden: workspace.hiddenParts, selected: workspace.selected,
                       resetToken: workspace.resetToken, look: workspace.look, offsets: workspace.offsets, clear: workspace.clearness, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
                       overlays: overlays, fitMeshes: engine.fitMeshes,
-                      changeMeshes: Dictionary(workspace.changes.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a }),
-                      sketch: workspace.instant ? workspace.sketch : nil, names: workspace.names, tools: workspace.tools, marks: [edges.selected, edges.hovered]) { part, point, reach, option, shift in
+                      changeMeshes: Dictionary(workspace.changes.filter { steps.meshes[$0.name] == nil }.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a }),
+                      changed: steps.drawn, leave: steps.shown == nil ? nil : { steps.leave() }, sketch: workspace.instant && steps.shown == nil ? workspace.sketch : nil, names: workspace.names, tools: workspace.tools, marks: [edges.selected, edges.hovered]) { part, point, reach, option, shift in
                 if option, let part { workspace.pick(part: part, point: point, reach: reach, adding: shift) } else {
                     workspace.selected = part
-                    if let part { workspace.revealCode(of: part) }  // as the browser: click a part to see its code
+                    guard let part else { return }
+                    workspace.revealCode(of: part)  // as the browser: click a part to see its code
+                    workspace.findStep(of: part, at: point)
                 }
             } menu: { name in
                 (engine.report.map { $0.parts + $0.references } ?? []).first { $0.name == name }.map(workspace.actions) ?? []
@@ -132,7 +135,7 @@ private struct Viewport: View {
             if let report = engine.report {
                 VStack {
                     HStack(alignment: .top) {
-                        LayersPanel(workspace: workspace, report: report).besideNames()
+                        LayersPanel(workspace: workspace, report: report, steps: steps).besideNames()
                         Spacer(minLength: 12)
                         ToolsPanel(workspace: workspace, names: workspace.names, report: report).besideNames()
                     }
@@ -141,6 +144,7 @@ private struct Viewport: View {
                     EdgeBar(tool: edges).besideNames()
                     HoleBar(tool: workspace.hole).besideNames()
                     PushBar(tool: workspace.push).besideNames()
+                    StepsBar(steps: steps, several: report.layers.filter { layer in report.parts.contains { $0.layer == layer.label } }.count > 1).besideNames()
                 }
                 .padding(14)
             }
@@ -157,11 +161,11 @@ private struct Viewport: View {
 
     private var overlays: Overlays {
         var o = Overlays()
-        if workspace.showFit, workspace.explode == 0, let summary = workspace.fitSummary, let fits = engine.report?.clearance?.fits {
+        if workspace.showFit, workspace.explode == 0, steps.shown == nil, let summary = workspace.fitSummary, let fits = engine.report?.clearance?.fits {
             o.fits = summary.items.compactMap { item in item.index < fits.count ? (item, fits[item.index]) : nil }
         }
         o.pickedFit = workspace.pickedFit
-        o.changes = workspace.changes.map(\.name)
+        o.changes = workspace.changes.map(\.name).filter { steps.meshes[$0] == nil }
         o.edges = workspace.pickedEdges
         return o
     }
@@ -201,20 +205,24 @@ private struct Loader: View {
 private struct LayersPanel: View {
     @ObservedObject var workspace: Workspace
     let report: Report
+    @ObservedObject var steps: StepsTool
     @State private var open: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
-                    let printed = report.layers.filter { layer in report.parts.contains { $0.layer == layer.label } }
-                    let bought = report.layers.filter { layer in !printed.contains(layer) && report.references.contains { $0.layer == layer.label } }
-                    section("Parts", printed, first: true)
-                    section("Reference", bought, first: printed.isEmpty)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 1) {
+                        let printed = report.layers.filter { layer in report.parts.contains { $0.layer == layer.label } }
+                        let bought = report.layers.filter { layer in !printed.contains(layer) && report.references.contains { $0.layer == layer.label } }
+                        section("Parts", printed, first: true)
+                        section("Reference", bought, first: printed.isEmpty)
+                    }
                 }
+                .onChange(of: steps.open) { label in if let label { scroll.scrollTo(label, anchor: .top) } }
             }
             .frame(maxHeight: 340)
-            .fixedSize(horizontal: false, vertical: report.layers.count + open.count < 8)
+            .fixedSize(horizontal: false, vertical: report.layers.count + open.count + steps.rows.count < 11)
             HStack(spacing: 10) {
                 Text("Opacity").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.label)
                 WebSlider(value: Binding(get: { 1 - workspace.seeThrough }, set: { workspace.seeThrough = 1 - $0 }), range: 0...1)
@@ -235,7 +243,8 @@ private struct LayersPanel: View {
             }
             .padding(.top, first ? 0 : 10).padding(.bottom, 4)
             ForEach(layers, id: \.label) { layer in
-                row(layer)
+                row(layer).id(layer.label)
+                if steps.open == layer.label { StepsList(steps: steps, caret: steps.at(workspace.caret, in: workspace.file)) }
                 if open.contains(layer.label) {
                     ForEach((report.parts + report.references).filter { $0.layer == layer.label }) { partRow($0) }
                 }
@@ -248,7 +257,14 @@ private struct LayersPanel: View {
         let aside = workspace.isolated != nil && workspace.isolated != layer.label
         let alone = workspace.isolated == layer.label && workspace.isolatedPart == nil
         let parts = (report.parts + report.references).filter { $0.layer == layer.label }
-        return HStack(spacing: 8) {
+        return HStack(spacing: 6) {
+            Button { steps.toggle(layer.label) } label: {
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.dim)
+                    .rotationEffect(.degrees(steps.open == layer.label ? 90 : 0)).frame(width: 12, height: 24).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!steps.has(layer.label)).opacity(steps.has(layer.label) ? 1 : 0)  // its place stays, so the names are level
+            .help("\(steps.open == layer.label ? "Hide" : "Show") the steps of \(layer.label)")
             Button {
                 if off { workspace.layersOff.remove(layer.label) } else { workspace.layersOff.insert(layer.label) }
             } label: {
@@ -384,7 +400,7 @@ private struct ToolsPanel: View {
                 WebSlider(value: $workspace.cutAt, range: 0...1)
             }
             NamesSwitches(names: names)
-            ShapeButtons(edges: workspace.edges, hole: workspace.hole, push: workspace.push)
+            ShapeButtons(edges: workspace.edges, hole: workspace.hole, push: workspace.push, steps: workspace.steps)
             let views = report.views ?? []
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
@@ -992,6 +1008,7 @@ private struct SizeRow: View {
 private struct CodePane: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject var engine: Engine
+    @ObservedObject var steps: StepsTool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1040,7 +1057,8 @@ private struct CodePane: View {
                        complete: { text, caret in await workspace.suggestions(file, text, caret) },
                        names: workspace.colorNames(besides: file),
                        hunks: engine.files.first { $0.name == file }?.git?.hunks ?? [],
-                       reveal: workspace.reveal.flatMap { $0.file == file ? (token: $0.token, line: $0.line, find: $0.find) : nil })
+                       reveal: workspace.reveal.flatMap { $0.file == file ? (token: $0.token, line: $0.line, find: $0.find, quiet: $0.quiet) : nil },
+                       marked: steps.marked(in: file))
                     .id(file)
             } else {
                 Text("No code yet").foregroundStyle(Color(nsColor: Theme.Code.dim)).frame(maxWidth: .infinity, maxHeight: .infinity)

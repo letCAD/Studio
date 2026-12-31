@@ -52,6 +52,7 @@ enum Theme {
         static let tab = nsColor(0x3a3e4a)
         static let text = NSColor.white
         static let dim = nsColor(0x8a8f9c)
+        static let step = nsColor(0x4a4632)
         static let line = nsColor(0x3a3e4a)
         // Dusk's own, in sRGB
         static let key = nsColor(0xc2349b)

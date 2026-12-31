@@ -139,6 +139,8 @@ struct ModelView: NSViewRepresentable {
     var overlays = Overlays()
     var fitMeshes: [String: Mesh] = [:]
     var changeMeshes: [String: Mesh] = [:]
+    var changed = 0  // goes up when the meshes are others for the same report, as those of a step
+    var leave: (() -> Void)?  // for Escape while a part is shown at one of its steps, when the tools wait
     var sketch: Sketch?  // the instant preview, drawn instead of the meshes it has
     var names: SizeNames?  // told how the camera sees the model
     var tools: [any ModelTool] = []  // the one that is on takes the clicks
@@ -152,7 +154,7 @@ struct ModelView: NSViewRepresentable {
         let view = ModelSceneView()
         view.partMenu = { [weak coordinator = context.coordinator] in coordinator?.menu(at: $0) }
         view.moved = { [weak coordinator = context.coordinator] in coordinator?.moved(to: $0) }
-        view.pressed = { [weak coordinator = context.coordinator] event in coordinator?.tools.contains { $0.pressed(event) } ?? false }
+        view.pressed = { [weak coordinator = context.coordinator] event in coordinator?.pressed(event) ?? false }
         context.coordinator.tools = tools
         view.scene = context.coordinator.scene
         view.allowsCameraControl = true
@@ -175,12 +177,14 @@ struct ModelView: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.onClick = onClick
         coordinator.partMenu = menu
+        coordinator.leave = leave
         coordinator.home = report?.views?.first?.direction
         if let look, coordinator.lookToken != look.token {
             coordinator.lookToken = look.token
             coordinator.frame(view, from: look.direction)
         }
-        if let report, coordinator.shownId != report.id {
+        if let report, coordinator.shownId != report.id || coordinator.shownChange != changed {
+            coordinator.shownChange = changed
             coordinator.show(report, meshes)
             if !coordinator.framed { coordinator.frame(view); coordinator.framed = true }
         }
@@ -230,6 +234,8 @@ struct ModelView: NSViewRepresentable {
         weak var view: SCNView?
         weak var names: SizeNames?
         var shownId: String?
+        var shownChange = 0
+        var leave: (() -> Void)?
         var framed = false
         var resetToken = 0
         var lookToken = 0
@@ -276,6 +282,13 @@ struct ModelView: NSViewRepresentable {
             lamp.position = SCNVector3(60, 80, 100)
             lamp.look(at: SCNVector3Zero)
             camera.addChildNode(lamp)
+        }
+
+        func pressed(_ event: NSEvent) -> Bool {
+            guard let leave else { return tools.contains { $0.pressed(event) } }
+            guard event.keyCode == 53, !(event.window?.firstResponder is NSText) else { return false }
+            leave()
+            return true
         }
 
         // a material that the section cut can cut: the shader drops what is on the far side of the plane
