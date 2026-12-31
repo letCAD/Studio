@@ -262,6 +262,7 @@ final class Engine: ObservableObject {
         let count: Int?
         let stable: Bool?
         let picked: String?  // edge, edges or face
+        let file: String?, line: Int?  // what made the face, from 1
         let error: String?
     }
 
@@ -272,6 +273,7 @@ final class Engine: ObservableObject {
             let part: String
             let points: [[Double]]
             let reach: Double
+            var makes: Bool?  // asks which line made the face there, instead of a rule
         }
         let values: [String: Double]
         let pick: Pick

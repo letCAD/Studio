@@ -128,6 +128,7 @@ private struct Viewport: View {
             .opacity(engine.report == nil ? 0.35 : 1)
             NamesOverlay(names: workspace.names)
             HoleOverlay(tool: workspace.hole, offsets: workspace.offsets)
+            PushOverlay(tool: workspace.push, offsets: workspace.offsets)
             if let report = engine.report {
                 VStack {
                     HStack(alignment: .top) {
@@ -139,6 +140,7 @@ private struct Viewport: View {
                     Notes(workspace: workspace, engine: engine).besideNames()
                     EdgeBar(tool: edges).besideNames()
                     HoleBar(tool: workspace.hole).besideNames()
+                    PushBar(tool: workspace.push).besideNames()
                 }
                 .padding(14)
             }
@@ -382,7 +384,7 @@ private struct ToolsPanel: View {
                 WebSlider(value: $workspace.cutAt, range: 0...1)
             }
             NamesSwitches(names: names)
-            ShapeButtons(edges: workspace.edges, hole: workspace.hole)
+            ShapeButtons(edges: workspace.edges, hole: workspace.hole, push: workspace.push)
             let views = report.views ?? []
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {

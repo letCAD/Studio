@@ -112,14 +112,7 @@ final class HoleTool: ObservableObject, ModelTool {
     private func axes(of part: String, _ faces: PartFaces, mirrors: Bool) async throws -> PartAxes {
         if let known = axes[part] { return known }
         let id = shown
-        let found = try await PartAxes.find(faces, mirrors: mirrors) { points in
-            switch await workspace?.rule(for: part, points, reach: 0.001, "side", to: "cut") {
-            case .answer(let answer)?: return answer.rule ?? ""
-            case .problem(let problem)?: throw ConfigError(problem)
-            case nil: throw ConfigError("The builder isn't running")
-            }
-        }
-        guard let found else { throw ConfigError("\(partLabel(part)) is turned on the model in a way Studio can't follow, cut it in the code") }
+        guard let found = try await workspace?.axes(of: part, faces, mirrors: mirrors, to: "cut") else { throw ConfigError("\(partLabel(part)) is turned on the model in a way Studio can't follow, cut it in the code") }
         if id == shown { axes[part] = found }
         return found
     }

@@ -84,6 +84,7 @@ final class Workspace: ObservableObject {
     let names = SizeNames()  // the sizes named on the model
     let edges = EdgeTool()  // chamfers, roundings and hollows made on it
     let hole = HoleTool()  // and holes
+    let push = PushTool()  // and faces pulled out or pushed in
     private var forward: AnyCancellable?
     private var writing: Task<Void, Never>?  // slider values going into the code, a moment after they stop changing
     private var queue: Task<Void, Never>?  // the changes to the code made with the sliders, the colours and ⌘Z, one after the other
@@ -99,6 +100,7 @@ final class Workspace: ObservableObject {
         names.follow(self)
         edges.follow(self)
         hole.follow(self)
+        push.follow(self)
     }
 
     // finds the model in the folder, as c2c does: reading Package.swift runs `swift package`, so not on the main thread
@@ -273,7 +275,10 @@ final class Workspace: ObservableObject {
     }
 
     // the last good model is shown again
-    func buildFailed() { if !typedShown { sketch = nil } }
+    func buildFailed() {
+        if !typedShown { sketch = nil }
+        push.buildFailed()
+    }
 
     // a slider held, then let go: its last value is built at once, and the report's sizes are shown again after
     func slide(_ held: Bool) {
@@ -302,20 +307,28 @@ final class Workspace: ObservableObject {
     // a constant, `let gap = 1`, with another number: shown while it is pulled on the model, and written
     func constant(_ key: String, _ value: Double) -> NumberEdit? {
         guard let mark = lets[key], let (column, old) = mark.place(in: text(mark.file)), Double(old) == mark.value else { return nil }
-        let number = numberText(value)
-        return NumberEdit(file: mark.file, line: mark.line, column: column, old: old, new: old.contains(".") && !number.contains(".") ? number + ".0" : number)
+        return number(old, value, file: mark.file, line: mark.line, column: column)
     }
 
-    func tryConstant(_ key: String, _ value: Double?) {
+    // and any number of the code, while it is still there
+    func number(_ old: String, _ value: Double, file: String, line: Int, column: Int) -> NumberEdit? {
+        let new = numberText(value), edit = NumberEdit(file: file, line: line, column: column, old: old, new: old.contains(".") && !new.contains(".") ? new + ".0" : new)
+        return edit.made(in: text(file)) == nil ? nil : edit
+    }
+
+    func tryNumber(_ edit: NumberEdit?) {
         trying = [:]
-        if let value, let mark = lets[key], let edit = constant(key, value), let text = mark.setting(edit.new, in: text(mark.file)) { trying = [mark.file: text] }
+        if let edit, let text = edit.made(in: text(edit.file)) { trying = [edit.file: text] }
         sketchNow(typed: true)
     }
 
-    func writeConstant(_ key: String, _ value: Double) {
+    func tryConstant(_ key: String, _ value: Double?) { tryNumber(value.flatMap { constant(key, $0) }) }
+    func writeConstant(_ key: String, _ value: Double) { writeNumber { self.constant(key, value) } }
+
+    func writeNumber(_ edit: @escaping @MainActor () -> NumberEdit?) {
         inOrder { [self] in
             defer { trying = [:] }
-            guard let edit = constant(key, value), await write([edit]) else { return notice = "The number could not be written into the code: it changed meanwhile" }
+            guard let edit = edit(), await write([edit]) else { return notice = "The number could not be written into the code: it changed meanwhile" }
             refreshShared()
         }
     }
