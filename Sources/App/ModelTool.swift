@@ -21,11 +21,26 @@ extension ModelTool {
     var whole: String? { nil }
 }
 
+// one that things are held by on the model, before the camera takes the drag. Points are of the view from the top, as Eye has them
+@MainActor
+protocol HoldTool: ModelTool {
+    func holds(_ at: CGPoint) -> Bool  // whether it takes the press there at once, without waiting for a click
+    func take(_ hit: Hit?, at: CGPoint, freely: Bool) -> Bool
+    func pull(to: CGPoint, freely: Bool)
+    func letGo()
+    func point(_ at: CGPoint?, freely: Bool)  // the pointer, nil when it is gone
+}
+
+extension HoldTool {
+    func holds(_ at: CGPoint) -> Bool { false }
+    func point(_ at: CGPoint?, freely: Bool) {}
+}
+
 // a place on the model. triangle: of the part's mesh; reach: how far from a line a click still means it
 struct ModelHit { let part: String; let point: SIMD3<Double>; let triangle: Int; let reach: Double }
 
 extension Workspace {
-    var tools: [any ModelTool] { [edges, hole, push, move, repeater, tests] }
+    var tools: [any ModelTool] { [draw, edges, hole, push, move, repeater, tests] }  // the first one takes every key while it is on
 
     // it was turned on, so the others aren't
     func took(_ tool: any ModelTool) {
@@ -86,6 +101,7 @@ struct ShapeButtons: View {
     @ObservedObject var hole: HoleTool
     @ObservedObject var push: PushTool
     @ObservedObject var move: MoveTool
+    @ObservedObject var draw: SketchTool
     @ObservedObject var steps: StepsTool
 
     var body: some View {
@@ -98,12 +114,14 @@ struct ShapeButtons: View {
                 .disabled(!steps.allows()).opacity(steps.allows() ? 1 : 0.5)
                 button("Hole", "Hole or cutout", on: hole.isOn, Image(systemName: "circle.square").font(.system(size: 13))) { hole.toggle() }
                     .disabled(!steps.allows()).opacity(steps.allows() ? 1 : 0.5)
+                button("Sketch", "Draw on a face (S)", on: draw.isOn, Image(systemName: "pencil.and.outline").font(.system(size: 12))) { draw.toggle() }
+                    .disabled(!steps.allows(whole: true)).opacity(steps.allows(whole: true) ? 1 : 0.5)
                 button("Pull", "Push and pull (P)", on: push.isOn, Image(systemName: "arrow.up.and.down").font(.system(size: 12))) { push.toggle() }
                     .disabled(!steps.allows(whole: true)).opacity(steps.allows(whole: true) ? 1 : 0.5)
                 button("Move", "Move a part (M)", on: move.isOn, Image(systemName: "arrow.up.and.down.and.arrow.left.and.right").font(.system(size: 12))) { move.toggle() }
                     .disabled(!steps.allows(whole: true)).opacity(steps.allows(whole: true) ? 1 : 0.5)
             }
-            .help(steps.allows(whole: true) ? "" : steps.allows() ? "Pull and Move work on the whole part: go back to now first" : "These work on the part as its code makes it: go back to now first")
+            .help(steps.allows(whole: true) ? "" : steps.allows() ? "Sketch, Pull and Move work on the whole part: go back to now first" : "These work on the part as its code makes it: go back to now first")
         }
     }
 

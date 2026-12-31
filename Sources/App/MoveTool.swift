@@ -6,7 +6,7 @@ import SwiftUI
 // Parts moved by dragging them, as in the browser's move.js: along the surface a part is taken by, or one way by an arrow. It stops
 // where it meets another part (StudioCore's PartStops), and letting go writes it on the part's line in the assembly
 @MainActor
-final class MoveTool: ObservableObject, ModelTool {
+final class MoveTool: ObservableObject, HoldTool {
     typealias P = SIMD3<Double>
 
     private struct Drag {
@@ -105,7 +105,7 @@ final class MoveTool: ObservableObject, ModelTool {
     }
 
     // the pointer goes down on a part, and will slide it along that side, unless that is seen from too flat
-    func take(_ hit: Hit?, at start: CGPoint) -> Bool {
+    func take(_ hit: Hit?, at start: CGPoint, freely: Bool) -> Bool {
         guard isOn else { return false }
         if drag != nil { return true }  // let go of, but not written yet
         guard let hit, let workspace, let eye = workspace.names.eye, let mesh = workspace.mesh(of: hit.part), mesh.positions.count >= 3 * hit.triangle + 3 else { return false }
@@ -187,7 +187,8 @@ final class MoveTool: ObservableObject, ModelTool {
         tell("\(partLabel(drag.part)): \(([PartStops.words(drag.by)] + said).joined(separator: ", "))")
     }
 
-    func letGo(keep: Bool = true) {
+    func letGo() { letGo(keep: true) }
+    private func letGo(keep: Bool) {
         guard let was = drag else { return }
         if keep, was.look == nil { drag?.ended = true; return }  // as soon as it is known how the code moves it
         turn += 1

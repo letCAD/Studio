@@ -138,6 +138,7 @@ private struct Viewport: View {
             HoleOverlay(tool: workspace.hole, offsets: workspace.offsets)
             PushOverlay(tool: workspace.push, offsets: workspace.offsets)
             MoveOverlay(tool: move, offsets: workspace.offsets)
+            SketchOverlay(tool: workspace.draw, offsets: workspace.offsets)
             if let report = engine.report {
                 VStack {
                     HStack(alignment: .top) {
@@ -155,6 +156,7 @@ private struct Viewport: View {
                     HoleBar(tool: workspace.hole).besideNames()
                     PushBar(tool: workspace.push).besideNames()
                     MoveBar(tool: move).besideNames()
+                    SketchBar(tool: workspace.draw).besideNames()
                     RepeatBar(tool: repeater).besideNames()
                     TestBar(tool: tests).besideNames()
                     StepsBar(steps: steps, several: report.layers.filter { layer in report.parts.contains { $0.layer == layer.label } }.count > 1).besideNames()
@@ -423,7 +425,7 @@ private struct ToolsPanel: View {
                 WebSlider(value: $workspace.cutAt, range: 0...1)
             }
             NamesSwitches(names: names)
-            ShapeButtons(edges: workspace.edges, hole: workspace.hole, push: workspace.push, move: workspace.move, steps: workspace.steps)
+            ShapeButtons(edges: workspace.edges, hole: workspace.hole, push: workspace.push, move: workspace.move, draw: workspace.draw, steps: workspace.steps)
             let views = report.views ?? []
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
