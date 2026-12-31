@@ -62,7 +62,7 @@ final class SizeNames: ObservableObject {
     @Published var advanced = UserDefaults.standard.bool(forKey: "names.advanced") { didSet { switched("names.advanced", advanced) } }
     @Published private(set) var hasAdvanced = false
 
-    var eye: Eye? { didSet { if eye != oldValue { place(); workspace?.hole.looked(); workspace?.push.looked(); workspace?.move.looked() } } }
+    var eye: Eye? { didSet { if eye != oldValue { place(); workspace?.hole.looked(); workspace?.push.looked(); workspace?.move.looked(); workspace?.draw.looked() } } }
     var sees: (P) -> Bool = { _ in true }
     var panels: [CGRect] = [] { didSet { if panels != oldValue { place() } } }  // in front of the model, the names stay clear of them
 

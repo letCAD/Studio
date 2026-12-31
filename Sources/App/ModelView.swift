@@ -132,7 +132,7 @@ struct ModelView: NSViewRepresentable {
     let hidden: Set<String>
     let selected: String?
     let resetToken: Int  // changes to put the camera back
-    var look: (token: Int, direction: [Double])?  // a named view asked for
+    var look: Workspace.Sight?  // a named view asked for
     var offsets: [String: SIMD3<Float>] = [:]  // exploded, by part
     var clear: [String: Double] = [:]  // how see-through, by part
     var cut: Cut?
@@ -157,7 +157,7 @@ struct ModelView: NSViewRepresentable {
     func makeNSView(context: Context) -> SCNView {
         let view = ModelSceneView()
         view.partMenu = { [weak coordinator = context.coordinator] in coordinator?.menu(at: $0) }
-        view.take = { [weak coordinator = context.coordinator] in coordinator?.take(at: $0) }
+        view.take = { [weak coordinator = context.coordinator] in coordinator?.take(at: $0, freely: $1) }
         view.moved = { [weak coordinator = context.coordinator] in coordinator?.moved(to: $0) }
         view.pressed = { [weak coordinator = context.coordinator] event in coordinator?.pressed(event) ?? false }
         context.coordinator.tools = tools
@@ -170,6 +170,7 @@ struct ModelView: NSViewRepresentable {
         view.defaultCameraController.inertiaEnabled = true
         view.pointOfView = context.coordinator.camera
         let click = NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.clicked(_:)))
+        click.delegate = context.coordinator
         view.addGestureRecognizer(click)
         context.coordinator.view = view
         context.coordinator.names = names
@@ -186,7 +187,7 @@ struct ModelView: NSViewRepresentable {
         coordinator.home = report?.views?.first?.direction
         if let look, coordinator.lookToken != look.token {
             coordinator.lookToken = look.token
-            coordinator.frame(view, from: look.direction)
+            coordinator.frame(view, from: look.direction, up: look.up, box: look.box)
         }
         if let report, coordinator.shownId != report.id || coordinator.shownChange != changed {
             coordinator.shownChange = changed
@@ -232,7 +233,7 @@ struct ModelView: NSViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, SCNSceneRendererDelegate {
+    final class Coordinator: NSObject, SCNSceneRendererDelegate, NSGestureRecognizerDelegate {
         let scene = SCNScene()
         let model = SCNNode()  // in the model's millimetres, Z up as in code2CAD
         let parts = SCNNode()
@@ -612,21 +613,29 @@ struct ModelView: NSViewRepresentable {
         }
 
         // a part held by the pointer, for the tool that moves it, or nothing. In the view's points from the top, as Eye has them
-        func take(at point: CGPoint) -> MoveTool? {
-            guard let view, let tool = tool as? MoveTool, tool.take(under(point), at: CGPoint(x: point.x, y: view.bounds.height - point.y)) else { return nil }
+        func take(at point: CGPoint, freely: Bool) -> (any HoldTool)? {
+            guard let view, let tool = tool as? any HoldTool, tool.take(under(point), at: CGPoint(x: point.x, y: view.bounds.height - point.y), freely: freely) else { return nil }
             return tool
         }
 
+        func gestureRecognizer(_ gesture: NSGestureRecognizer, shouldAttemptToRecognizeWith event: NSEvent) -> Bool {
+            guard let view, let tool = tool as? any HoldTool, !event.modifierFlags.contains(.control) else { return true }
+            let point = view.convert(event.locationInWindow, from: nil)
+            return !tool.holds(CGPoint(x: point.x, y: view.bounds.height - point.y))
+        }
+
         func moved(to point: CGPoint?) {
-            tool?.hover(point.flatMap(under))
+            guard let view, let tool else { return }
+            if let tool = tool as? any HoldTool { return tool.point(point.map { CGPoint(x: $0.x, y: view.bounds.height - $0.y) }, freely: NSEvent.modifierFlags.contains(.option)) }
+            tool.hover(point.flatMap(under))
         }
 
         // looks at the whole model from the front right, above, like the browser's Angle view
         // the model's own direction, Z up, as SceneKit's, Y up
         var home: [Double]?
 
-        func frame(_ view: SCNView, from asked: [Double]? = nil) {
-            let (low, high) = seen.boundingBox
+        func frame(_ view: SCNView, from asked: [Double]? = nil, up wanted: SIMD3<Double>? = nil, box: PartStops.Box? = nil) {
+            let (low, high) = box.map { (SCNVector3($0.low), SCNVector3($0.high)) } ?? seen.boundingBox
             let center = SCNVector3((low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2)
             let world = model.convertPosition(center, to: nil)
             let size = max(high.x - low.x, high.y - low.y, high.z - low.z, 1)
@@ -634,8 +643,17 @@ struct ModelView: NSViewRepresentable {
             let d = (asked ?? home).flatMap { $0.count == 3 ? $0 : nil } ?? [1, -1.3, 0.8]
             var direction = simd_normalize(SIMD3<Float>(Float(d[0]), Float(d[2]), Float(-d[1])))
             if !direction.x.isFinite { direction = simd_normalize(SIMD3<Float>(1, 0.8, 1.3)) }
-            let up: SIMD3<Float> = abs(direction.y) > 0.99 ? SIMD3(0, 0, -1) : SIMD3(0, 1, 0)  // looking straight down, the model's +Y is up
-            let distance = Float(size) * 2.2
+            let up: SIMD3<Float> = wanted.map { SIMD3(Float($0.x), Float($0.z), Float(-$0.y)) } ?? (abs(direction.y) > 0.99 ? SIMD3(0, 0, -1) : SIMD3(0, 1, 0))  // looking straight down, the model's +Y is up
+            var distance = Float(size) * 2.2
+            if let box, view.bounds.height > 0 {  // as near as its corners fit
+                let out = SIMD3<Double>(d[0], d[1], d[2]), way = simd_normalize(out), top = wanted ?? SIMD3(0, 0, 1), aside = simd_normalize(simd_cross(top, way)), above = simd_cross(way, aside)
+                let half = tan((camera.camera?.fieldOfView ?? 35) * .pi / 360), wide = half * view.bounds.width / view.bounds.height, middle = box.middle
+                let far = (0..<8).map { i -> Double in
+                    let p = SIMD3(i & 1 == 0 ? box.low.x : box.high.x, i & 2 == 0 ? box.low.y : box.high.y, i & 4 == 0 ? box.low.z : box.high.z) - middle
+                    return simd_dot(p, way) + max(abs(simd_dot(p, aside)) / wide, abs(simd_dot(p, above)) / half)
+                }
+                distance = Float(1.1 * far.max()!)
+            }
             camera.simdPosition = SIMD3(Float(world.x), Float(world.y), Float(world.z)) + direction * distance
             camera.simdLook(at: SIMD3(Float(world.x), Float(world.y), Float(world.z)), up: up, localFront: SIMD3(0, 0, -1))
             view.pointOfView = camera
@@ -647,8 +665,8 @@ struct ModelView: NSViewRepresentable {
 // a right-click opens the part's menu; a drag with that button still moves the camera
 final class ModelSceneView: SCNView {
     var partMenu: (CGPoint) -> NSMenu? = { _ in nil }
-    var take: (CGPoint) -> MoveTool? = { _ in nil }  // before the camera does
-    private weak var taken: MoveTool?
+    var take: (CGPoint, Bool) -> (any HoldTool)? = { _, _ in nil }  // before the camera does
+    private weak var taken: (any HoldTool)?
     var moved: (CGPoint?) -> Void = { _ in }  // the pointer, nil when it is gone
     var pressed: (NSEvent) -> Bool = { _ in false }  // a key, true when it is used
     private var rightPressed: NSPoint?
@@ -695,8 +713,8 @@ final class ModelSceneView: SCNView {
         if event.modifierFlags.contains(.control), let menu = partMenu(convert(event.locationInWindow, from: nil)) {
             return NSMenu.popUpContextMenu(menu, with: event, for: self)
         }
-        taken = event.modifierFlags.contains(.control) ? nil : take(convert(event.locationInWindow, from: nil))
-        if taken == nil { super.mouseDown(with: event) }
+        taken = event.modifierFlags.contains(.control) ? nil : take(convert(event.locationInWindow, from: nil), event.modifierFlags.contains(.option))
+        if taken == nil { super.mouseDown(with: event) } else { window?.makeFirstResponder(nil) }
     }
 
     override func mouseDragged(with event: NSEvent) {

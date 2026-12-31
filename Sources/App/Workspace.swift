@@ -37,7 +37,7 @@ final class Workspace: ObservableObject {
     @Published var seeThrough = 0.0  // every part, the Opacity slider
     @Published var explode = 0.0  // 0 together, 1 at full spread
     @Published var live = true  // a change builds at once; off, only Rebuild does
-    @Published private(set) var look: (token: Int, direction: [Double])?  // a named view asked for
+    @Published private(set) var look: Sight?  // a named view asked for, or a face to draw on
     @Published private(set) var reveal: (token: Int, file: String, line: Int?, find: String?, quiet: Bool)?  // code to show in the editor
     @Published private(set) var folders: FolderTree?
     @Published private(set) var otherFile: (path: String, text: String)?  // a file outside the model, read-only
@@ -85,6 +85,7 @@ final class Workspace: ObservableObject {
     let edges = EdgeTool()  // chamfers, roundings and hollows made on it
     let hole = HoleTool()  // and holes
     let push = PushTool()  // and faces pulled out or pushed in
+    let draw = SketchTool()  // and what is drawn on a face, extruded
     let move = MoveTool()  // and whole parts, somewhere else
     let repeater = RepeatTool()  // or in a pattern
     let ask = AskTool()  // a part or a change in words
@@ -109,6 +110,7 @@ final class Workspace: ObservableObject {
         edges.follow(self)
         hole.follow(self)
         push.follow(self)
+        draw.follow(self)
         move.follow(self)
         repeater.follow(self)
         steps.follow(self)
@@ -754,9 +756,12 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func lookFrom(_ direction: [Double]) {
+    // box: what to see, all of the model without one. up: on the screen, for a view straight from above or below
+    struct Sight { let token: Int, direction: [Double]; var up: SIMD3<Double>?, box: PartStops.Box? }
+
+    func lookFrom(_ direction: [Double], up: SIMD3<Double>? = nil, at box: PartStops.Box? = nil) {
         tokens += 1
-        look = (tokens, direction)
+        look = Sight(token: tokens, direction: direction, up: up, box: box)
     }
 
     // MARK: - code
