@@ -81,6 +81,8 @@ final class Workspace: ObservableObject {
 
     private var forward: AnyCancellable?
     private var writing: Task<Void, Never>?  // slider values going into the code, a moment after they stop changing
+    private var queue: Task<Void, Never>?  // the changes to the code made with the sliders, the colours and ⌘Z, one after the other
+    private var done: [[NumberEdit]] = [], undone: [[NumberEdit]] = []  // for ⌘Z and ⇧⌘Z: what was written in one go
     private var asked: [String: Double]?  // sizes sent to build and not shown yet: older reports don't move the sliders back
 
     init(folder: URL) {
@@ -113,6 +115,7 @@ final class Workspace: ObservableObject {
         forward = engine.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         self.engine = engine
         drafts = [:]
+        (done, undone) = ([], [])  // they belong to the model's files
         templates = []
         templatesChosen = [:]
         file = nil
@@ -263,11 +266,57 @@ final class Workspace: ObservableObject {
         writing?.cancel()
         writing = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
-            guard let self, !Task.isCancelled, !self.sliding, let engine = self.engine, let report = engine.report else { return }
-            let standard = Dictionary(report.values.map { ($0.key, $0.standard) }, uniquingKeysWith: { a, _ in a })
-            let edits = SizePlaces.unsaved(values: self.values, standard: standard, places: self.places).filter { self.drafts[$0.file] == nil }
-            guard !edits.isEmpty else { return }
-            if await engine.write(edits) { self.refreshShared() } else { self.notice = "The sizes could not be written into the code: it changed meanwhile" }
+            guard let self, !Task.isCancelled else { return }
+            self.inOrder { await self.writeSizes() }
+        }
+    }
+
+    private func writeSizes() async {
+        guard !sliding, let engine, let report = engine.report else { return }
+        let standard = Dictionary(report.values.map { ($0.key, $0.standard) }, uniquingKeysWith: { a, _ in a })
+        let edits = SizePlaces.unsaved(values: values, standard: standard, places: places).filter { drafts[$0.file] == nil }
+        guard !edits.isEmpty else { return }
+        if await write(edits) { refreshShared() } else { notice = "The sizes could not be written into the code: it changed meanwhile" }
+    }
+
+    private func inOrder(_ work: @escaping () async -> Void) {
+        let before = queue
+        queue = Task {
+            await before?.value
+            await work()
+        }
+    }
+
+    // MARK: - undo
+
+    // one step of ⌘Z
+    private func write(_ edits: [NumberEdit]) async -> Bool {
+        guard let engine, await engine.write(edits) else { return false }
+        done = (done + [edits]).suffix(100)
+        undone = []
+        return true
+    }
+
+    // ⌘Z and ⇧⌘Z: the numbers and colours go back in the code, and the sliders and the model follow it
+    func step(back: Bool) {
+        inOrder { [self] in
+            writing?.cancel()
+            await writeSizes()  // of a slider let go of just now
+            guard !sliding, let engine, let step = back ? done.last : undone.last else { return }
+            if let file = step.first(where: { drafts[$0.file] != nil })?.file {
+                return notice = "Save or revert what you typed in \(file) first"
+            }
+            let edits = back ? step.map { NumberEdit(file: $0.file, line: $0.line, column: $0.column, old: $0.new, new: $0.old) } : step
+            let written = await engine.write(edits)
+            if back { done.removeLast() } else { undone.removeLast() }
+            guard written else { return notice = "Not \(back ? "undone" : "redone"), the code changed in the meantime" }
+            if back { undone.append(step) } else { done.append(step) }
+            for edit in edits {
+                for (key, place) in places where (place.file, place.line, place.column) == (edit.file, edit.line, edit.column) { values[key] = place.value(edit.new) }
+            }
+            asked = values
+            refreshShared()
+            sketchNow()
         }
     }
 
@@ -466,25 +515,22 @@ final class Workspace: ObservableObject {
         return engine?.state?.colors?.first { $0.key == key }
     }
 
-    // a colour picked for a layer, written into its line and saved a moment after the picker stops
+    // a colour picked for a layer, written into the code a moment after the picker stops
     private var recoloring: Task<Void, Never>?
 
     func recolor(layer label: String, _ color: Color) {
-        guard let mark = colorMark(ofLayer: label), let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
+        guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
         let hex = String(format: "#%02x%02x%02x", Int((rgb.redComponent * 255).rounded()), Int((rgb.greenComponent * 255).rounded()), Int((rgb.blueComponent * 255).rounded()))
-        var lines = text(mark.file).components(separatedBy: "\n")
-        guard mark.line < lines.count else { return }
-        var units = Array(lines[mark.line].utf16)
-        let old = Array(mark.value.utf16)
-        guard mark.column + old.count <= units.count, Array(units[mark.column..<mark.column + old.count]) == old || units[mark.column] == 35 else { return }
-        units.replaceSubrange(mark.column..<min(mark.column + 7, units.count), with: Array(hex.utf16))
-        lines[mark.line] = String(decoding: units, as: UTF16.self)
-        edit(mark.file, lines.joined(separator: "\n"))
         recoloring?.cancel()
         recoloring = Task {
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard !Task.isCancelled else { return }
-            save(only: mark.file)
+            inOrder { [self] in
+                guard let mark = colorMark(ofLayer: label), mark.value.lowercased() != hex else { return }
+                if drafts[mark.file] != nil { return notice = "Save or revert what you typed in \(mark.file) first" }
+                let edit = NumberEdit(file: mark.file, line: mark.line, column: mark.column, old: mark.value, new: hex)
+                if await write([edit]) { refreshShared() } else { notice = "The colour could not be written into the code: it changed meanwhile" }
+            }
         }
     }
 
