@@ -5,7 +5,7 @@ import SwiftUI
 // Chamfers, roundings and hollows made on the model, as in the browser's edge-tools.js: clicks take edges, or the faces that a
 // hollow leaves open, and Apply writes the call in the code of their part. The server finds the rule that takes them
 @MainActor
-final class EdgeTool: ObservableObject {
+final class EdgeTool: ObservableObject, ModelTool {
     typealias P = SIMD3<Double>
 
     enum Kind: String, CaseIterable {
@@ -37,7 +37,8 @@ final class EdgeTool: ObservableObject {
     private var sizes: [Kind: Double] = [.chamfer: 1, .fillet: 2, .hollow: 2]
     private var edges: Set<Int> = [], open: [PartFaces.Side] = [], all = false  // all: the whole part, or no side open
     private var rule: String?, turn = 0, finding: Task<Void, Never>?
-    private var faces: [String: PartFaces] = [:], words: [String: String] = [:], over: String?, marks = 0, shown: String?
+    private var faces: [String: PartFaces] = [:], words: [String: String] = [:], over: String?, marks = 0
+    private(set) var shown: String?
 
     func follow(_ workspace: Workspace) { self.workspace = workspace }
 
@@ -51,11 +52,11 @@ final class EdgeTool: ObservableObject {
         guard !keeps else { return }
         clear()
         hover(nil)
-        guard to != nil, let workspace else { return }
-        workspace.clearPick()
-        workspace.selected = nil
+        if to != nil { workspace?.took(self) }
     }
 
+    var isOn: Bool { kind != nil }
+    func stop() { if isOn { start(nil) } }
     func toggle(_ to: Kind) { start(kind == to ? nil : to) }
 
     // C, F and H, Return and Escape. True when it was for this
@@ -88,10 +89,7 @@ final class EdgeTool: ObservableObject {
 
     // MARK: - clicks
 
-    // triangle: of the part's mesh; reach: how far from a line a click still means it
-    struct Hit { let part: String; let point: P; let triangle: Int; let reach: Double }
-
-    func click(_ hit: Hit?, adding: Bool, twice: Bool = false) {
+    func click(_ hit: Hit?, adding: Bool, twice: Bool) {
         guard let kind, !busy else { return }
         guard let hit, let faces = faces(of: hit.part) else { return adding ? () : clear() }
         if kind.byFace { return clickFace(hit, faces, adding) }
@@ -136,18 +134,15 @@ final class EdgeTool: ObservableObject {
 
     // MARK: - what is selected
 
-    private func known(_ part: String) -> Report.Part? { workspace?.engine?.report.flatMap { ($0.parts + $0.references).first { $0.name == part } } }
-
     // what to say of the others it is written for; nil when there is no code of its own to write it in
     private func take(_ part: String) -> String? {
-        guard let owner = known(part)?.owner, !owner.isEmpty else {
+        guard let (_, also) = workspace?.owner(of: part) else {
             clear("\(partLabel(part)) isn't made by a struct of its own, \(verb) it in the code", bad: true)
             return nil
         }
         turn += 1
         (self.part, rule) = (part, nil)
-        let all = (workspace?.engine?.report).map { $0.parts + $0.references } ?? [], count = all.filter { $0.owner == owner }.count
-        return count > 1 ? ". All \(count) parts made by \(owner) get it" : ""
+        return also
     }
 
     private var verb: String { kind == .fillet ? "round" : kind?.rawValue ?? "change" }
@@ -160,11 +155,12 @@ final class EdgeTool: ObservableObject {
         tell("Finding the edges…")
         let mine = turn
         finding = Task {
-            let found = await ask(part, numbers.sorted().map(faces.middle), reach: 0.1)
+            let found = await workspace?.rule(for: part, numbers.sorted().map(faces.middle), reach: 0.1, "edges", to: verb)
             guard mine == turn else { return }
             switch found {
-            case .problem(let problem): clear(problem, bad: true)
-            case .answer(let answer):
+            case nil: clear()
+            case .problem(let problem)?: clear(problem, bad: true)
+            case .answer(let answer)?:
                 rule = answer.rule
                 let count = answer.count ?? 0, stable = answer.stable ?? true
                 tell("\(count) edge\(count == 1 ? "" : "s"): \(answer.rule ?? "")\(also)\(stable ? "" : ". By position, so it won’t follow when sizes change")", bad: !stable)
@@ -183,11 +179,12 @@ final class EdgeTool: ObservableObject {
             await before?.value  // one after the other: the server drops a question for the next one
             for side in sides where words["\(part) \(side.key)"] == nil {
                 guard mine == turn else { return }
-                let found = await ask(part, side.points, reach: 0.001)
+                let found = await workspace?.rule(for: part, side.points, reach: 0.001, "side", to: verb)
                 guard mine == turn else { return }
                 switch found {
-                case .problem(let problem): return clear(problem, bad: true)
-                case .answer(let answer):
+                case nil: return clear()
+                case .problem(let problem)?: return clear(problem, bad: true)
+                case .answer(let answer)?:
                     guard let rule = answer.rule, PartFaces.open([rule]) != nil else {
                         return clear("That face can't be left open: it has to be the top, bottom, front, back, left or right of the part as its code makes it", bad: true)
                     }
@@ -200,28 +197,12 @@ final class EdgeTool: ObservableObject {
         }
     }
 
-    private enum Found { case answer(Engine.PickAnswer), problem(String) }
-
-    // the rule for those points of the part as it is made
-    private func ask(_ part: String, _ points: [P], reach: Double) async -> Found {
-        guard let workspace, let engine = workspace.engine, let owner = known(part)?.owner else { return .problem("The builder isn't running") }
-        let pick = Engine.PickRequest.Pick(file: "code2cad-\(owner)", line: 1, part: part, points: points.map { [$0.x, $0.y, $0.z] }, reach: reach)
-        switch await engine.pick(.init(values: workspace.values, pick: pick)) {
-        case .offline: return .problem("The builder isn't running")
-        case .busy: return .problem("Wait for the code to compile, then click again")
-        case .failed: return .problem("The \(kind?.byFace == true ? "side" : "edges") could not be found")
-        case .answer(let answer):
-            guard let error = answer.error else { return .answer(answer) }
-            return .problem(error.contains("code2cad-") ? "The body of \(owner) isn't one solid with its modifiers, \(verb) it in the code" : error)
-        }
-    }
-
     // MARK: - writing it
 
     struct Asked: Encodable { let owner, step: String; let size: Double; let rule: String?; let limit: Double?; let variable: Bool }
 
     func apply() async {
-        guard !busy, let kind, let part, let workspace, let owner = known(part)?.owner else { return }
+        guard !busy, let kind, let part, let workspace, let owner = workspace.owner(of: part)?.name else { return }
         guard size > 0 else { return tell("Give a size above 0 mm", bad: true) }
         let limit = kind.byFace ? faces(of: part)?.thickest(open: open) : nil
         if let limit, size >= limit - 1e-6 { return tell("Too thick: the walls would meet, keep it under \(numberText((limit * 100).rounded(.down) / 100)) mm", bad: true) }
@@ -238,7 +219,7 @@ final class EdgeTool: ObservableObject {
 
     // MARK: - what is drawn
 
-    private func faces(of part: String) -> PartFaces? {
+    func faces(of part: String) -> PartFaces? {
         if let known = faces[part] { return known }
         guard let mesh = workspace?.engine?.meshes[part] else { return nil }
         let made = PartFaces(corners: mesh.positions, sharp: mesh.edges.sharp, smooth: mesh.edges.smooth)
@@ -286,36 +267,8 @@ struct EdgeBar: View {
     private func apply() { Task { await tool.apply() } }
 }
 
-// the tools that change the shape, among the others
-struct ShapeButtons: View {
-    @ObservedObject var tool: EdgeTool
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text("Shape").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.label)
-            Spacer()
-            ForEach(EdgeTool.Kind.allCases, id: \.self) { kind in
-                let on = tool.kind == kind
-                Button { tool.toggle(kind) } label: {
-                    HStack(spacing: 5) {
-                        ShapeIcon(kind: kind).frame(width: 14, height: 14)
-                        Text(kind.title).font(Theme.small)
-                    }
-                    .padding(.horizontal, 8)
-                    .frame(height: 26)
-                    .foregroundStyle(on ? Theme.accent : Theme.dim)
-                    .background(on ? Theme.accentSoft : Theme.muted, in: RoundedRectangle(cornerRadius: 6))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("\(kind.title) (\(kind.key.uppercased()))")
-            }
-        }
-    }
-}
-
 // as the browser's: a square with a corner cut or rounded off, or its inside gone
-private struct ShapeIcon: View {
+struct ShapeIcon: View {
     let kind: EdgeTool.Kind
 
     var body: some View {
