@@ -62,7 +62,7 @@ public struct StepsShown: Equatable, Sendable {
     }
 
     // the advice after it is in the tooltip
-    static func firstSentence(_ text: String) -> String { text.firstMatch(of: /\.\s+(?=[A-Z])/).map { String(text[..<$0.range.lowerBound]) } ?? text }
+    public static func firstSentence(_ text: String) -> String { text.firstMatch(of: /\.\s+(?=[A-Z])/).map { String(text[..<$0.range.lowerBound]) } ?? text }
 
     // MARK: - which step it was
 

@@ -59,7 +59,7 @@ final class HoleTool: ObservableObject, ModelTool {
     }
 
     func modelChanged() {
-        guard let id = workspace?.engine?.report?.id, id != shown else { return }
+        guard let id = workspace?.modelId, id != shown else { return }
         (shown, axes) = (id, [:])
         if spot != nil { clear(ready ? "The model changed, click the surface again" : nil) }
     }
@@ -100,10 +100,11 @@ final class HoleTool: ObservableObject, ModelTool {
         }
     }
 
-    private struct Asked: Encodable { let owner: String; var hole: Hole? }
+    private struct Asked: Encodable { let owner: String; var hole: Hole?; let after: StepEdit.Place? }
 
     private func look(_ owner: String) async throws -> HoleEdit.Look {
-        let answer: Engine.Answer<HoleEdit.Look>? = await workspace?.engine?.ask("/hole", Asked(owner: owner))
+        if let problem = workspace?.steps.onlySketch(owner) { throw ConfigError(problem) }
+        let answer: Engine.Answer<HoleEdit.Look>? = await workspace?.engine?.ask("/hole", Asked(owner: owner, after: workspace?.steps.place(in: owner)))
         guard case .done(let look) = answer else { throw ConfigError(answer?.problem ?? "The builder isn't running") }
         return look
     }
@@ -200,7 +201,7 @@ final class HoleTool: ObservableObject, ModelTool {
         guard let depth = spot.place.depth(deep == .wall ? .wall : deep == .all ? .all : .mm(depth), of: hole, spot.look) else { return tell("Give a depth above 0 mm", bad: true) }
         hole.depth = depth
         (busy, ready) = (true, false)
-        let mine = turn, problem = await workspace.write(Asked(owner: spot.owner, hole: hole), to: "/hole")
+        let mine = turn, problem = await workspace.write(Asked(owner: spot.owner, hole: hole, after: workspace.steps.place(in: spot.owner)), to: "/hole", in: spot.owner)
         busy = false
         guard mine == turn else { return }
         ready = problem != nil

@@ -30,6 +30,7 @@ struct PartsStep {
     let edits: [FileEdit]
     var parts: [String: String] = [:]  // the names before and after
     var labels: [String: String] = [:]
+    var step: StepsTool.Wrote?  // the one it added while the part was stepped back
 }
 
 // what a shape tool wrote, for undo, and where
@@ -201,12 +202,17 @@ extension Workspace {
         return problem
     }
 
-    // a call in the code of a part: a chamfer, a rounding or a hollow
-    func write(_ asked: some Encodable, to path: String) async -> String? {
+    // a call in the code of a part: a chamfer, a rounding or a hollow. owner: it goes after the step that part is shown at
+    func write(_ asked: some Encodable, to path: String, in owner: String? = nil) async -> String? {
         return await change { engine in
+            var wrote: StepsTool.Wrote?
+            if let owner { wrote = await self.steps.writing(in: owner) }
             let answer: Engine.Answer<Written> = await engine.ask(path, asked)
-            guard case .done(let done) = answer else { return answer.problem }
-            self.remember(PartsStep(edits: done.edits))
+            guard case .done(let done) = answer else {
+                if wrote != nil { self.steps.wroteNothing() }
+                return answer.problem
+            }
+            self.remember(PartsStep(edits: done.edits, step: wrote))
             await engine.reload()
             if self.showCode { self.revealCode(done.file, find: done.find) }
             return nil

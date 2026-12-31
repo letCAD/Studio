@@ -89,7 +89,7 @@ final class PushTool: ObservableObject, ModelTool {
 
     // another model is shown: the same face is taken again, where it went
     func modelChanged() {
-        guard let engine = workspace?.engine, let id = engine.report?.id, id != shown else { return }
+        guard let id = workspace?.modelId, id != shown else { return }
         shown = id
         if isOn, drag == nil { takeAgain() }
     }
