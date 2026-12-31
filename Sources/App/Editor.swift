@@ -12,7 +12,8 @@ struct Editor: NSViewRepresentable {
     var names = SwiftColors.Names()  // letCAD's and the other files', for the colours
     var editable = true
     var hunks: [GitHunk] = []  // the lines that differ from the last commit, marked in the margin as the browser's
-    var reveal: (token: Int, line: Int?, find: String?)?  // a line or some text to scroll to and select
+    var reveal: (token: Int, line: Int?, find: String?, quiet: Bool)?  // a line or some text to scroll to and select
+    var marked: NSRange?  // a step of the list, lit
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -61,7 +62,7 @@ struct Editor: NSViewRepresentable {
         guard let view = scroll.documentView as? CodeTextView else { return }
         view.isEditable = editable
         if let ruler = scroll.verticalRulerView as? LineNumbers, ruler.hunks != hunks { ruler.hunks = hunks; ruler.needsDisplay = true }
-        defer { context.coordinator.reveal(view, reveal) }
+        defer { context.coordinator.reveal(view, reveal); context.coordinator.mark(view, marked) }
         guard view.string != text else {
             if context.coordinator.painted != names { context.coordinator.highlight(view) }  // letCAD's names have come, or another file changed
             return
@@ -162,7 +163,7 @@ struct Editor: NSViewRepresentable {
         // a line, or the first place some text is, scrolled to and selected, once per ask
         private var revealed = 0
 
-        func reveal(_ view: NSTextView, _ asked: (token: Int, line: Int?, find: String?)?) {
+        func reveal(_ view: NSTextView, _ asked: (token: Int, line: Int?, find: String?, quiet: Bool)?) {
             guard let asked, asked.token != revealed else { return }
             revealed = asked.token
             let text = view.string as NSString
@@ -178,11 +179,23 @@ struct Editor: NSViewRepresentable {
             }
             guard let range else { return }
             DispatchQueue.main.async {
+                guard !asked.quiet else { return view.scrollRangeToVisible(range) }
                 view.window?.makeFirstResponder(view)
                 view.setSelectedRange(range)
                 view.scrollRangeToVisible(range)
                 view.showFindIndicator(for: range)
             }
+        }
+
+        // behind the letters, so it isn't in the text or its undo
+        private var lit: NSRange?
+
+        func mark(_ view: NSTextView, _ range: NSRange?) {
+            guard range != lit || range != nil, let layout = view.layoutManager else { return }
+            let all = NSRange(location: 0, length: (view.string as NSString).length)
+            layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: all)
+            lit = range
+            if let range, NSMaxRange(range) <= all.length { layout.addTemporaryAttribute(.backgroundColor, value: Theme.Code.step, forCharacterRange: range) }
         }
 
         // the word before the caret, back to a dot or a space

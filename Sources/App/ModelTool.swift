@@ -27,6 +27,7 @@ extension Workspace {
 
     // it was turned on, so the others aren't
     func took(_ tool: any ModelTool) {
+        guard steps.shown == nil else { return tool.stop() }  // they write for the whole part
         for other in tools where other !== tool { other.stop() }
         clearPick()
         selected = nil
@@ -72,6 +73,7 @@ struct ShapeButtons: View {
     @ObservedObject var edges: EdgeTool
     @ObservedObject var hole: HoleTool
     @ObservedObject var push: PushTool
+    @ObservedObject var steps: StepsTool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -83,6 +85,8 @@ struct ShapeButtons: View {
                 button("Hole", "Hole or cutout", on: hole.isOn, Image(systemName: "circle.square").font(.system(size: 13))) { hole.toggle() }
                 button("Pull", "Push and pull (P)", on: push.isOn, Image(systemName: "arrow.up.and.down").font(.system(size: 12))) { push.toggle() }
             }
+            .disabled(steps.shown != nil).opacity(steps.shown != nil ? 0.5 : 1)
+            .help(steps.shown != nil ? "These work on the whole part, as its code makes it: go back to now first" : "")
         }
     }
 

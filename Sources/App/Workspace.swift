@@ -38,7 +38,7 @@ final class Workspace: ObservableObject {
     @Published var explode = 0.0  // 0 together, 1 at full spread
     @Published var live = true  // a change builds at once; off, only Rebuild does
     @Published private(set) var look: (token: Int, direction: [Double])?  // a named view asked for
-    @Published private(set) var reveal: (token: Int, file: String, line: Int?, find: String?)?  // code to show in the editor
+    @Published private(set) var reveal: (token: Int, file: String, line: Int?, find: String?, quiet: Bool)?  // code to show in the editor
     @Published private(set) var folders: FolderTree?
     @Published private(set) var otherFile: (path: String, text: String)?  // a file outside the model, read-only
     private var tokens = 0
@@ -85,6 +85,7 @@ final class Workspace: ObservableObject {
     let edges = EdgeTool()  // chamfers, roundings and hollows made on it
     let hole = HoleTool()  // and holes
     let push = PushTool()  // and faces pulled out or pushed in
+    let steps = StepsTool()  // what a part's code does, and the part as it was after one of them
     private var forward: AnyCancellable?
     private var writing: Task<Void, Never>?  // slider values going into the code, a moment after they stop changing
     private var queue: Task<Void, Never>?  // the changes to the code made with the sliders, the colours and ⌘Z, one after the other
@@ -101,6 +102,7 @@ final class Workspace: ObservableObject {
         edges.follow(self)
         hole.follow(self)
         push.follow(self)
+        steps.follow(self)
     }
 
     // finds the model in the folder, as c2c does: reading Package.swift runs `swift package`, so not on the main thread
@@ -125,6 +127,7 @@ final class Workspace: ObservableObject {
 
     func open(_ model: URL) {
         engine?.stop()
+        steps.reset()
         let engine = Engine(project: model)
         forward = engine.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         self.engine = engine
@@ -210,6 +213,7 @@ final class Workspace: ObservableObject {
         refreshShared()
         if folders == nil { loadFolders() }
         tools.forEach { $0.modelChanged() }
+        steps.modelChanged()
         defer { if sketch != nil, !typedShown, let report = engine?.report, builtAsShown(report) { sketch = nil } }
         while let next = followed.first, next.since != engine?.report?.id {
             followed.removeFirst()
@@ -240,6 +244,7 @@ final class Workspace: ObservableObject {
     // one at a time, the latest sizes next, as in the browser. typed: asked for by a change in the code, so an answer
     // without it isn't shown: the change needs a compile, or isn't finished
     func sketchNow(typed: Bool = false) {
+        guard steps.shown == nil else { return steps.ask() }  // built instead, which takes no longer
         guard instant, sketchable, let engine else { return }
         if sketching { (sketchAgain, sketchAgainTyped) = (true, sketchAgainTyped && typed); return }
         sketching = true
@@ -271,6 +276,7 @@ final class Workspace: ObservableObject {
     // a file changed, here or in another editor: when only numbers did, the preview shows them while the code compiles
     func codeChanged() {
         sketchable = true  // the code may be written with LetCAD now
+        steps.codeChanged()
         if engine?.report != nil { sketchNow(typed: true) }
     }
 
@@ -488,7 +494,7 @@ final class Workspace: ObservableObject {
         let turn = picks
         pickNote = ("Finding the edge\(points.count > 1 ? "s" : "")…", true)
         let at = "\(file), line \(line)"
-        let request = Engine.PickRequest(values: values, pick: .init(file: file, line: line, part: part, points: points, reach: reach))
+        let request = Engine.PickRequest(values: values, pick: .init(file: file, line: line, part: part, points: points, reach: reach), at: steps.at(part))
         Task {
             let result = await engine.pick(request)
             guard turn == self.picks else { return }
@@ -531,6 +537,29 @@ final class Workspace: ObservableObject {
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             if turn == picks { pickNote = nil }
         }
+    }
+
+    // a click on a surface: the step whose line made it
+    func findStep(of part: String, at point: SIMD3<Double>) {
+        guard let engine, let label = engine.report.flatMap({ ($0.parts + $0.references).first { $0.name == part }?.layer }) else { return }
+        steps.select(label)
+        picks += 1
+        let turn = picks
+        Task {
+            let asked = Engine.PickRequest(values: values, pick: .init(file: nil, line: nil, part: part, points: [[point.x, point.y, point.z]], reach: 0.5, makes: true), at: steps.at(part))
+            guard case .answer(let answer) = await engine.pick(asked), turn == picks, selected == part, answer.error == nil, let file = answer.file, let line = answer.line,
+                  engine.files.contains(where: { $0.name == file }) else { return }
+            if showCode { revealCode(file, line: line - 1, quiet: true) }
+            steps.show(file, line: line, in: label)
+        }
+    }
+
+    // a part is about to be shown at one of its steps: the tools write for the whole one
+    func stepping() {
+        tools.forEach { $0.stop() }
+        clearPick()
+        hideSketch()
+        hover(nil)
     }
 
     func clearPick() {
@@ -665,13 +694,14 @@ final class Workspace: ObservableObject {
     // MARK: - code
 
     // a file of the model in the editor, at a line or at some text in it
-    func revealCode(_ name: String, line: Int? = nil, find: String? = nil) {
+    // quiet: only scrolled to, the keys stay where they are
+    func revealCode(_ name: String, line: Int? = nil, find: String? = nil, quiet: Bool = false) {
         guard engine?.files.contains(where: { $0.name == name }) == true else { return }
         showCode = true
         otherFile = nil
         file = name
         tokens += 1
-        reveal = (tokens, name, line, find)
+        reveal = (tokens, name, line, find, quiet)
     }
 
     // a part's code: its layer's struct, as the browser shows it when a part is clicked
@@ -785,6 +815,7 @@ final class Workspace: ObservableObject {
         guard let saved = engine?.files.first(where: { $0.name == name })?.text else { return }
         let base = drafts[name]?.base ?? saved
         drafts[name] = text == base ? nil : Draft(base: base, text: text)
+        steps.typed()
         sketchNow(typed: true)
     }
 
@@ -821,6 +852,7 @@ final class Workspace: ObservableObject {
 
     func revert() {
         if let file { drafts[file] = nil }
+        steps.typed()
         sketchNow(typed: true)
     }
 

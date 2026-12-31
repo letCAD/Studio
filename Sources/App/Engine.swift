@@ -255,6 +255,23 @@ final class Engine: ObservableObject {
         return done
     }
 
+    // a part as it was after one of its steps; without one its program is only compiled
+    struct StepAnswer: Decodable {
+        struct Part: Decodable { let name, file: String; let edges: String? }
+        let base: String
+        let parts: [Part]
+        let problems: [String]
+        let flat, needed: Bool
+    }
+
+    // what is wrong comes in its own words, as it is about the code
+    func steps(_ at: StepsTool.At?, _ values: [String: Double]) async -> Answer<StepAnswer> {
+        struct Asked: Encodable { let at: StepsTool.At?; let values: [String: Double] }
+        guard let (status, data) = await send("/steps/at", Asked(at: at, values: values)) else { return .problem("The builder isn't running") }
+        if status == 200, let done = try? JSONDecoder().decode(StepAnswer.self, from: data) { return .done(done) }
+        return .problem(String(decoding: data, as: UTF8.self))
+    }
+
     // the edges a click on the model takes, and the rule for them: the program finds them, see Server.pick
     struct PickAnswer: Decodable {
         let edges: [[[Double]]]?
@@ -277,6 +294,7 @@ final class Engine: ObservableObject {
         }
         let values: [String: Double]
         let pick: Pick
+        var at: StepsTool.At?  // the part is shown as it was after that step
     }
 
     enum PickResult { case answer(PickAnswer), busy, failed, offline }
