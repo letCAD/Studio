@@ -6,6 +6,7 @@ import { drawCode, showSizeCode } from '../code/code-pane.js';
 import { placeOf, saveNumbers, unsaved } from '../code/numbers.js';
 import { keepHistory } from '../editing/history.js';
 import { choicePicker } from './choices.js';
+import { drawTemplates } from './templates.js';
 import { pointAt } from '../instant-preview/changes.js';
 import { preview } from '../instant-preview/show-preview.js';
 import { asker, sizeLabels, suggested } from '../tools.js';
@@ -217,6 +218,7 @@ export function committedSizes() {
 export function drawSizes() {
   const now = currentSizes();
   sizeLabels.values();
+  drawTemplates();
   for (const [key, i] of inputs) {
     const base = committedSize(key);
     i.row.classList.toggle('changed', Number(i.number.value) !== base);
@@ -237,6 +239,15 @@ export function drawSizes() {
 export function setSizes(values) {
   for (const [key, i] of inputs) i.number.value = i.slider.value = values[key] ?? i.standard;
   drawSizes();
+}
+
+// several at once, as a template does: one build, and one step back
+export function changeSizes(values) {
+  for (const [key, value] of Object.entries(values)) {
+    const i = inputs.get(key);
+    if (i) i.number.value = i.slider.value = value;
+  }
+  sizesChanged();
 }
 
 export function sizesChanged() {

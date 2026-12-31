@@ -26,6 +26,8 @@ final class Workspace: ObservableObject {
     // worked out with StudioCore from the report and the code, as the server does for the browser page
     @Published private(set) var colors = ColorAssignment()
     @Published private(set) var places: [String: SizePlace] = [:]  // where each size's number is in the code
+    @Published private(set) var templates: [Template] = []  // the named versions of a solid in the code
+    @Published private var templatesChosen: [String: String] = [:]  // type: the one chosen last
     @Published private(set) var reads: [String: [String]] = [:]  // layer: the sizes its code reads
     @Published private(set) var isolated: String?  // the layer shown alone, or the one of the part shown alone: only its sizes are listed
     @Published private(set) var isolatedPart: String?  // the part shown alone
@@ -111,6 +113,8 @@ final class Workspace: ObservableObject {
         forward = engine.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         self.engine = engine
         drafts = [:]
+        templates = []
+        templatesChosen = [:]
         file = nil
         hidden = []
         isolated = nil
@@ -154,6 +158,10 @@ final class Workspace: ObservableObject {
         colors = ColorAssignment(marks: engine.state?.colors ?? [], parts: parts, layers: layers, sizes: sizes.map { ($0.key, $0.owner) }, paints: paints)
         places = SizePlaces.find(texts: texts, sizes: sizes, hunks: hunks)
         reads = RelatedSizes.byLayer(texts: texts, layers: layers, sizes: sizes)
+        let found = places
+        templates = TemplateCode.find(in: texts, sizes: report.values.map {
+            TemplateCode.Size(key: $0.key, owner: $0.owner, field: $0.field, min: $0.min, max: $0.max, choices: $0.choices, isWhole: $0.whole == true, cases: found[$0.key]?.cases)
+        })
     }
 
     // a part's colour: one written in the code, then code2cad.json's, then its layer's
@@ -261,6 +269,22 @@ final class Workspace: ObservableObject {
             guard !edits.isEmpty else { return }
             if await engine.write(edits) { self.refreshShared() } else { self.notice = "The sizes could not be written into the code: it changed meanwhile" }
         }
+    }
+
+    var templateMenus: [TemplateMenu] {
+        let labels = Dictionary((engine?.report?.values ?? []).map { ($0.key, $0.label) }, uniquingKeysWith: { a, _ in a })
+        return TemplateMenu.all(templates, values: values, chosen: templatesChosen, labels: labels)
+    }
+
+    // its values on the sliders, all in one build, to go on from there
+    func choose(_ template: Template) {
+        guard template.problem == nil else { return }
+        templatesChosen[template.owner] = template.name
+        values.merge(template.values) { _, new in new }
+        asked = values
+        if live { engine?.build(values, now: true) }
+        sketchNow()
+        writeLater()
     }
 
     // every size back to the last commit, as the browser's Reset

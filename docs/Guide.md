@@ -24,6 +24,7 @@ Back to the [README](../README.md).
 - The x and π icons under those name the sizes on the model: x each size with a slider beside the surfaces it changes, `radius = 20`, and π each `let`, with the requirements. An arrow runs along the whole size, a width from one side to the other or a radius from the middle, and gets longer as you pull it. A size that can't be drawn so has a short arrow on a surface it moves. Click a name to change its value, or pull its arrow. With a part selected, only what changes that part is named
 - Saving a Swift file rebuilds the model, with the first compile error shown on the page; when only numbers changed, it doesn't wait for the compile
 - Thin lines along the parts' edges over the shaded faces, as CAD apps draw them, fainter where a fillet runs into its face
+- A Template menu for the named versions in your code, `static var rake: Fin { Fin(height: 118, sweep: 38) }`: it moves the sliders to that version's values, and you go on from there
 - While you drag a size, a faint outline of the old shape, and the overall size and volume before and after
 - Pink marks on what a size changes, layers with an opacity slider, a section cut, an exploded view
 - The explode icon, or the key E: a tap lets the parts glide apart, and another brings them back together. Hold E and scroll to set how far, which the next tap goes to as well. Parts lift off each other in order. To choose where they go yourself, give them an `explode` in `code2cad.json`: then only the parts that have one move
@@ -120,7 +121,7 @@ swift run code2CADApp   # or straight from this folder
 - The model's code on the right, with Xcode's colours for Swift, ⌘S to save and rebuild, ⌘/ to comment, ⌘[ ⌘] to indent, and completion with Esc or ⌃Space.
 - ⌘E exports every part as 3MF, STL and STEP, all the printed ones as `plate.3mf`, and the whole model as `assembly.step`, with the checks (`letcad build` with the sizes shown), ⌘R rebuilds, ⌘0 fits the model, ⇧⌘B opens the same model in the browser, ⇧⌘X in Xcode.
 
-Like `make install`, the app keeps using this folder: it runs this folder's `letcad` for each window, which compiles the model and builds it, and reads the same JSON as the browser page. It has what the browser page has beside the model: slider values written back into the code, the instant preview while a slider moves or you type a number in the code (raymarched in Metal), ⌥-click edge rules, a section cut, the Fit list with its clashes drawn on the model, and hovering a size's eye to see in pink what it changes, explode, isolating a layer or a part (changes then build only it), the layers with their eye, colour picker and opacity, the named views, the package's file tree, and clicking a part, a size or a requirement to see its code.
+Like `make install`, the app keeps using this folder: it runs this folder's `letcad` for each window, which compiles the model and builds it, and reads the same JSON as the browser page. It has what the browser page has beside the model: slider values written back into the code, the Template menu, the instant preview while a slider moves or you type a number in the code (raymarched in Metal), ⌥-click edge rules, a section cut, the Fit list with its clashes drawn on the model, and hovering a size's eye to see in pink what it changes, explode, isolating a layer or a part (changes then build only it), the layers with their eye, colour picker and opacity, the named views, the package's file tree, and clicking a part, a size or a requirement to see its code.
 
 Its code editor completes as Xcode does, with SourceKit-LSP, the language server that comes with Xcode and its command line tools (`xcrun sourcekit-lsp`): the list opens as you type and after a dot, with what the model's package, letCAD and Swift offer at the caret; Return or Tab takes an entry, its arguments become `<#placeholders#>` that Tab goes through, and Esc or ⌃Space asks. The first answers wait for SourceKit-LSP to read the package; until then, or without it, the browser's word list answers.
 
@@ -230,6 +231,20 @@ The label can be left out, and the name in the code is used: `var wallWidth = 2 
 The comment goes on the line directly above its `var` or `let`, or at the end of that line, `var width = 40  // 10...100`. With one in both places, the one above counts. The `var` or `let` holds a plain number (or a `"#rrggbb"` for a colour). When it isn't, or when the comment doesn't read like one of these, it is an ordinary comment and nothing is said about it. So if a slider or a requirement doesn't show up, check those lines.
 
 Models written with the older `// code2cad: 10...100 Body: Width` comments keep working.
+
+**Optionally, templates**: named versions of a solid, as plain Swift beside it. Write only what differs:
+
+```swift
+extension Fin {
+    static var rake: Fin { Fin(height: 118, sweep: 38) }
+    static var pivot: Fin { Fin(height: 112, sweep: 22) }
+    static var tallRake: Fin { var fin = rake; fin.height = 140; return fin }
+}
+```
+
+They are in the **Template** menu above the sizes. Choosing one moves the sliders to its values and writes them into the code, as if you had slid each of them (in the browser, ⌘Z undoes them together). Nothing is fixed after that: slide on from there, and the menu says *Rake, changed* until you choose it again. Your template in the code stays as it was.
+
+A size the template doesn't set stays where it is, as in Swift, so `rake` above leaves your tabs or thickness alone. When another template does set it, a line under the menu says so: give all of them the same sizes if you want each to start afresh. The values are plain numbers, `true` or `false`, or an enum's case such as `.futures`, for sizes with a slider and inside its range. If one can't be read, the menu says why.
 
 **Optionally, requirements in the code**: what the design must meet rather than a size to try, such as a strap width, the thinnest wall you can print, or the room kept around a battery:
 
