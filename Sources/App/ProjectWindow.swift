@@ -122,7 +122,7 @@ private struct Viewport: View {
                                startRadius: 0, endRadius: max(geometry.size.width, geometry.size.height) * 0.6)
             }
             ModelView(report: engine.report, meshes: engine.meshes.merging(steps.meshes) { $1 }, colors: partColors, hidden: workspace.hiddenParts, selected: workspace.selected,
-                      resetToken: workspace.resetToken, look: workspace.look, offsets: workspace.offsets, clear: workspace.clearness, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
+                      resetToken: workspace.resetToken, look: workspace.look, spread: workspace.explode, offsets: workspace.offsets, clear: workspace.clearness, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
                       overlays: overlays, fitMeshes: engine.fitMeshes,
                       changeMeshes: Dictionary(workspace.changes.filter { steps.meshes[$0.name] == nil }.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a }),
                       changed: steps.drawn, leave: flat.isOpen ? { flat.leave() } : ask.suggested != nil ? { ask.hide() } : steps.shown == nil ? nil : { steps.leave() }, suggested: ask.suggested, bent: bent, pressed: ask.suggested == nil && steps.shown == nil ? tests.marks : [], copies: repeater.copies, sketch: workspace.instant && steps.shown == nil && bent == nil ? workspace.sketch : nil, names: workspace.names, tools: flat.isOpen ? [] : workspace.tools, marks: measure.isOn ? measure.marks : [edges.selected, edges.hovered]) { part, point, reach, option, shift in
@@ -132,7 +132,7 @@ private struct Viewport: View {
                     workspace.revealCode(of: part)  // as the browser: click a part to see its code
                     workspace.findStep(of: part, at: point)
                 }
-            } menu: { name in
+            } keys: { workspace.pressed($0) } released: { workspace.exploder.release() } menu: { name in
                 (engine.report.map { $0.parts + $0.references } ?? []).first { $0.name == name }.map(workspace.actions) ?? []
             }
             .opacity(engine.report == nil ? 0.35 : 1)
@@ -409,10 +409,10 @@ private struct ToolsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if report.parts.contains(where: { ($0.explode ?? []).contains { $0 != 0 } }) {
+            if report.parts.count + report.references.count > 1 {
                 HStack(spacing: 10) {
                     Text("Explode").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.label)
-                    WebSlider(value: $workspace.explode, range: 0...1)
+                    WebSlider(value: Binding { workspace.explode } set: { workspace.exploder.set($0) }, range: 0...1).help("How far apart the parts are. Or tap E, or hold it and scroll")
                 }
             }
             HStack {

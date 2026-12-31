@@ -39,7 +39,7 @@ final class RepeatTool: ObservableObject, ModelTool {
             let rest = (report.parts + report.references).map(\.name).filter { $0 != part }.compactMap(box)
             (self.part, self.own, pattern, problem, isOn) = (part, own, PartPattern(own, rest: .all(rest), look: look), nil, true)
             workspace.took(self)
-            workspace.explode = 0
+            workspace.exploder.together()
         }
     }
 
