@@ -16,7 +16,7 @@ public final class PartFaces {
 
     public let lines: [[P]]
     public let size: P
-    private let corners: [P]  // three for each triangle
+    public let corners: [P]  // three for each triangle
     private var sides: [[UInt64]] = [], beside: [UInt64: [Int]] = [:]
     private var walls: [UInt64: Int] = [:]  // side of a triangle: the line it is on, or -1 for one between smooth faces
     private var faces: [Int: Int] = [:], found: [Face] = [], outer: [Int: Side?] = [:]
@@ -56,6 +56,32 @@ public final class PartFaces {
             sides.append([between(v[0], v[1]), between(v[1], v[2]), between(v[2], v[0])])
             for side in sides[f] { beside[side, default: []].append(f) }
         }
+    }
+
+    // out of the solid
+    public func normal(_ triangle: Int) -> P {
+        let way = facing(triangle), long = SurfaceChanges.length(way)
+        return long > 0 ? way / long : P()
+    }
+
+    private func facing(_ f: Int) -> P { SurfaceChanges.cross(corners[3 * f + 1] - corners[3 * f], corners[3 * f + 2] - corners[3 * f]) }
+
+    // from where to where the part goes that way
+    public func reach(_ way: P) -> (low: Double, high: Double) {
+        corners.reduce((.infinity, -.infinity)) { reach, p in
+            let d = (p * way).sum()
+            return (min(reach.0, d), max(reach.1, d))
+        }
+    }
+
+    // how far along a line its surface is crossed, from near to far. On an edge both triangles count
+    func crossings(from start: P, along way: P) -> [Double] {
+        stride(from: 0, to: corners.count - 2, by: 3).compactMap { i -> Double? in
+            let a = corners[i + 1] - corners[i], b = corners[i + 2] - corners[i], h = SurfaceChanges.cross(way, b), det = (a * h).sum()
+            guard abs(det) > 1e-12 else { return nil }
+            let s = start - corners[i], u = (s * h).sum() / det, q = SurfaceChanges.cross(s, a), v = (way * q).sum() / det, t = (b * q).sum() / det
+            return u >= -1e-9 && v >= -1e-9 && u + v <= 1 + 1e-9 && t > 0 ? t : nil
+        }.sorted()
     }
 
     public func face(_ triangle: Int) -> Face {
@@ -103,11 +129,10 @@ public final class PartFaces {
     public func side(_ triangle: Int) -> Side? {
         if let known = outer[triangle] { return known }
         guard sides.indices.contains(triangle) else { return nil }
-        func facing(_ f: Int) -> P { SurfaceChanges.cross(corners[3 * f + 1] - corners[3 * f], corners[3 * f + 2] - corners[3 * f]) }
-        let way = facing(triangle), long = SurfaceChanges.length(way), normal = long > 0 ? way / long : P()
+        let normal = self.normal(triangle)
         func out(_ p: P) -> Double { (p * normal).sum() }
         let far = out(corners[3 * triangle])
-        var flat = long > 0 && corners.allSatisfy { out($0) < far + 0.002 }, triangles: [Int] = [], points: [P] = []
+        var flat = normal != P() && corners.allSatisfy { out($0) < far + 0.002 }, triangles: [Int] = [], points: [P] = []
         if flat { triangles = sides.indices.filter { f in (0..<3).allSatisfy { abs(out(corners[3 * f + $0]) - far) < 0.002 } && out(facing(f)) > 0 } }
         let inside = Set(triangles)
         var seen: Set<Int> = []

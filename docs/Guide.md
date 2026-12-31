@@ -123,6 +123,7 @@ The app that `make launcher` puts in `~/Applications`, which opens the browser, 
 - Right-click a part, on the model or in the list, to rename, duplicate, mirror or delete it, or to use it as reference only. **+** in the list adds a cube or a cylinder.
 - **Variables** and **Constants**, among the tools, name the sizes on the model, as the x and π icons do in the browser. Click a name to type a value or pick one, or pull its arrow: ⇧ for steps of 0.1, Escape to leave it as it was.
 - **Chamfer**, **Round** and **Hollow**, among the tools, or the keys C, F and H: click an edge or a face, ⇧-click for more, double-click for the whole part, then Return. It writes the same code as the browser.
+- **Hole**, beside them: click a surface, drag the hole into place, then Return. The shapes, places and depths are the browser's.
 - ⌘Z takes back any of these, a slider, a template or a colour, and ⇧⌘Z does it again. While you type in the code it undoes the typing first.
 - The model's code on the right, with Xcode's colours for Swift, ⌘S to save and rebuild, ⌘/ to comment, ⌘[ ⌘] to indent, and completion with Esc or ⌃Space.
 - ⌘E exports every part as 3MF, STL and STEP, all the printed ones as `plate.3mf`, and the whole model as `assembly.step`, with the checks (`letcad build` with the sizes shown), ⌘R rebuilds, ⌘0 fits the model, ⇧⌘B opens the same model in the browser, ⇧⌘X in Xcode.

@@ -83,6 +83,7 @@ final class Workspace: ObservableObject {
 
     let names = SizeNames()  // the sizes named on the model
     let edges = EdgeTool()  // chamfers, roundings and hollows made on it
+    let hole = HoleTool()  // and holes
     private var forward: AnyCancellable?
     private var writing: Task<Void, Never>?  // slider values going into the code, a moment after they stop changing
     private var queue: Task<Void, Never>?  // the changes to the code made with the sliders, the colours and ⌘Z, one after the other
@@ -97,6 +98,7 @@ final class Workspace: ObservableObject {
         self.folder = folder.standardizedFileURL
         names.follow(self)
         edges.follow(self)
+        hole.follow(self)
     }
 
     // finds the model in the folder, as c2c does: reading Package.swift runs `swift package`, so not on the main thread
@@ -205,7 +207,7 @@ final class Workspace: ObservableObject {
     func reportChanged() {
         refreshShared()
         if folders == nil { loadFolders() }
-        edges.modelChanged()
+        tools.forEach { $0.modelChanged() }
         defer { if sketch != nil, !typedShown, let report = engine?.report, builtAsShown(report) { sketch = nil } }
         while let next = followed.first, next.since != engine?.report?.id {
             followed.removeFirst()

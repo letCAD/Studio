@@ -141,8 +141,8 @@ struct ModelView: NSViewRepresentable {
     var changeMeshes: [String: Mesh] = [:]
     var sketch: Sketch?  // the instant preview, drawn instead of the meshes it has
     var names: SizeNames?  // told how the camera sees the model
-    var tool: EdgeTool?  // takes the clicks while it is on
-    var marks: [EdgeTool.Marks] = []  // what it has selected, and what is under the pointer
+    var tools: [any ModelTool] = []  // the one that is on takes the clicks
+    var marks: [EdgeTool.Marks] = []  // what the edge tool has selected, and what is under the pointer
     var onClick: (_ part: String?, _ point: SIMD3<Double>, _ reach: Double, _ option: Bool, _ shift: Bool) -> Void = { _, _, _, _, _ in }
     var menu: (_ part: String) -> [PartAction] = { _ in [] }  // of a right-click on it
 
@@ -152,8 +152,8 @@ struct ModelView: NSViewRepresentable {
         let view = ModelSceneView()
         view.partMenu = { [weak coordinator = context.coordinator] in coordinator?.menu(at: $0) }
         view.moved = { [weak coordinator = context.coordinator] in coordinator?.moved(to: $0) }
-        view.pressed = { [weak tool] in tool?.pressed($0) ?? false }
-        context.coordinator.tool = tool
+        view.pressed = { [weak coordinator = context.coordinator] event in coordinator?.tools.contains { $0.pressed(event) } ?? false }
+        context.coordinator.tools = tools
         view.scene = context.coordinator.scene
         view.allowsCameraControl = true
         view.autoenablesDefaultLighting = false
@@ -235,7 +235,8 @@ struct ModelView: NSViewRepresentable {
         var lookToken = 0
         var overlays = Overlays()
         var overlayMeshes = Set<String>()
-        weak var tool: EdgeTool?
+        var tools: [any ModelTool] = []
+        private var tool: (any ModelTool)? { tools.first(where: \.isOn) }
         private var marks: [EdgeTool.Marks] = []
         var cut: Cut?
         var cutPlane: SIMD4<Float>?  // in the model's millimetres, what is beyond it is dropped
@@ -501,7 +502,7 @@ struct ModelView: NSViewRepresentable {
         @objc func clicked(_ gesture: NSClickGestureRecognizer) {
             guard let view else { return }
             let event = NSApp.currentEvent, flags = event?.modifierFlags ?? []
-            if let tool, tool.kind != nil { return tool.click(under(gesture.location(in: view)), adding: flags.contains(.shift), twice: event?.type == .leftMouseUp && event?.clickCount == 2) }
+            if let tool { return tool.click(under(gesture.location(in: view)), adding: flags.contains(.shift), twice: event?.type == .leftMouseUp && event?.clickCount == 2) }
             guard let hit = hit(at: gesture.location(in: view)) else { return onClick(nil, .zero, 0, flags.contains(.option), flags.contains(.shift)) }
             let p = hit.localCoordinates
             onClick(hit.node.name, SIMD3(Double(p.x), Double(p.y), Double(p.z)), max(0.05, reach(hit, view)), flags.contains(.option), flags.contains(.shift))
@@ -514,15 +515,16 @@ struct ModelView: NSViewRepresentable {
             return Double(7 * 2 * distance * tan(fov / 2) / Float(max(view.bounds.height, 1)))
         }
 
-        // what the edge tool needs to know of a place in the view
-        func under(_ point: CGPoint) -> EdgeTool.Hit? {
-            guard let view, let hit = hit(at: point), let part = hit.node.name else { return nil }
-            return EdgeTool.Hit(part: part, point: SIMD3(hit.localCoordinates), triangle: hit.faceIndex, reach: reach(hit, view))
+        // what a tool needs to know of a place in the view
+        func under(_ point: CGPoint) -> ModelHit? {
+            // a new model may be known a moment before it is drawn: its triangles are others
+            tools.forEach { $0.modelChanged() }
+            guard tools.allSatisfy({ $0.shown == shownId }), let view, let hit = hit(at: point), let part = hit.node.name else { return nil }
+            return ModelHit(part: part, point: SIMD3(hit.localCoordinates), triangle: hit.faceIndex, reach: reach(hit, view))
         }
 
         func moved(to point: CGPoint?) {
-            guard let tool, tool.kind != nil else { return }
-            tool.hover(point.flatMap(under))
+            tool?.hover(point.flatMap(under))
         }
 
         // looks at the whole model from the front right, above, like the browser's Angle view

@@ -32,10 +32,21 @@ public enum HoleEdit {
             (upright, variable) = (try c.decodeIfPresent(Bool.self, forKey: .upright) ?? false, try c.decodeIfPresent(Bool.self, forKey: .variable) ?? false)
             depth = try c.decodeIfPresent(Double.self, forKey: .depth).map { .mm($0) } ?? (try c.decodeIfPresent(Bool.self, forKey: .all) == true ? .all : .usual)
         }
+
+        public func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: Key.self)
+            try c.encode(kind, forKey: .kind)
+            try c.encode(side, forKey: .side)
+            try c.encode(from, forKey: .from)
+            for (key, value) in [(Key.x, x), (.y, y), (.width, width)] { try c.encode(value, forKey: key) }
+            for (key, value) in [(Key.height, height), (.screw, screw)] { try c.encodeIfPresent(value, forKey: key) }
+            for (key, value) in [(Key.upright, upright), (.variable, variable), (.all, depth == .all)] { try c.encode(value, forKey: key) }
+            if case .mm(let mm) = depth { try c.encode(mm, forKey: .depth) }
+        }
     }
 
     // what of the code matters for placing one
-    public struct Look: Encodable, Sendable, Equatable {
+    public struct Look: Codable, Sendable, Equatable {
         public var hollow = false  // a cut without a depth stops after the wall
         public var hollows = false  // it may: there is a hollow in the struct, or in one it is made with
         public var turns = false  // a part may not stand as its code makes it
