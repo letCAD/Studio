@@ -7,7 +7,7 @@ Back to the [README](../README.md).
 - A slider for every size you mark, a draft in a few seconds, then the exact model
 - Colours in the code too, `let color = "#e8994a"`, changed with a colour picker without a rebuild
 - Click an edge or a face to get its rule: with the caret in a `.fillet` or `.chamfer`, ⌥-click the model and the call gets the shortest rule that takes those edges, such as `.of("hole").at(.top)`, written by what the edges are so it still takes them when the sizes change
-- The code next to the model: click a part to see its code, click a number to change it. Moving a slider writes its value into your Swift file when you let go, so git shows the file as changed (⌘Z undoes)
+- The code next to the model: click a part to see its code, click a number to change it. While the code is hidden it stays hidden, whatever you click or change on the model. Moving a slider writes its value into your Swift file when you let go, so git shows the file as changed (⌘Z undoes)
 - Click a part from letCAD's Parts library, such as `HexNut(.m6)`, and its own code is in a tab beside yours, to read: how the nut is drawn and its table of sizes. Your line that places it stays the one to change
 - Double-click a part's name in the list, or right-click it, to rename it: its struct, its file, `code2cad.json`, `simulation.json` and the `requirement` marks change with it (⌘Z undoes it all)
 - **+** in the list of parts, or a right-click beside the model, adds a cube or a cylinder beside the model: a Swift file with sliders for its sizes, and a line in the assembly, which is made if there is none (⌘Z takes it away again)

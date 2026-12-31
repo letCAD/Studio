@@ -9,7 +9,6 @@ import { keepHistory } from './history.js';
 import { drawSizes, inputs, sizesChanged } from '../model/sizes.js';
 import { preview } from '../instant-preview/show-preview.js';
 import { sizeLabels } from '../tools.js';
-import { toggleCode } from '../view/panels.js';
 
 // a constant as the code has it now: just saved, it isn't built yet
 export function writtenNow(c) {
@@ -59,7 +58,6 @@ export function pullWritten(key, place) {
     at = place,
     line = lines[at.line];
   if (line?.slice(at.column, at.column + at.old.length) !== at.old) return;
-  toggleCode(true);
   showCode(at.file, line.trim(), at.line);
   page.editing = true;
   page.notice = '';

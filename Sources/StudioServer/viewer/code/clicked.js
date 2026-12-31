@@ -3,7 +3,8 @@
 
 import * as THREE from 'three';
 
-// ctx: { main, redraw, post, sizes(), at(part): the step it is shown at, line(file, line), look(file, line), inside(part), showInside(part), saved(), names }
+// ctx: { main, redraw, post, sizes(), at(part): the step it is shown at, line(file, line), look(file, line) lights it, open(file, line) opens the code too,
+// inside(part), openInside(part), saved(), names }
 export function madeBy(ctx) {
   const card = Object.assign(document.createElement('div'), { id: 'made', hidden: true });
   card.setAttribute('role', 'status');
@@ -65,7 +66,7 @@ export function madeBy(ctx) {
         type: 'button',
         className: 'made-line',
         title: 'Show it in the code',
-        onclick: () => ctx.look(answer.file, answer.line),
+        onclick: () => ctx.open(answer.file, answer.line),
       },
       element('span', {
         textContent: `${answer.file.replace('.swift', '')}, line ${answer.line}${answer.name ? `, ${answer.name}` : ''}`,
@@ -94,7 +95,7 @@ export function madeBy(ctx) {
             type: 'button',
             className: 'made-line made-inside',
             title: "Show the part's own code, from letCAD",
-            onclick: () => ctx.showInside(piece.name),
+            onclick: () => ctx.openInside(piece.name),
           },
           element('span', { textContent: 'Made in letCAD by' }),
           element('code', { textContent: found.name }),

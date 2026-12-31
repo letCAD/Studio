@@ -9,6 +9,7 @@ import { revert } from '../editing/history.js';
 import { markTreeFile, otherFiles } from '../model/files.js';
 import { currentSizes } from '../model/sizes.js';
 
+let unseen; // where to scroll to once the code is shown, as a hidden one can't be scrolled
 export function drawCode(scroll) {
   if (page.editing) {
     page.drawLater = true;
@@ -104,12 +105,22 @@ export function drawCode(scroll) {
   if (!draft) showTrials();
   else page.drawnTrials = JSON.stringify(currentSizes()); // the slider values aren't painted over typed text
   colorCode();
-  if (!scroll) return;
-  const target = $('source').querySelector(scroll);
+  if (scroll) scrollCode(scroll);
+}
+
+function scrollCode(to) {
+  unseen = $('code').offsetWidth ? undefined : to;
+  if (unseen) return;
+  const target = $('source').querySelector(to);
   $('source').scrollTo({
     left: 0,
     top: target ? target.offsetTop - $('source').offsetTop - $('source').clientHeight / 3 : 0,
   });
+}
+
+// the code is shown again: at the line that was lit meanwhile, if any
+export function codeShown() {
+  if (unseen) scrollCode(unseen);
 }
 
 // the changed lines right above and below a changed line, with it, as one change
