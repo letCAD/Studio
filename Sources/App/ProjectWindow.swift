@@ -83,6 +83,7 @@ private struct ModelScreen: View {
         .onChange(of: engine.state?.error != nil && engine.state?.building == nil) { failed in if failed { workspace.buildFailed() } }
         .onChange(of: engine.state?.colors ?? []) { _ in workspace.refreshShared() }
         .onExitCommand { workspace.clearPick() }
+        .sheet(item: $workspace.naming) { NameSheet(asked: $0) }
         .toolbar {
             ToolbarItemGroup {
                 Button { workspace.exportAll() } label: { Label("Export", systemImage: "square.and.arrow.up") }
@@ -120,6 +121,8 @@ private struct Viewport: View {
                     workspace.selected = part
                     if let part { workspace.revealCode(of: part) }  // as the browser: click a part to see its code
                 }
+            } menu: { name in
+                (engine.report.map { $0.parts + $0.references } ?? []).first { $0.name == name }.map(workspace.actions) ?? []
             }
             .opacity(engine.report == nil ? 0.35 : 1)
             if let report = engine.report {
@@ -216,8 +219,12 @@ private struct LayersPanel: View {
 
     @ViewBuilder private func section(_ title: String, _ layers: [Report.Layer], first: Bool) -> some View {
         if !layers.isEmpty {
-            Text(title.uppercased()).font(.system(size: 11, weight: .medium)).kerning(0.6).foregroundStyle(Theme.dim)
-                .padding(.top, first ? 0 : 10).padding(.bottom, 4)
+            HStack {
+                Text(title.uppercased()).font(.system(size: 11, weight: .medium)).kerning(0.6).foregroundStyle(Theme.dim)
+                Spacer()
+                if first { AddMenu(workspace: workspace) }
+            }
+            .padding(.top, first ? 0 : 10).padding(.bottom, 4)
             ForEach(layers, id: \.label) { layer in
                 row(layer)
                 if open.contains(layer.label) {
@@ -294,7 +301,25 @@ private struct LayersPanel: View {
             workspace.selected = selected ? nil : part.name
             if !selected { workspace.revealCode(of: part.name) }
         }
-        .contextMenu { PartMenu(workspace: workspace, part: part, report: report) }
+        .contextMenu { PartMenu(actions: workspace.actions(for: part)) }
+    }
+}
+
+// a cube or a cylinder beside the model
+private struct AddMenu: View {
+    let workspace: Workspace
+
+    var body: some View {
+        Menu {
+            Button("Cube…") { workspace.askToAdd(.cube) }
+            Button("Cylinder…") { workspace.askToAdd(.cylinder) }
+        } label: {
+            Image(systemName: "plus").font(.system(size: 12, weight: .medium))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Add a part")
     }
 }
 
@@ -317,25 +342,6 @@ private struct Swatch: View {
         } else {
             square
         }
-    }
-}
-
-// right-click on a part: alone, export
-private struct PartMenu: View {
-    @ObservedObject var workspace: Workspace
-    let part: Report.Part
-    let report: Report
-
-    var body: some View {
-        Button(workspace.isolatedPart == part.name ? "Show All" : "Isolate") { workspace.isolate(part: part.name) }
-        Button("Show Its Code") { workspace.revealCode(of: part.name) }
-        Divider()
-        // for slicers, so only what is printed
-        if report.parts.contains(where: { $0.name == part.name }) {
-            Button("Export 3MF…") { workspace.export(part, as: "3mf") }.disabled(report.draft)
-        }
-        Button("Export STL…") { workspace.export(part, as: "stl") }.disabled(report.draft)
-        Button("Export STEP…") { workspace.export(part, as: "step") }.disabled(report.draft)
     }
 }
 
