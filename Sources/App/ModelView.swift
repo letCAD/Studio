@@ -133,6 +133,7 @@ struct ModelView: NSViewRepresentable {
     let selected: String?
     let resetToken: Int  // changes to put the camera back
     var look: Workspace.Sight?  // a named view asked for
+    var spread = 0.0  // how far apart the parts are, 0...1
     var offsets: [String: SIMD3<Float>] = [:]  // exploded, by part
     var clear: [String: Double] = [:]  // how see-through, by part
     var cut: Cut?
@@ -150,6 +151,8 @@ struct ModelView: NSViewRepresentable {
     var tools: [any ModelTool] = []  // the one that is on takes the clicks
     var marks: [EdgeTool.Marks] = []  // what the tool has selected, then what is under the pointer
     var onClick: (_ part: String?, _ point: SIMD3<Double>, _ reach: Double, _ option: Bool, _ shift: Bool) -> Void = { _, _, _, _, _ in }
+    var keys: (NSEvent) -> Bool = { _ in false }  // keys no tool took, and scrolling, true when it is used
+    var released: () -> Void = {}  // keys go up in another window now
     var menu: (_ part: String) -> [PartAction] = { _ in [] }  // of a right-click on it
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -160,6 +163,7 @@ struct ModelView: NSViewRepresentable {
         view.take = { [weak coordinator = context.coordinator] in coordinator?.take(at: $0, freely: $1) }
         view.moved = { [weak coordinator = context.coordinator] in coordinator?.moved(to: $0) }
         view.pressed = { [weak coordinator = context.coordinator] event in coordinator?.pressed(event) ?? false }
+        view.released = { [weak coordinator = context.coordinator] in coordinator?.released() }
         context.coordinator.tools = tools
         view.scene = context.coordinator.scene
         view.allowsCameraControl = true
@@ -183,6 +187,7 @@ struct ModelView: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.onClick = onClick
         coordinator.partMenu = menu
+        (coordinator.keys, coordinator.released) = (keys, released)
         coordinator.leave = leave
         coordinator.home = report?.views?.first?.direction
         if let look, coordinator.lookToken != look.token {
@@ -205,6 +210,7 @@ struct ModelView: NSViewRepresentable {
         coordinator.setCut(cut)
         let pixels = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let sketched = coordinator.showSketch(sketch, view.device, pixels: pixels, colors: colors, hidden: hidden)
+        coordinator.follow(spread, offsets, view)
         for node in coordinator.parts.childNodes {
             let name = node.name ?? ""
             node.isHidden = hidden.contains(name) || sketched.contains(name) || (bent != nil && bent?.clear != name)
@@ -262,6 +268,8 @@ struct ModelView: NSViewRepresentable {
         var onClick: (String?, SIMD3<Double>, Double, Bool, Bool) -> Void = { _, _, _, _, _ in }
 
         var partMenu: (String) -> [PartAction] = { _ in [] }
+        var keys: (NSEvent) -> Bool = { _ in false }, released: () -> Void = {}
+        private var spread = 0.0, went: Went?
 
         override init() {
             super.init()
@@ -298,7 +306,8 @@ struct ModelView: NSViewRepresentable {
         }
 
         func pressed(_ event: NSEvent) -> Bool {
-            if tools.contains(where: { $0.pressed(event) }) { return true }
+            guard event.type == .keyDown else { return keys(event) }
+            if tools.contains(where: { $0.pressed(event) }) || keys(event) { return true }
             guard let leave, event.keyCode == 53, !(event.window?.firstResponder is NSText) else { return false }
             leave()
             return true
@@ -462,6 +471,44 @@ struct ModelView: NSViewRepresentable {
             let wanted = cut
             cut = nil
             setCut(wanted)
+        }
+
+        // a model that is whole in view stays so while its parts move apart, and the view comes back with them, unless it was moved
+        // meanwhile. In the scene's own space, Y up
+        private struct Went { let target, center: SIMD3<Float>, distance: Float; var at: (target: SIMD3<Float>, distance: Float)? }
+        func follow(_ to: Double, _ offsets: [String: SIMD3<Float>], _ view: SCNView) {
+            guard to != spread, let node = view.pointOfView else { return }
+            let was = spread, target = SIMD3<Float>(view.defaultCameraController.target), away = node.simdWorldPosition - target, distance = simd_length(away)
+            spread = to
+            guard distance > 0 else { return }
+            func corners(_ offsets: [String: SIMD3<Float>]) -> [SIMD3<Float>] {
+                parts.childNodes.filter { !$0.isHidden }.flatMap { part -> [SIMD3<Float>] in
+                    let (low, high) = part.geometry?.boundingBox ?? part.boundingBox, by = offsets[part.name ?? ""] ?? .zero
+                    return (0..<8).map { i in
+                        model.simdConvertPosition(SIMD3(Float(i & 1 == 0 ? low.x : high.x), Float(i & 2 == 0 ? low.y : high.y), Float(i & 4 == 0 ? low.z : high.z)) + by, to: nil)
+                    }
+                }
+            }
+            func middle(_ all: [SIMD3<Float>]) -> SIMD3<Float> { (all.reduce(all[0], simd_min) + all.reduce(all[0], simd_max)) / 2 }
+            let right = simd_normalize(node.simdWorldRight), up = simd_normalize(node.simdWorldUp), out = -simd_normalize(node.simdWorldFront)
+            let half = Float(tan((camera.camera?.fieldOfView ?? 35) * .pi / 360)), wide = half * Float(view.bounds.width / max(view.bounds.height, 1))
+            // how far from the middle the eye sees them all
+            func fit(_ all: [SIMD3<Float>], from middle: SIMD3<Float>) -> Float {
+                all.map { let p = $0 - middle; return simd_dot(p, out) + max(abs(simd_dot(p, right)) / wide, abs(simd_dot(p, up)) / half) }.max() ?? 0
+            }
+            let now = corners(offsets)
+            guard !now.isEmpty else { return }
+            if was == 0 {
+                let before = corners([:])
+                let inView = before.allSatisfy { let p = $0 - node.simdWorldPosition, deep = -simd_dot(p, out); return deep > 0 && abs(simd_dot(p, right)) <= wide * deep && abs(simd_dot(p, up)) <= half * deep }
+                went = inView ? Went(target: target, center: middle(before), distance: distance) : nil
+            }
+            if let at = went?.at, simd_distance(at.target, target) > distance / 1000 || abs(at.distance - distance) > distance / 1000 { went = nil }
+            guard let start = went else { return }
+            let center = to == 0 ? start.center : middle(now), next = center - start.center + start.target, far = to == 0 ? start.distance : max(start.distance, 1.1 * fit(now, from: next))
+            went!.at = (next, far)
+            view.defaultCameraController.target = SCNVector3(next)
+            node.simdWorldPosition = next + away / distance * far
         }
 
         // what the edge tool selected, on its part: it moves with it when the model is exploded
@@ -650,7 +697,8 @@ struct ModelView: NSViewRepresentable {
             if !direction.x.isFinite { direction = simd_normalize(SIMD3<Float>(1, 0.8, 1.3)) }
             let up: SIMD3<Float> = wanted.map { SIMD3(Float($0.x), Float($0.z), Float(-$0.y)) } ?? (abs(direction.y) > 0.99 ? SIMD3(0, 0, -1) : SIMD3(0, 1, 0))  // looking straight down, the model's +Y is up
             var distance = Float(size) * 2.2
-            if let box, view.bounds.height > 0 {  // as near as its corners fit
+            let box = box ?? PartStops.Box(low: SIMD3(low), high: SIMD3(high))
+            if box.size != .zero, view.bounds.height > 0 {  // as near as its corners fit
                 let out = SIMD3<Double>(d[0], d[1], d[2]), way = simd_normalize(out), top = wanted ?? SIMD3(0, 0, 1), aside = simd_normalize(simd_cross(top, way)), above = simd_cross(way, aside)
                 let half = tan((camera.camera?.fieldOfView ?? 35) * .pi / 360), wide = half * view.bounds.width / view.bounds.height, middle = box.middle
                 let far = (0..<8).map { i -> Double in
@@ -673,7 +721,9 @@ final class ModelSceneView: SCNView {
     var take: (CGPoint, Bool) -> (any HoldTool)? = { _, _ in nil }  // before the camera does
     private weak var taken: (any HoldTool)?
     var moved: (CGPoint?) -> Void = { _ in }  // the pointer, nil when it is gone
-    var pressed: (NSEvent) -> Bool = { _ in false }  // a key, true when it is used
+    var pressed: (NSEvent) -> Bool = { _ in false }  // a key or scrolling, true when it is used
+    var released: () -> Void = {}  // the window isn't in front any more
+    private var left: Any?
     private var rightPressed: NSPoint?
     private var keys: Any?
 
@@ -681,7 +731,9 @@ final class ModelSceneView: SCNView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         keys.map(NSEvent.removeMonitor)
-        keys = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        left.map(NotificationCenter.default.removeObserver)
+        left = window.map { NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: $0, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.released() } } }
+        keys = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .scrollWheel, .magnify]) { [weak self] event in
             MainActor.assumeIsolated { self.map { event.window === $0.window && $0.pressed(event) } == true } ? nil : event
         }
     }

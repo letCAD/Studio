@@ -120,7 +120,8 @@ The app that `make launcher` puts in `~/Applications`, which opens the browser, 
 - Open a project with ⌘O, from Open Recent (shared with `letcad`'s start page), or by dropping its folder on a window. A folder that holds several models offers a list.
 - File → New from Template (⌘N) copies one of the examples as a new project.
 - Sizes as sliders, menus and switches on the left, with a draft while you drag and the exact model after, the requirements above them with ✓ or ✗, and advanced sizes folded away. Parts with their colours, to hide, show alone, or export one as 3MF, STL or STEP.
-- Right-click a part, on the model or in the list, to rename, duplicate, mirror or delete it, or to use it as reference only. **+** in the list adds a cube or a cylinder.
+- Right-click a part, on the model or in the list, to rename, duplicate, mirror or delete it, or to use it as reference only. ⌫ deletes the selected one. **+** in the list adds a cube or a cylinder.
+- **Explode**, among the tools, or the key E, shows the parts apart: a tap lets them glide apart or back together, and holding E while you scroll sets how far, as in the browser.
 - **Variables** and **Constants**, among the tools, name the sizes on the model, as the x and π icons do in the browser. Click a name to type a value or pick one, or pull its arrow: ⇧ for steps of 0.1, Escape to leave it as it was.
 - **Chamfer**, **Round** and **Hollow**, among the tools, or the keys C, F and H: click an edge or a face, ⇧-click for more, double-click for the whole part, then Return. It writes the same code as the browser.
 - **Hole**, beside them: click a surface, drag the hole into place, then Return. The shapes, places and depths are the browser's.

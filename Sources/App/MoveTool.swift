@@ -47,7 +47,7 @@ final class MoveTool: ObservableObject, HoldTool {
         guard isOn else { return }
         // a part is moved among the others, where they are put together
         if workspace.isolated != nil { workspace.isolate() }
-        workspace.explode = 0
+        workspace.exploder.together()
         workspace.hideSketch()
     }
 

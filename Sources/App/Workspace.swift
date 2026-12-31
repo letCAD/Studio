@@ -90,6 +90,8 @@ final class Workspace: ObservableObject {
     let move = MoveTool()  // and whole parts, somewhere else
     let repeater = RepeatTool()  // or in a pattern
     let measure = MeasureTool()
+    let exploder = Exploder()
+    private var apart: (id: String, by: [String: SIMD3<Double>])?  // of the model shown, see goes
     let ask = AskTool()  // a part or a change in words
     let tests = TestTool()  // how far a part bends
     let steps = StepsTool()  // what a part's code does, and the part as it was after one of them
@@ -116,6 +118,7 @@ final class Workspace: ObservableObject {
         move.follow(self)
         repeater.follow(self)
         measure.follow(self)
+        exploder.follow(self)
         steps.follow(self)
         flat.follow(self)
         ask.follow(self)
@@ -162,7 +165,7 @@ final class Workspace: ObservableObject {
         layersOff = []
         folders = nil
         otherFile = nil
-        explode = 0
+        exploder.reset()
         shifts = []
         engine.start()
         Running.add(engine)
@@ -721,12 +724,30 @@ final class Workspace: ObservableObject {
     // where each part goes when exploded, or moved in the code that isn't built yet
     var offsets: [String: SIMD3<Float>] {
         var out = moves
-        guard let report = engine?.report, explode > 0 else { return out }
-        for part in report.parts + report.references {
-            guard let e = part.explode, e.count == 3 else { continue }
-            out[part.name, default: .zero] += SIMD3(Float(e[0] * explode), Float(e[1] * explode), Float(e[2] * explode))
-        }
+        guard explode > 0 else { return out }
+        for (part, by) in goes { out[part, default: .zero] += SIMD3<Float>(by * explode) }
         return out
+    }
+
+    // where each part goes when they are shown apart: as code2cad.json says, or worked out when it says nothing of any part
+    private var goes: [String: SIMD3<Double>] {
+        guard let engine, let report = engine.report else { return [:] }
+        if let apart, apart.id == report.id { return apart.by }
+        let parts = (report.parts + report.references).filter { engine.meshes[$0.name] != nil }
+        let said = parts.map { part in part.explode.flatMap { $0.count == 3 ? SIMD3($0[0], $0[1], $0[2]) : nil } ?? .zero }
+        let by = Dictionary(zip(parts.map(\.name), said.contains { $0 != .zero } ? said : LiftOrder.apart(parts.map { engine.meshes[$0.name]!.positions })), uniquingKeysWith: { a, _ in a })
+        apart = (report.id, by)
+        return by
+    }
+
+    // the keys that aren't a tool's: E, and ⌫ for the selected part, as in the browser. True when it was for this
+    func pressed(_ event: NSEvent) -> Bool {
+        let typing = event.window?.firstResponder is NSText || naming != nil || flat.isOpen || ask.suggested != nil || tests.bent != nil
+        let plain = event.modifierFlags.isDisjoint(with: [.command, .control, .option])
+        if exploder.pressed(event, free: !typing && plain && !event.modifierFlags.contains(.shift)) { return true }
+        guard event.type == .keyDown, [51, 117].contains(event.keyCode), plain, !typing, !event.isARepeat, let selected, !tools.contains(where: \.isOn) else { return false }
+        isolated == nil ? delete(selected) : say("Show all parts first, then delete it", good: false)
+        return true
     }
 
     // of those, how far parts were moved since they were built
