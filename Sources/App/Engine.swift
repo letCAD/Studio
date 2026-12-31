@@ -383,6 +383,14 @@ final class Engine: ObservableObject {
         return tree.none == true ? .none : .tree(tree)
     }
 
+    // the 2D sketches with rules, which come with it. isOlder: the code has others that aren't compiled. nil when it can't say now
+    func flatSketches(_ values: [String: Double], drafts: [String: String]) async -> ([FlatSketch], isOlder: Bool)? {
+        struct Asked: Encodable { let values: [String: Double]; let drafts: [String: String] }
+        struct Said: Decodable { let none: Bool?; let error, code: String? }
+        guard let (status, data) = await send("/sketch", Asked(values: values, drafts: drafts)), status == 200, let said = try? JSONDecoder().decode(Said.self, from: data), said.error == nil else { return nil }
+        return (said.none == true ? [] : FlatSketch.all(preview: data), said.code == "older")
+    }
+
     // while isolated, builds make only the parts shown and skip the checks; nil builds everything again
     func focus(_ parts: [String]?) {
         struct Focus: Encodable { let parts: [String]? }

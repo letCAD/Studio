@@ -101,6 +101,12 @@ final class StepsTool: ObservableObject {
         return all(part?.steps ?? [], []).filter { fits($0.step) }.min { $0.step.to - $0.step.from < $1.step.to - $1.step.from }?.id
     }
 
+    // the flat step at that place, as the code has it now
+    func sketched(_ place: StepSketch.Place) -> CodeSteps.Step? {
+        func find(_ steps: [CodeSteps.Step]) -> CodeSteps.Step? { steps.lazy.compactMap { $0.sketch == place ? $0 : find($0.steps) }.first }
+        return parts.lazy.compactMap { find($0.steps) }.first
+    }
+
     // the code to mark in that file
     func marked(in file: String?) -> NSRange? {
         guard let path = pointed ?? chosen, let first = path.first, let part, part.steps.indices.contains(first) else { return nil }
@@ -115,6 +121,8 @@ final class StepsTool: ObservableObject {
         chosen = row.id
         guard let workspace, let part else { return }
         if workspace.showCode { workspace.revealCode(row.step.file, line: row.step.line - 1, quiet: true) }
+        if row.step.sketch != nil { return workspace.flat.open(row.step) }
+        workspace.flat.close()
         // the last one is the part as it is
         if part.back, row.id.count == 1, !workspace.unsaved { show(part, row.id[0], off) }
     }
@@ -154,6 +162,7 @@ final class StepsTool: ObservableObject {
 
     private func show(_ part: CodeSteps.Part, _ step: Int, _ off: [Int], move: StepsShown.Move? = nil) {
         guard move != nil || step < part.steps.count - 1 || off != part.off else { return now() }
+        workspace?.flat.close()
         if shown?.part.owner != part.owner { forget() }
         (known, back, leaving, checks) = (nil, nil, false, false)
         (shown, code) = (StepsShown(part, step: step, off: off, move: move), codeNow)

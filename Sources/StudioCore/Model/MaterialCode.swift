@@ -23,6 +23,7 @@ public struct CodeEdit: Codable, Sendable, Equatable {
     public var file: String
     public var at: Int  // from 0
     public var remove, insert: [String]
+    public init(file: String, at: Int, remove: [String], insert: [String]) { (self.file, self.at, self.remove, self.insert) = (file, at, remove, insert) }
 }
 
 public enum MaterialCode {

@@ -72,7 +72,7 @@ private struct StepRow: View {
             if over { steps.pointed = row.id } else if steps.pointed == row.id { steps.pointed = nil }
         }
         .onTapGesture { steps.click(row) }
-        .help("\(step.file), line \(step.line)")
+        .help("\(step.sketch == nil ? "" : "Open its 2D sketch: ")\(step.file), line \(step.line)")
         .accessibilityAddTraits(.isButton)
         .contextMenu {
             if let moves {
