@@ -1,6 +1,7 @@
 // The panels beside the model: the left one, which shows one thing at a time, and the code, whose edge can be dragged
 import { page } from '../page.js';
 import { $ } from '../helpers.js';
+import { codeShown } from '../code/code-pane.js';
 import { tester } from '../tools.js';
 
 export const sideButton = name => document.querySelector(`#sides [data-side=${name}]`);
@@ -52,7 +53,10 @@ export function toggleCode(on) {
   button.setAttribute('aria-expanded', on);
   localStorage.setItem('code', on ? 'on' : 'off');
 }
-$('toggle-code').onclick = () => toggleCode(document.body.classList.contains('no-code'));
+$('toggle-code').onclick = () => {
+  toggleCode(document.body.classList.contains('no-code'));
+  codeShown();
+};
 toggleCode(localStorage.getItem('code') !== 'off');
 
 export function toggleSide(on) {

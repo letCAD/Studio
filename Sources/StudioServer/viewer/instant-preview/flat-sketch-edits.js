@@ -7,7 +7,6 @@ import { editPlace } from '../code/number-field.js';
 import { currentSizes } from '../model/sizes.js';
 import { keepHistory } from '../editing/history.js';
 import { flatSketch } from '../tools.js';
-import { toggleCode } from '../view/panels.js';
 
 const place = ({ file, line, column }) => (file ? { file, line, column } : null); // an older letCAD doesn't say it for a rule
 const placed = side => ({ name: side.name, kind: side.kind, at: place(side) });
@@ -44,16 +43,12 @@ export async function addRule(rule, sides, names) {
   const lines = code.split('\n');
   lines.splice(at, remove.length, ...insert);
   page.code.set(file, lines.join('\n'));
-  toggleCode(true);
   showCode(file, lines[shown].trim(), shown);
   flatSketch.late('Compiling your code…');
 }
 export function lookFromSketch(file, line) {
   const text = page.code.get(file)?.split('\n')[line - 1]?.trim(); // as it was compiled; found again in what is typed since
-  if (text) {
-    toggleCode(true);
-    showCode(file, text, line - 1);
-  }
+  if (text) showCode(file, text, line - 1);
 }
 
 // a size clicked on the sketch: the line that sets it is shown in the code, and its number is typed on the sketch

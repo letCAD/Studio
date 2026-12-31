@@ -9,14 +9,12 @@ import { keepHistory } from '../editing/history.js';
 import { writeShape } from '../editing/write-shape.js';
 import { inputs } from '../model/sizes.js';
 import { preview } from '../instant-preview/show-preview.js';
-import { toggleCode } from '../view/panels.js';
 
-// shows a line of the code and opens a field for its number, at = { file, line, column, old } from 0, `old` when it is one, over the
-// box that `anchor` gives or under it
+// lights a line of the code, without opening its pane, and opens a field for its number, over the box that `anchor` gives or under it.
+// at = { file, line, column, old } from 0, `old` when it is one
 /** @param {{ at: any, name?: string, value?: number, over?: boolean, anchor: Function, hold: Function, within: Element }} field */
 export function editPlace({ at, name, value, over, anchor, hold, within }) {
   const text = page.code.get(at.file).split('\n')[at.line];
-  toggleCode(true);
   showCode(at.file, text.trim(), at.line);
   if (!at.old || !/^\d/.test(at.old) || page.editing || unsavedFiles.size) return; // worked out from others, or there is typed code to save first
   const key = [...inputs.keys()].find(k => {
@@ -27,42 +25,37 @@ export function editPlace({ at, name, value, over, anchor, hold, within }) {
     now = size && Number(size.number.value) !== Number(at.old) ? size.number.value : at.old;
   // the model was given another value than the one written there: changing it would do nothing
   if (value !== undefined && Math.abs(Number(now) - value) > 2e-3) return;
-  // two frames: the drawing takes its new width when the code comes in beside it
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      const box = anchor(),
-        panel = within.getBoundingClientRect();
-      if (!box || page.editing) return;
-      const field = Object.assign(document.createElement('label'), { className: 'drawn-edit' });
-      if (name) field.append(Object.assign(document.createElement('span'), { textContent: `${name} =` }));
-      const row = $('source').children[at.line],
-        shown = row?.querySelector(`:is(var, b)[data-column="${at.column}"]`);
-      openNumber({
-        place: { file: at.file, line: at.line, column: at.column, old: at.old },
-        shown: now,
-        typed: text.includes(': Double = '),
-        put(input) {
-          field.append(input);
-          within.append(field);
-          input.style.width = `${input.value.length + 2}ch`;
-          const { width, height } = field.getBoundingClientRect();
-          const left = box.left + (box.width - width) / 2 - panel.left,
-            top = (over ? box.top + (box.height - height) / 2 : box.bottom + 4) - panel.top;
-          field.style.left = `${Math.max(6, Math.min(left, panel.width - width - 6))}px`;
-          field.style.top = `${Math.max(6, Math.min(top, panel.height - height - 6))}px`;
-          hold(true);
-        },
-        follow(text) {
-          if (shown) shown.textContent = text;
-        }, // the code says what is typed too
-        back(input, text) {
-          if (shown) shown.textContent = text;
-          field.remove();
-          hold(false);
-        },
-      });
-    }),
-  );
+  const box = anchor(),
+    panel = within.getBoundingClientRect();
+  if (!box || page.editing) return;
+  const field = Object.assign(document.createElement('label'), { className: 'drawn-edit' });
+  if (name) field.append(Object.assign(document.createElement('span'), { textContent: `${name} =` }));
+  const row = $('source').children[at.line],
+    shown = row?.querySelector(`:is(var, b)[data-column="${at.column}"]`);
+  openNumber({
+    place: { file: at.file, line: at.line, column: at.column, old: at.old },
+    shown: now,
+    typed: text.includes(': Double = '),
+    put(input) {
+      field.append(input);
+      within.append(field);
+      input.style.width = `${input.value.length + 2}ch`;
+      const { width, height } = field.getBoundingClientRect();
+      const left = box.left + (box.width - width) / 2 - panel.left,
+        top = (over ? box.top + (box.height - height) / 2 : box.bottom + 4) - panel.top;
+      field.style.left = `${Math.max(6, Math.min(left, panel.width - width - 6))}px`;
+      field.style.top = `${Math.max(6, Math.min(top, panel.height - height - 6))}px`;
+      hold(true);
+    },
+    follow(text) {
+      if (shown) shown.textContent = text;
+    }, // the code says what is typed too
+    back(input, text) {
+      if (shown) shown.textContent = text;
+      field.remove();
+      hold(false);
+    },
+  });
 }
 
 export function editNumber(number) {

@@ -6,7 +6,7 @@ import { $, mmText } from '../helpers.js';
 import { steppedBack } from '../code/step-back.js';
 import { showCode } from '../code/code-pane.js';
 import { sizeLabels, tester } from '../tools.js';
-import { markChecks, toggleCode } from '../view/panels.js';
+import { markChecks } from '../view/panels.js';
 import { controls, plane, redraw, scene } from '../view/scene.js';
 import { isShown } from '../view/selection.js';
 
@@ -111,9 +111,6 @@ export function drawRequirements() {
 export function lookAtRequirement(r) {
   page.pickedRequirement = page.pickedRequirement === r.key ? undefined : r.key;
   const line = page.code.get(r.file)?.split('\n')[r.line]?.trim();
-  if (line) {
-    toggleCode(true);
-    showCode(r.file, line);
-  }
+  if (line) showCode(r.file, line);
   drawRequirements();
 }

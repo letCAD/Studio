@@ -162,11 +162,9 @@ const sizing = {
     if (!at || at.line === undefined) return;
     // an enum has names to pick from instead of a number to type
     if (!c && inputs.get(item.key)?.names) {
-      toggleCode(true);
       showSizeCode(item.key);
       if (page.editing || unsavedFiles.size) return; // there is typed code to save first
-      // two frames: the drawing takes its new width when the code comes in beside it
-      requestAnimationFrame(() => requestAnimationFrame(() => pickOnModel(item.key, anchor)));
+      pickOnModel(item.key, anchor);
     } else
       editPlace({
         at,
@@ -216,16 +214,19 @@ export const clicked = madeBy({
   names: () => sizeLabels,
   line: (file, n) => (unsavedFiles.has(file) ? undefined : page.code.get(file)?.split('\n')[n - 1]),
   inside: libraryCodeOf,
-  showInside,
-  look(file, n) {
-    const text = page.code.get(file)?.split('\n')[n - 1];
-    if (text !== undefined) {
-      toggleCode(true);
-      showCode(file, text.trim(), n - 1);
-      codeSteps.line(file, n, page.pieces.find(p => p.name === page.selected)?.group.label);
-    }
+  openInside: part => showInside(part, true),
+  open(file, n) {
+    toggleCode(true);
+    lookAtMade(file, n);
   },
+  look: lookAtMade,
 });
+function lookAtMade(file, n) {
+  const text = page.code.get(file)?.split('\n')[n - 1];
+  if (text === undefined) return;
+  showCode(file, text.trim(), n - 1);
+  codeSteps.line(file, n, page.pieces.find(p => p.name === page.selected)?.group.label);
+}
 
 // chamfers, roundings and hollows made by clicking the model: the call is written in the code of the part, one step of the undo history
 // (see editing/edge-tools.js). What they need to know of the page, the other shape tools do too
@@ -521,7 +522,6 @@ export const codeSteps = stepping({
   solid: () => flatSketch.close(),
   marks: owner => stepMarks(owner),
   look(file, n) {
-    toggleCode(true);
     showCode(file, (unsavedFiles.get(file)?.text ?? page.code.get(file)).split('\n')[n - 1].trim(), n - 1);
   },
 });

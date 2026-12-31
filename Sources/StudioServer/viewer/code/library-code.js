@@ -34,11 +34,12 @@ export async function offerInside(part) {
   drawCode();
 }
 const lookInside = found => showCode(found.key, found.text.split('\n')[found.line].trim(), found.line);
-export async function showInside(part) {
+// open: also when the code is hidden, for a button that asks for it
+export async function showInside(part, open) {
   await offerInside(part);
   const found = await libraryCodeOf(part);
   if (!found || page.selected !== part) return;
-  toggleCode(true);
+  if (open) toggleCode(true);
   lookInside(found);
 }
 
