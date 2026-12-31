@@ -64,9 +64,11 @@ export async function saveNumbers(edits) {
     lines[edit.line] = line.slice(0, edit.column) + edit.new + line.slice(edit.column + edit.old.length);
     page.code.set(edit.file, lines.join('\n'));
     for (const [key, i] of inputs) {
-      const place = placeOf(key);
-      if (place?.file === edit.file && place.line === edit.line)
-        i.number.value = i.slider.value = sizeNumber(edit.new, place.cases);
+      const place = page.workedOut.places[key];
+      if (place?.file !== edit.file || place.line !== edit.line) continue;
+      // the code says so from now on, not only once it is built: changed back before that, it is written again
+      place.old = edit.new;
+      i.number.value = i.slider.value = i.standard = sizeNumber(edit.new, place.cases);
     }
   }
   sizeLabels.values();

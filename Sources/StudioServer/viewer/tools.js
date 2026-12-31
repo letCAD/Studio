@@ -7,7 +7,7 @@ import { suggesting } from './asking/suggested.js';
 import { lookAtSuggested, showProposed, showWriting, useAnswer } from './asking/suggestion.js';
 import { closeTiming } from './building/timing.js';
 import { madeBy } from './code/clicked.js';
-import { showCode } from './code/code-pane.js';
+import { showCode, showSizeCode } from './code/code-pane.js';
 import { declaration } from './code/declaration.js';
 import { editor, unsavedFiles } from './code/editor.js';
 import { libraryCodeOf, showInside } from './code/library-code.js';
@@ -39,6 +39,7 @@ import { renaming } from './editing/rename.js';
 import { drawing } from './editing/sketch.js';
 import { holeLook, writeShape } from './editing/write-shape.js';
 import { drawRequirements, lookAtRequirement, requirementRoot } from './model/requirements.js';
+import { pickOnModel } from './model/pick-on-model.js';
 import { currentSizes, inputs, layerOf } from './model/sizes.js';
 import { comparing } from './instant-preview/before.js';
 import { foundChanges, pointAt, shownModel, tryLarger } from './instant-preview/changes.js';
@@ -158,7 +159,15 @@ const sizing = {
     const at = c
       ? page.code.has(file) && { file, ...declaration(page.code.get(file).split('\n'), c.line, c.field) }
       : place;
-    if (at && at.line !== undefined)
+    if (!at || at.line === undefined) return;
+    // an enum has names to pick from instead of a number to type
+    if (!c && inputs.get(item.key)?.names) {
+      toggleCode(true);
+      showSizeCode(item.key);
+      if (page.editing || unsavedFiles.size) return; // there is typed code to save first
+      // two frames: the drawing takes its new width when the code comes in beside it
+      requestAnimationFrame(() => requestAnimationFrame(() => pickOnModel(item.key, anchor)));
+    } else
       editPlace({
         at,
         name: item.name,
