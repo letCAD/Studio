@@ -26,6 +26,7 @@ final class Workspace: ObservableObject {
     // worked out with StudioCore from the report and the code, as the server does for the browser page
     @Published private(set) var colors = ColorAssignment()
     @Published private(set) var places: [String: SizePlace] = [:]  // where each size's number is in the code
+    private(set) var lets: [String: ConstantMark] = [:]  // the numbers in a `let`, as the code has them now
     @Published private(set) var templates: [Template] = []  // the named versions of a solid in the code
     @Published private var templatesChosen: [String: String] = [:]  // type: the one chosen last
     @Published private(set) var reads: [String: [String]] = [:]  // layer: the sizes its code reads
@@ -72,6 +73,7 @@ final class Workspace: ObservableObject {
     @Published var instant = true
     private var sketchable = true  // false when the model isn't written with LetCAD, until the code changes
     private var sketching = false, sketchAgain = false, sketchAgainTyped = true
+    private var trying: [String: String] = [:]  // files with a constant that is being pulled on the model
     @Published private(set) var typedShown = false  // it has numbers typed and not saved, which no build has
 
     // Xcode's completion: SourceKit-LSP on the model's package, started the first time the code asks
@@ -79,6 +81,7 @@ final class Workspace: ObservableObject {
     private var sources: URL?  // the model's Swift files, where the editor's files are
     private var sourceKitFailed = false
 
+    let names = SizeNames()  // the sizes named on the model
     private var forward: AnyCancellable?
     private var writing: Task<Void, Never>?  // slider values going into the code, a moment after they stop changing
     private var queue: Task<Void, Never>?  // the changes to the code made with the sliders, the colours and ⌘Z, one after the other
@@ -91,6 +94,7 @@ final class Workspace: ObservableObject {
 
     init(folder: URL) {
         self.folder = folder.standardizedFileURL
+        names.follow(self)
     }
 
     // finds the model in the folder, as c2c does: reading Package.swift runs `swift package`, so not on the main thread
@@ -144,6 +148,7 @@ final class Workspace: ObservableObject {
     func stop() {
         let kit = sourceKit
         Task { await kit?.stop() }
+        names.stop()
         engine?.stop()
         if let engine { Running.remove(engine) }
     }
@@ -164,6 +169,7 @@ final class Workspace: ObservableObject {
         let paints = Dictionary((report.parts + report.references).compactMap { part in part.paint.map { (part.name, $0) } }, uniquingKeysWith: { a, _ in a })
         colors = ColorAssignment(marks: engine.state?.colors ?? [], parts: parts, layers: layers, sizes: sizes.map { ($0.key, $0.owner) }, paints: paints)
         places = SizePlaces.find(texts: texts, sizes: sizes, hunks: hunks)
+        lets = Dictionary(scanSizes(texts).lets.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         reads = RelatedSizes.byLayer(texts: texts, layers: layers, sizes: sizes)
         let found = places
         templates = TemplateCode.find(in: texts, sizes: report.values.map {
@@ -233,12 +239,12 @@ final class Workspace: ObservableObject {
         let standard = Dictionary((engine.report?.values ?? []).map { ($0.key, $0.standard) }, uniquingKeysWith: { a, _ in a })
         let asked = values.filter { standard[$0.key] != $0.value }
         Task {
-            switch await engine.sketch(asked, drafts: drafts.mapValues(\.text)) {
+            switch await engine.sketch(asked, drafts: drafts.mapValues(\.text).merging(trying) { $1 }) {
             case .none: sketchable = false
             case .tree(let tree) where tree.error == nil:
                 // shown even when the slider has moved on: it is newer than what is on screen, and the latest follows
                 if typed, tree.code == "older" { break }
-                typedShown = tree.code == "typed" && unsaved
+                typedShown = tree.code == "typed" && (unsaved || !trying.isEmpty)
                 if !typedShown, tree.code != "saved", let report = engine.report, builtAsShown(report) { sketch = nil; break }
                 sketches += 1
                 sketch = Sketch(id: sketches, tree: tree)
@@ -286,6 +292,34 @@ final class Workspace: ObservableObject {
         let edits = SizePlaces.unsaved(values: values, standard: standard, places: places).filter { drafts[$0.file] == nil }
         guard !edits.isEmpty else { return }
         if await write(edits) { refreshShared() } else { notice = "The sizes could not be written into the code: it changed meanwhile" }
+    }
+
+    // a constant, `let gap = 1`, with another number: shown while it is pulled on the model, and written
+    func constant(_ key: String, _ value: Double) -> NumberEdit? {
+        guard let mark = lets[key], let (column, old) = mark.place(in: text(mark.file)), Double(old) == mark.value else { return nil }
+        let number = numberText(value)
+        return NumberEdit(file: mark.file, line: mark.line, column: column, old: old, new: old.contains(".") && !number.contains(".") ? number + ".0" : number)
+    }
+
+    func tryConstant(_ key: String, _ value: Double?) {
+        trying = [:]
+        if let value, let mark = lets[key], let edit = constant(key, value), let text = mark.setting(edit.new, in: text(mark.file)) { trying = [mark.file: text] }
+        sketchNow(typed: true)
+    }
+
+    func writeConstant(_ key: String, _ value: Double) {
+        inOrder { [self] in
+            defer { trying = [:] }
+            guard let edit = constant(key, value), await write([edit]) else { return notice = "The number could not be written into the code: it changed meanwhile" }
+            refreshShared()
+        }
+    }
+
+    // what is typed and not saved has other numbers than the model that is shown
+    func savedForNames() -> Bool {
+        guard unsaved else { return true }
+        notice = "Save or revert what you typed in the code first"
+        return false
     }
 
     @discardableResult

@@ -287,19 +287,20 @@ final class Engine: ObservableObject {
     }
 
     // what a size changes: the server builds a draft with it nudged, and compares them with StudioCore's SurfaceChanges
-    struct Change { let name: String; let moves: Bool; let mesh: Mesh }
+    struct Change { let name: String; let moves: Bool; let mesh: Mesh; let rates: [Double?] }  // rates: mm each triangle goes outwards for one more of the size
 
     enum NudgeResult { case changes([Change]), restart, failed, notNow }
 
-    func nudge(_ key: String) async -> NudgeResult {
-        struct Answer: Decodable { struct Part: Decodable { let name: String; let moves: Bool; let file: String }; let parts: [Part] }
-        guard let (status, data) = await send("/nudge", [key]) else { return .notNow }
+    // next: the sizes asked about after it, which the server finds meanwhile
+    func nudge(_ key: String, next: [String] = []) async -> NudgeResult {
+        struct Answer: Decodable { struct Part: Decodable { let name: String; let moves: Bool; let file: String; let rates: [Double?]? }; let parts: [Part] }
+        guard let (status, data) = await send("/nudge", [key] + next) else { return .notNow }
         if status == 404 { return .restart }
         if status == 422 { return .failed }
         guard status == 200, let answer = try? JSONDecoder().decode(Answer.self, from: data), let url else { return .notNow }
         var out: [Change] = []
         for part in answer.parts {
-            if let mesh = await Mesh.load(url.appendingPathComponent(part.file)) { out.append(Change(name: part.name, moves: part.moves, mesh: mesh)) }
+            if let mesh = await Mesh.load(url.appendingPathComponent(part.file)) { out.append(Change(name: part.name, moves: part.moves, mesh: mesh, rates: part.rates ?? [])) }
         }
         return .changes(out)
     }
