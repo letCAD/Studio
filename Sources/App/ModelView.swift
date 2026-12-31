@@ -140,12 +140,15 @@ struct ModelView: NSViewRepresentable {
     var fitMeshes: [String: Mesh] = [:]
     var changeMeshes: [String: Mesh] = [:]
     var sketch: Sketch?  // the instant preview, drawn instead of the meshes it has
+    var names: SizeNames?  // told how the camera sees the model
     var onClick: (_ part: String?, _ point: SIMD3<Double>, _ reach: Double, _ option: Bool, _ shift: Bool) -> Void = { _, _, _, _, _ in }
+    var menu: (_ part: String) -> [PartAction] = { _ in [] }  // of a right-click on it
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> SCNView {
-        let view = SCNView()
+        let view = ModelSceneView()
+        view.partMenu = { [weak coordinator = context.coordinator] in coordinator?.menu(at: $0) }
         view.scene = context.coordinator.scene
         view.allowsCameraControl = true
         view.autoenablesDefaultLighting = false
@@ -157,12 +160,16 @@ struct ModelView: NSViewRepresentable {
         let click = NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.clicked(_:)))
         view.addGestureRecognizer(click)
         context.coordinator.view = view
+        context.coordinator.names = names
+        names?.sees = { [weak coordinator = context.coordinator] in coordinator?.sees($0) ?? true }
+        view.delegate = context.coordinator
         return view
     }
 
     func updateNSView(_ view: SCNView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onClick = onClick
+        coordinator.partMenu = menu
         coordinator.home = report?.views?.first?.direction
         if let look, coordinator.lookToken != look.token {
             coordinator.lookToken = look.token
@@ -203,10 +210,11 @@ struct ModelView: NSViewRepresentable {
         if coordinator.overlays != overlays || coordinator.overlayMeshes != Set(fitMeshes.keys).union(changeMeshes.keys) {
             coordinator.draw(overlays, fitMeshes, changeMeshes)
         }
+        DispatchQueue.main.async { coordinator.look() }  // the camera may be put somewhere while nothing is drawn, as in a hidden window
     }
 
     @MainActor
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, SCNSceneRendererDelegate {
         let scene = SCNScene()
         let model = SCNNode()  // in the model's millimetres, Z up as in code2CAD
         let parts = SCNNode()
@@ -214,6 +222,7 @@ struct ModelView: NSViewRepresentable {
         let preview = Preview()
         let camera = SCNNode()
         weak var view: SCNView?
+        weak var names: SizeNames?
         var shownId: String?
         var framed = false
         var resetToken = 0
@@ -224,6 +233,8 @@ struct ModelView: NSViewRepresentable {
         var cutPlane: SIMD4<Float>?  // in the model's millimetres, what is beyond it is dropped
         private var sketchShown: (id: Int?, pixels: CGFloat, colors: [String: Int], hidden: Set<String>, cut: SIMD4<Float>?)?
         var onClick: (String?, SIMD3<Double>, Double, Bool, Bool) -> Void = { _, _, _, _, _ in }
+
+        var partMenu: (String) -> [PartAction] = { _ in [] }
 
         override init() {
             super.init()
@@ -394,13 +405,45 @@ struct ModelView: NSViewRepresentable {
             overlayRoot.addChildNode(node)
         }
 
-        @objc func clicked(_ gesture: NSClickGestureRecognizer) {
-            guard let view else { return }
-            let flags = NSApp.currentEvent?.modifierFlags ?? []
-            let at = gesture.location(in: view)
-            let hits = view.hitTest(at, options: [.searchMode: SCNHitTestSearchMode.all.rawValue, .ignoreHiddenNodes: true])
+        // SceneKit moves the camera itself, and draws only when something moved
+        nonisolated func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+            DispatchQueue.main.async { [weak self] in self?.look() }
+        }
+
+        func look() {
+            guard let view, let names, let point = view.pointOfView?.presentation, let camera = point.camera, view.bounds.height > 0 else { return }
+            let projection = simd_double4x4(camera.projectionTransform(withViewportSize: view.bounds.size))
+            let place = simd_double4x4(model.worldTransform).inverse * simd_double4x4(point.worldTransform), at = place.columns.3
+            names.eye = Eye(matrix: projection * place.inverse, at: SIMD3(at.x, at.y, at.z), zoom: projection.columns.1.y, size: view.bounds.size)
+        }
+
+        // whether nothing is in front of a point of the model
+        func sees(_ point: SIMD3<Double>) -> Bool {
+            guard let eye = names?.eye else { return true }
+            let plane = cutPlane.map(SIMD4<Double>.init)
+            if let plane, simd_dot(SIMD3(plane.x, plane.y, plane.z), point) > plane.w { return false }
+            let end = point + simd_normalize(eye.at - point) * 0.1
+            return !parts.hitTestWithSegment(from: SCNVector3(eye.at), to: SCNVector3(end), options: [SCNHitTestOption.searchMode.rawValue: (plane == nil ? SCNHitTestSearchMode.any : .all).rawValue,
+                                                                                                  SCNHitTestOption.backFaceCulling.rawValue: false])
+                .contains { hit in
+                    guard hit.node.parent === parts, hit.node.opacity > 0.7 else { return false }  // not an edge, nor what is seen through
+                    let p = SIMD3<Double>(hit.localCoordinates)
+                    return plane.map { simd_dot(SIMD3($0.x, $0.y, $0.z), p) <= $0.w } ?? true
+                }
+        }
+
+        func menu(at point: CGPoint) -> NSMenu? {
+            guard let name = hit(at: point)?.node.name else { return nil }
+            let actions = partMenu(name)
+            return actions.isEmpty ? nil : ActionMenu(actions)
+        }
+
+        // the part there, in front
+        private func hit(at point: CGPoint) -> SCNHitTestResult? {
+            guard let view else { return nil }
+            return view.hitTest(point, options: [.searchMode: SCNHitTestSearchMode.all.rawValue, .ignoreHiddenNodes: true])
                 .filter { $0.node.parent === parts }
-                .filter { hit in  // not what the cut took away
+                .first { hit in  // not what the cut took away
                     guard let cut else { return true }
                     let p = hit.localCoordinates
                     let v = [p.x, p.y, p.z][cut.axis]
@@ -409,7 +452,12 @@ struct ModelView: NSViewRepresentable {
                     let plane = lo + (hi - lo) * cut.at
                     return cut.flipped ? v >= plane : v <= plane
                 }
-            guard let hit = hits.first else { return onClick(nil, .zero, 0, flags.contains(.option), flags.contains(.shift)) }
+        }
+
+        @objc func clicked(_ gesture: NSClickGestureRecognizer) {
+            guard let view else { return }
+            let flags = NSApp.currentEvent?.modifierFlags ?? []
+            guard let hit = hit(at: gesture.location(in: view)) else { return onClick(nil, .zero, 0, flags.contains(.option), flags.contains(.shift)) }
             let p = hit.localCoordinates
             // how far from an edge a click still means it: a few pixels at the click
             let distance = simd_distance(camera.simdWorldPosition, SIMD3<Float>(hit.worldCoordinates))
@@ -438,5 +486,30 @@ struct ModelView: NSViewRepresentable {
             view.pointOfView = camera
             view.defaultCameraController.target = world
         }
+    }
+}
+
+// a right-click opens the part's menu; a drag with that button still moves the camera
+final class ModelSceneView: SCNView {
+    var partMenu: (CGPoint) -> NSMenu? = { _ in nil }
+    private var pressed: NSPoint?
+
+    override func rightMouseDown(with event: NSEvent) {
+        pressed = event.locationInWindow
+        super.rightMouseDown(with: event)
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        super.rightMouseUp(with: event)
+        guard let pressed, hypot(event.locationInWindow.x - pressed.x, event.locationInWindow.y - pressed.y) < 4,
+              let menu = partMenu(convert(event.locationInWindow, from: nil)) else { return }
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu = partMenu(convert(event.locationInWindow, from: nil)) {
+            return NSMenu.popUpContextMenu(menu, with: event, for: self)
+        }
+        super.mouseDown(with: event)
     }
 }

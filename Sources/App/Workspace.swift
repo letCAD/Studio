@@ -26,6 +26,7 @@ final class Workspace: ObservableObject {
     // worked out with StudioCore from the report and the code, as the server does for the browser page
     @Published private(set) var colors = ColorAssignment()
     @Published private(set) var places: [String: SizePlace] = [:]  // where each size's number is in the code
+    private(set) var lets: [String: ConstantMark] = [:]  // the numbers in a `let`, as the code has them now
     @Published private(set) var templates: [Template] = []  // the named versions of a solid in the code
     @Published private var templatesChosen: [String: String] = [:]  // type: the one chosen last
     @Published private(set) var reads: [String: [String]] = [:]  // layer: the sizes its code reads
@@ -72,6 +73,7 @@ final class Workspace: ObservableObject {
     @Published var instant = true
     private var sketchable = true  // false when the model isn't written with LetCAD, until the code changes
     private var sketching = false, sketchAgain = false, sketchAgainTyped = true
+    private var trying: [String: String] = [:]  // files with a constant that is being pulled on the model
     @Published private(set) var typedShown = false  // it has numbers typed and not saved, which no build has
 
     // Xcode's completion: SourceKit-LSP on the model's package, started the first time the code asks
@@ -79,14 +81,20 @@ final class Workspace: ObservableObject {
     private var sources: URL?  // the model's Swift files, where the editor's files are
     private var sourceKitFailed = false
 
+    let names = SizeNames()  // the sizes named on the model
     private var forward: AnyCancellable?
     private var writing: Task<Void, Never>?  // slider values going into the code, a moment after they stop changing
     private var queue: Task<Void, Never>?  // the changes to the code made with the sliders, the colours and ⌘Z, one after the other
-    private var done: [[NumberEdit]] = [], undone: [[NumberEdit]] = []  // for ⌘Z and ⇧⌘Z: what was written in one go
+    private enum Step { case numbers([NumberEdit]), parts(PartsStep) }
+    private var done: [Step] = [], undone: [Step] = []  // for ⌘Z and ⇧⌘Z: what was written in one go
+    private var followed: [(since: String?, step: PartsStep, back: Bool)] = []  // parts with another name, until the model has it
+    var coming: String?  // a part just added, selected once it is built
+    @Published var naming: NameAsked?
     private var asked: [String: Double]?  // sizes sent to build and not shown yet: older reports don't move the sliders back
 
     init(folder: URL) {
         self.folder = folder.standardizedFileURL
+        names.follow(self)
     }
 
     // finds the model in the folder, as c2c does: reading Package.swift runs `swift package`, so not on the main thread
@@ -115,7 +123,7 @@ final class Workspace: ObservableObject {
         forward = engine.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         self.engine = engine
         drafts = [:]
-        (done, undone) = ([], [])  // they belong to the model's files
+        (done, undone, followed, coming) = ([], [], [], nil)  // they belong to the model's files
         templates = []
         templatesChosen = [:]
         file = nil
@@ -140,6 +148,7 @@ final class Workspace: ObservableObject {
     func stop() {
         let kit = sourceKit
         Task { await kit?.stop() }
+        names.stop()
         engine?.stop()
         if let engine { Running.remove(engine) }
     }
@@ -160,6 +169,7 @@ final class Workspace: ObservableObject {
         let paints = Dictionary((report.parts + report.references).compactMap { part in part.paint.map { (part.name, $0) } }, uniquingKeysWith: { a, _ in a })
         colors = ColorAssignment(marks: engine.state?.colors ?? [], parts: parts, layers: layers, sizes: sizes.map { ($0.key, $0.owner) }, paints: paints)
         places = SizePlaces.find(texts: texts, sizes: sizes, hunks: hunks)
+        lets = Dictionary(scanSizes(texts).lets.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         reads = RelatedSizes.byLayer(texts: texts, layers: layers, sizes: sizes)
         let found = places
         templates = TemplateCode.find(in: texts, sizes: report.values.map {
@@ -194,6 +204,11 @@ final class Workspace: ObservableObject {
         refreshShared()
         if folders == nil { loadFolders() }
         defer { if sketch != nil, !typedShown, let report = engine?.report, builtAsShown(report) { sketch = nil } }
+        while let next = followed.first, next.since != engine?.report?.id {
+            followed.removeFirst()
+            follow(next.step, back: next.back)
+        }
+        if let part = coming, let report = engine?.report, (report.parts + report.references).contains(where: { $0.name == part }) { (selected, coming) = (part, nil) }
         guard let report = engine?.report, !sliding else { return }
         let built = Dictionary(report.values.map { ($0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
         if let asked, asked != built { return }
@@ -224,12 +239,12 @@ final class Workspace: ObservableObject {
         let standard = Dictionary((engine.report?.values ?? []).map { ($0.key, $0.standard) }, uniquingKeysWith: { a, _ in a })
         let asked = values.filter { standard[$0.key] != $0.value }
         Task {
-            switch await engine.sketch(asked, drafts: drafts.mapValues(\.text)) {
+            switch await engine.sketch(asked, drafts: drafts.mapValues(\.text).merging(trying) { $1 }) {
             case .none: sketchable = false
             case .tree(let tree) where tree.error == nil:
                 // shown even when the slider has moved on: it is newer than what is on screen, and the latest follows
                 if typed, tree.code == "older" { break }
-                typedShown = tree.code == "typed" && unsaved
+                typedShown = tree.code == "typed" && (unsaved || !trying.isEmpty)
                 if !typedShown, tree.code != "saved", let report = engine.report, builtAsShown(report) { sketch = nil; break }
                 sketches += 1
                 sketch = Sketch(id: sketches, tree: tree)
@@ -279,12 +294,43 @@ final class Workspace: ObservableObject {
         if await write(edits) { refreshShared() } else { notice = "The sizes could not be written into the code: it changed meanwhile" }
     }
 
-    private func inOrder(_ work: @escaping () async -> Void) {
+    // a constant, `let gap = 1`, with another number: shown while it is pulled on the model, and written
+    func constant(_ key: String, _ value: Double) -> NumberEdit? {
+        guard let mark = lets[key], let (column, old) = mark.place(in: text(mark.file)), Double(old) == mark.value else { return nil }
+        let number = numberText(value)
+        return NumberEdit(file: mark.file, line: mark.line, column: column, old: old, new: old.contains(".") && !number.contains(".") ? number + ".0" : number)
+    }
+
+    func tryConstant(_ key: String, _ value: Double?) {
+        trying = [:]
+        if let value, let mark = lets[key], let edit = constant(key, value), let text = mark.setting(edit.new, in: text(mark.file)) { trying = [mark.file: text] }
+        sketchNow(typed: true)
+    }
+
+    func writeConstant(_ key: String, _ value: Double) {
+        inOrder { [self] in
+            defer { trying = [:] }
+            guard let edit = constant(key, value), await write([edit]) else { return notice = "The number could not be written into the code: it changed meanwhile" }
+            refreshShared()
+        }
+    }
+
+    // what is typed and not saved has other numbers than the model that is shown
+    func savedForNames() -> Bool {
+        guard unsaved else { return true }
+        notice = "Save or revert what you typed in the code first"
+        return false
+    }
+
+    @discardableResult
+    func inOrder(_ work: @escaping () async -> Void) -> Task<Void, Never> {
         let before = queue
-        queue = Task {
+        let next = Task {
             await before?.value
             await work()
         }
+        queue = next
+        return next
     }
 
     // MARK: - undo
@@ -292,8 +338,7 @@ final class Workspace: ObservableObject {
     // one step of ⌘Z
     private func write(_ edits: [NumberEdit]) async -> Bool {
         guard let engine, await engine.write(edits) else { return false }
-        done = (done + [edits]).suffix(100)
-        undone = []
+        remember(.numbers(edits))
         return true
     }
 
@@ -302,22 +347,66 @@ final class Workspace: ObservableObject {
         inOrder { [self] in
             writing?.cancel()
             await writeSizes()  // of a slider let go of just now
-            guard !sliding, let engine, let step = back ? done.last : undone.last else { return }
-            if let file = step.first(where: { drafts[$0.file] != nil })?.file {
-                return notice = "Save or revert what you typed in \(file) first"
+            guard !sliding, let step = back ? done.last : undone.last else { return }
+            let files: [String] = switch step {
+            case .numbers(let edits): edits.map(\.file)
+            case .parts(let step): step.edits.flatMap { [$0.file, $0.to ?? $0.file] }.map { ($0 as NSString).lastPathComponent }
             }
-            let edits = back ? step.map { NumberEdit(file: $0.file, line: $0.line, column: $0.column, old: $0.new, new: $0.old) } : step
-            let written = await engine.write(edits)
+            if let file = files.first(where: { drafts[$0] != nil }) { return notice = "Save or revert what you typed in \(file) first" }
+            let problem = switch step {
+            case .numbers(let edits): await stepNumbers(edits, back: back)
+            case .parts(let step): await stepParts(step, back: back)
+            }
             if back { done.removeLast() } else { undone.removeLast() }
-            guard written else { return notice = "Not \(back ? "undone" : "redone"), the code changed in the meantime" }
+            if let problem { return notice = "Not \(back ? "undone" : "redone"): \(problem)" }
             if back { undone.append(step) } else { done.append(step) }
-            for edit in edits {
-                for (key, place) in places where (place.file, place.line, place.column) == (edit.file, edit.line, edit.column) { values[key] = place.value(edit.new) }
-            }
-            asked = values
-            refreshShared()
-            sketchNow()
         }
+    }
+
+    // these give what is wrong, or nothing
+    private func stepNumbers(_ step: [NumberEdit], back: Bool) async -> String? {
+        let edits = back ? step.map { NumberEdit(file: $0.file, line: $0.line, column: $0.column, old: $0.new, new: $0.old) } : step
+        guard let engine, await engine.write(edits) else { return "the code changed in the meantime" }
+        for edit in edits {
+            for (key, place) in places where (place.file, place.line, place.column) == (edit.file, edit.line, edit.column) { values[key] = place.value(edit.new) }
+        }
+        asked = values
+        refreshShared()
+        sketchNow()
+        return nil
+    }
+
+    private func stepParts(_ step: PartsStep, back: Bool) async -> String? {
+        struct Asked: Encodable { let edits: [FileEdit]; let parts: [String: String]; let back: Bool }
+        guard let engine else { return nil }
+        let parts = back ? Dictionary(step.parts.map { ($1, $0) }, uniquingKeysWith: { a, _ in a }) : step.parts
+        if let problem = await engine.send(Asked(edits: step.edits, parts: parts, back: back), to: "/edits") { return problem }
+        namesChange(step, back: back)
+        // the file shown has its other name, or is gone
+        if let edit = step.edits.first(where: { ((back ? $0.to ?? $0.file : $0.file) as NSString).lastPathComponent == file }) {
+            file = ((back ? edit.file : edit.to ?? edit.file) as NSString).lastPathComponent
+        }
+        await engine.reload()
+        if !engine.files.contains(where: { $0.name == file }) { file = engine.files.first?.name }
+        refreshShared()
+        loadFolders()
+        return nil
+    }
+
+    // a change to the parts was written
+    func remember(_ step: PartsStep) {
+        remember(.parts(step))
+        namesChange(step, back: false)
+    }
+
+    private func remember(_ step: Step) {
+        done = (done + [step]).suffix(100)
+        undone = []
+    }
+
+    private func namesChange(_ step: PartsStep, back: Bool) {
+        asked = nil  // the sizes can have other names too: show what it builds
+        if !step.parts.isEmpty { followed.append((engine?.report?.id, step, back)) }
     }
 
     var templateMenus: [TemplateMenu] {
@@ -415,6 +504,17 @@ final class Workspace: ObservableObject {
         caret = change.from + change.insert.utf16.count
     }
 
+    // in a word or two along the bottom, for a while
+    func say(_ text: String, good: Bool = true) {
+        picks += 1
+        let turn = picks
+        pickNote = (text, good)
+        Task {
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            if turn == picks { pickNote = nil }
+        }
+    }
+
     func clearPick() {
         pickedEdges = []
         pickNote = nil
@@ -485,6 +585,11 @@ final class Workspace: ObservableObject {
         if let label = isolated, let layer = report.layers.first(where: { $0.label == label }), let file = layer.file {
             revealCode(file, find: layer.find)
         }
+    }
+
+    func keepIsolated(parts: [String: String], labels: [String: String]) {
+        isolatedPart = isolatedPart.map { parts[$0] ?? $0 }
+        isolated = isolated.map { labels[$0] ?? $0 }
     }
 
     // where each part goes when exploded
@@ -668,21 +773,32 @@ final class Workspace: ObservableObject {
     var unsaved: Bool { !drafts.isEmpty }
 
     // ⌘S: every file typed in; the server compiles the code and rebuilds, as when it's saved from another editor
-    func save(only: String? = nil) {
-        guard let engine else { return }
-        let drafts = drafts.filter { only == nil || $0.key == only }
+    func save() {
+        Task { if let problem = await saveTyped() { notice = problem } }
+    }
+
+    // gives what is wrong, or nothing
+    private func saveTyped() async -> String? {
+        guard let engine, unsaved else { return nil }
         asked = nil  // the code may change the sizes: show what it builds
-        Task {
-            for (name, draft) in drafts {
-                defer { loadFolders() }  // git sees it changed
-                if await engine.save(name, old: draft.base, new: draft.text) {
-                    if self.drafts[name]?.text == draft.text { self.drafts[name] = nil }
-                    if !unsaved { typedShown = false }  // the build that is coming has them
-                } else {
-                    notice = "\(name) changed on disk since you started typing. Copy your change, then reopen the file."
-                }
+        defer { loadFolders() }  // git sees it changed
+        for (name, draft) in drafts {
+            guard await engine.save(name, old: draft.base, new: draft.text) else {
+                return "\(name) changed on disk since you started typing. Copy your change, then reopen the file."
             }
+            if drafts[name]?.text == draft.text { drafts[name] = nil }
         }
+        if !unsaved { typedShown = false }  // the build that is coming has them
+        return nil
+    }
+
+    // what is typed or slid goes into the files, before the parts change
+    func saveAll() async -> String? {
+        if let problem = await saveTyped() { return problem }
+        writing?.cancel()
+        refreshShared()
+        await writeSizes()
+        return nil
     }
 
     func revert() {

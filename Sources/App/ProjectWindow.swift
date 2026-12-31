@@ -83,6 +83,7 @@ private struct ModelScreen: View {
         .onChange(of: engine.state?.error != nil && engine.state?.building == nil) { failed in if failed { workspace.buildFailed() } }
         .onChange(of: engine.state?.colors ?? []) { _ in workspace.refreshShared() }
         .onExitCommand { workspace.clearPick() }
+        .sheet(item: $workspace.naming) { NameSheet(asked: $0) }
         .toolbar {
             ToolbarItemGroup {
                 Button { workspace.exportAll() } label: { Label("Export", systemImage: "square.and.arrow.up") }
@@ -115,27 +116,32 @@ private struct Viewport: View {
                       resetToken: workspace.resetToken, look: workspace.look, offsets: workspace.offsets, clear: workspace.clearness, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
                       overlays: overlays, fitMeshes: engine.fitMeshes,
                       changeMeshes: Dictionary(workspace.changes.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a }),
-                      sketch: workspace.instant ? workspace.sketch : nil) { part, point, reach, option, shift in
+                      sketch: workspace.instant ? workspace.sketch : nil, names: workspace.names) { part, point, reach, option, shift in
                 if option, let part { workspace.pick(part: part, point: point, reach: reach, adding: shift) } else {
                     workspace.selected = part
                     if let part { workspace.revealCode(of: part) }  // as the browser: click a part to see its code
                 }
+            } menu: { name in
+                (engine.report.map { $0.parts + $0.references } ?? []).first { $0.name == name }.map(workspace.actions) ?? []
             }
             .opacity(engine.report == nil ? 0.35 : 1)
+            NamesOverlay(names: workspace.names)
             if let report = engine.report {
                 VStack {
                     HStack(alignment: .top) {
-                        LayersPanel(workspace: workspace, report: report)
+                        LayersPanel(workspace: workspace, report: report).besideNames()
                         Spacer(minLength: 12)
-                        ToolsPanel(workspace: workspace, report: report)
+                        ToolsPanel(workspace: workspace, names: workspace.names, report: report).besideNames()
                     }
                     Spacer()
-                    Notes(workspace: workspace, engine: engine)
+                    Notes(workspace: workspace, engine: engine).besideNames()
                 }
                 .padding(14)
             }
             Loader(engine: engine)
         }
+        .coordinateSpace(name: NamesOverlay.space)
+        .onPreferenceChange(PanelFrames.self) { workspace.names.panels = $0 }
     }
 
     private var partColors: [String: Int] {
@@ -216,8 +222,12 @@ private struct LayersPanel: View {
 
     @ViewBuilder private func section(_ title: String, _ layers: [Report.Layer], first: Bool) -> some View {
         if !layers.isEmpty {
-            Text(title.uppercased()).font(.system(size: 11, weight: .medium)).kerning(0.6).foregroundStyle(Theme.dim)
-                .padding(.top, first ? 0 : 10).padding(.bottom, 4)
+            HStack {
+                Text(title.uppercased()).font(.system(size: 11, weight: .medium)).kerning(0.6).foregroundStyle(Theme.dim)
+                Spacer()
+                if first { AddMenu(workspace: workspace) }
+            }
+            .padding(.top, first ? 0 : 10).padding(.bottom, 4)
             ForEach(layers, id: \.label) { layer in
                 row(layer)
                 if open.contains(layer.label) {
@@ -294,7 +304,25 @@ private struct LayersPanel: View {
             workspace.selected = selected ? nil : part.name
             if !selected { workspace.revealCode(of: part.name) }
         }
-        .contextMenu { PartMenu(workspace: workspace, part: part, report: report) }
+        .contextMenu { PartMenu(actions: workspace.actions(for: part)) }
+    }
+}
+
+// a cube or a cylinder beside the model
+private struct AddMenu: View {
+    let workspace: Workspace
+
+    var body: some View {
+        Menu {
+            Button("Cube…") { workspace.askToAdd(.cube) }
+            Button("Cylinder…") { workspace.askToAdd(.cylinder) }
+        } label: {
+            Image(systemName: "plus").font(.system(size: 12, weight: .medium))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Add a part")
     }
 }
 
@@ -320,28 +348,10 @@ private struct Swatch: View {
     }
 }
 
-// right-click on a part: alone, export
-private struct PartMenu: View {
-    @ObservedObject var workspace: Workspace
-    let part: Report.Part
-    let report: Report
-
-    var body: some View {
-        Button(workspace.isolatedPart == part.name ? "Show All" : "Isolate") { workspace.isolate(part: part.name) }
-        Button("Show Its Code") { workspace.revealCode(of: part.name) }
-        Divider()
-        // for slicers, so only what is printed
-        if report.parts.contains(where: { $0.name == part.name }) {
-            Button("Export 3MF…") { workspace.export(part, as: "3mf") }.disabled(report.draft)
-        }
-        Button("Export STL…") { workspace.export(part, as: "stl") }.disabled(report.draft)
-        Button("Export STEP…") { workspace.export(part, as: "step") }.disabled(report.draft)
-    }
-}
-
 // explode, the section cut, the named views and the code, as the browser's tools panel
 private struct ToolsPanel: View {
     @ObservedObject var workspace: Workspace
+    @ObservedObject var names: SizeNames
     let report: Report
 
     var body: some View {
@@ -367,6 +377,7 @@ private struct ToolsPanel: View {
             if workspace.cutAxis != nil {
                 WebSlider(value: $workspace.cutAt, range: 0...1)
             }
+            NamesSwitches(names: names)
             let views = report.views ?? []
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {

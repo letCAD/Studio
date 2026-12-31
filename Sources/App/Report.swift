@@ -12,6 +12,7 @@ struct EngineState: Decodable {
     let code: Double  // changes when a source file does
     var current: Bool?  // the model shown was built from the code as it is now
     var colors: [ColorMark]?  // marked in the code, painted over the report's colours
+    var changes: Bool?  // what each size changes is known already, also while the model is built
 }
 
 struct Report: Decodable, Equatable {

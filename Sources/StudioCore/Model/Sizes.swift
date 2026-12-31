@@ -82,13 +82,24 @@ public struct ConstantMark: Sendable, Equatable, Codable {
         return near + [value + 1, value - 1].filter { $0 > 0 || value <= 0 }.map { String(Int($0)) }
     }
 
-    // its file with another number for it, nil when it isn't on its line any more
+    // where its number is in its file, nil when it isn't on its line any more
+    public func place(in text: String) -> (column: Int, old: String)? {
+        guard let (line, at) = found(in: text.components(separatedBy: "\n")) else { return nil }
+        return (line[..<at.lowerBound].utf16.count, String(line[at]))
+    }
+
+    // its file with another number for it
     public func setting(_ number: String, in text: String) -> String? {
         var lines = text.components(separatedBy: "\n")
-        guard lines.indices.contains(line), let regex = try? Regex("\\b\(field)\\s*(?::\\s*[\\w.]+\\s*)?=\\s*(-?[0-9][0-9_]*(?:\\.[0-9_]+)?)"),
-              let found = lines[line].firstMatch(of: regex)?.output[1].range else { return nil }
-        lines[line].replaceSubrange(found, with: number)
+        guard let at = found(in: lines)?.at else { return nil }
+        lines[line].replaceSubrange(at, with: number)
         return lines.joined(separator: "\n")
+    }
+
+    private func found(in lines: [String]) -> (line: String, at: Range<String.Index>)? {
+        guard lines.indices.contains(line), let regex = try? Regex("\\b\(field)\\s*(?::\\s*[\\w.]+\\s*)?=\\s*(-?[0-9][0-9_]*(?:\\.[0-9_]+)?)"),
+              let at = lines[line].firstMatch(of: regex)?.output[1].range else { return nil }
+        return (lines[line], at)
     }
 }
 

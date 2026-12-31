@@ -210,6 +210,7 @@ import Testing
         #expect(constants[0].setting("3.45", in: code) == code.replacingOccurrences(of: "wall = 3", with: "wall = 3.45"))
         #expect(constants[1].setting("6.9", in: code) == code.replacingOccurrences(of: "= 6.5", with: "= 6.9"))
         #expect(constants[0].setting("4", in: "import LetCAD") == nil)
+        #expect(constants[0].place(in: code)?.old == "3")
     }
 
     @Test func aRequirementThatDrivesTheShapeIsANumberToChangeToo() {

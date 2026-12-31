@@ -32,6 +32,15 @@ enum Theme {
     static let footer = color(0xfafafa, 0x121214)
     static let pink = Color(nsColor: nsColor(0xe5177b))
 
+    static let side = color(0x1d4ed8, 0x7db3ff)
+
+    // a part's colour for lines and words: darker on white and lighter on black, by how much it would be lost there
+    static func readable(_ rgb: Int, by share: Double) -> Color {
+        let parts = [16, 8, 0].map { Double((rgb >> $0) & 0xff) }, light = (0.3 * parts[0] + 0.59 * parts[1] + 0.11 * parts[2]) / 255
+        func mixed(_ end: Double, _ share: Double) -> Int { parts.reduce(0) { $0 << 8 | Int($1 + (end - $1) * min(max(share, 0), 1)) } }
+        return color(mixed(0, share * light * 1.5), mixed(255, share * (1 - light) * 1.5))
+    }
+
     static let font = Font.system(size: 13)
     static let small = Font.system(size: 12.5)
     static let tiny = Font.system(size: 11)
