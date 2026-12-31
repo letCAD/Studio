@@ -9,6 +9,7 @@ struct ModelView: Encodable {
     let reads: [String: [String]]  // layer: the sizes its code reads
     let colors: ColorAssignment
     let places: [String: SizePlace]  // where each size's number is in the code
+    let templates: [Template]  // the named versions of a solid in the code
     let requirements: Requirements
 
     init(_ report: Report?, _ code: ModelCode) {
@@ -22,6 +23,10 @@ struct ModelView: Encodable {
         )
         let hunks = GitChanges(folder: code.project.sources).lines() ?? [:]
         places = SizePlaces.find(texts: texts, sizes: sizes, hunks: hunks.mapValues(\.hunks))
+        let found = places
+        templates = TemplateCode.find(in: texts, sizes: (report?.values ?? []).map {
+            TemplateCode.Size(key: $0.key, owner: $0.owner, field: $0.field, min: $0.min, max: $0.max, choices: $0.choices, isWhole: $0.whole == true, cases: found[$0.key]?.cases)
+        })
         requirements = Self.words(report?.requirements ?? [])
     }
 

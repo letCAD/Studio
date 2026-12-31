@@ -6,6 +6,7 @@ export const nothingWorkedOut = () => ({
   reads: {},
   colors: { parts: {}, layers: {}, sizes: {} },
   places: {},
+  templates: [],
   requirements: { summary: '', details: {} },
 });
 
@@ -59,6 +60,8 @@ export const page = {
   holding: false, // while a size's slider is held, the panel isn't rebuilt under it
   /** @type {string | undefined} everything about the sizes except their values */
   definitions: undefined,
+  /** @type {Map<string, string>} type: the name of the template chosen last, to say what its sizes started from */
+  templatesChosen: new Map(),
   allSizes: false, // all are listed, though a layer or part is isolated
   /** @type {string | undefined} the size whose changes are pointed at */
   pointedSize: undefined,

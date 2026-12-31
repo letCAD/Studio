@@ -237,6 +237,7 @@ function forgetModel() {
   page.fit = page.fitList = page.pickedFit = page.pickedRequirement = undefined;
   page.requirements = [];
   page.workedOut = nothingWorkedOut();
+  page.templatesChosen.clear();
   page.codeColors = [];
   tester.reset();
   page.choosing = page.isolated = page.selected = page.pointedSize = page.changesFor = page.findingChanges = undefined;

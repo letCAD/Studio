@@ -520,6 +520,8 @@ private struct Sidebar: View {
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    let menus = workspace.templateMenus
+                    ForEach(menus, id: \.owner) { templates($0, several: menus.count > 1) }
                     ForEach(groups((report?.values ?? []).filter { workspace.listed($0.key) }), id: \.name) { group($0) }
                     if let constants = report?.constants, !constants.isEmpty { self.constants(constants) }
                 }
@@ -530,6 +532,23 @@ private struct Sidebar: View {
             Footer(workspace: workspace, engine: engine)
         }
         .background(Theme.bg)
+    }
+
+    // the named versions in the code, above the sizes they set
+    private func templates(_ menu: TemplateMenu, several: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(several ? "\(menu.owner) template" : "Template").font(.system(size: 13, weight: .semibold))
+            Menu(menu.title) {
+                ForEach(menu.templates, id: \.name) { template in
+                    Button(template.label) { workspace.choose(template) }.disabled(template.problem != nil)
+                }
+            }
+            .help("Moves the sliders to the values of a named version in your code")
+            ForEach(menu.notes, id: \.self) { note in
+                Text(note).font(.system(size: 12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 12)
     }
 
     private func group(_ group: Group) -> some View {

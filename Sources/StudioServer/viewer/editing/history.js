@@ -7,6 +7,7 @@ import { saveNumbers, unsaved } from '../code/numbers.js';
 import { expectNothing, expectStep } from '../code/step-back.js';
 import { keepMove, renamed, sayDeleted, sayShortly } from './parts.js';
 import { writeTimer } from '../model/sizes.js';
+import { templatesStepped } from '../model/templates.js';
 import { asker, tester } from '../tools.js';
 import { isolate } from '../view/selection.js';
 
@@ -97,6 +98,7 @@ export async function stepHistory(back) {
     [page.shownFile, page.shownLine] = [edits.file, undefined];
     return;
   } // the code comes back changed
+  templatesStepped();
   const at = edits.find(e => e.file === page.shownFile) ?? edits[0];
   [page.shownFile, page.shownLine] = [at.file, page.code.get(at.file).split('\n')[at.line]];
   drawCode('.on');
