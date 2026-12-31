@@ -69,12 +69,12 @@ private struct ModelScreen: View {
 
     var body: some View {
         HSplitView {
-            Sidebar(workspace: workspace, engine: engine)
+            Sidebar(workspace: workspace, engine: engine, ask: workspace.ask)
                 .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
-            Viewport(workspace: workspace, engine: engine, edges: workspace.edges, steps: workspace.steps)
+            Viewport(workspace: workspace, engine: engine, edges: workspace.edges, steps: workspace.steps, ask: workspace.ask)
                 .frame(minWidth: 380)
             if workspace.showCode {
-                CodePane(workspace: workspace, engine: engine, steps: workspace.steps)
+                CodePane(workspace: workspace, engine: engine, steps: workspace.steps, ask: workspace.ask)
                     .frame(minWidth: 340, idealWidth: 460)
             }
         }
@@ -82,7 +82,7 @@ private struct ModelScreen: View {
         .onChange(of: engine.files) { _ in workspace.reportChanged(); workspace.codeChanged() }
         .onChange(of: engine.state?.error != nil && engine.state?.building == nil) { failed in if failed { workspace.buildFailed() } }
         .onChange(of: engine.state?.colors ?? []) { _ in workspace.refreshShared() }
-        .onExitCommand { workspace.steps.shown == nil ? workspace.clearPick() : workspace.steps.leave() }
+        .onExitCommand { workspace.ask.suggested != nil ? workspace.ask.hide() : workspace.steps.shown == nil ? workspace.clearPick() : workspace.steps.leave() }
         .sheet(item: $workspace.naming) { NameSheet(asked: $0) }
         .toolbar {
             ToolbarItemGroup {
@@ -106,6 +106,7 @@ private struct Viewport: View {
     @ObservedObject var engine: Engine
     @ObservedObject var edges: EdgeTool
     @ObservedObject var steps: StepsTool
+    @ObservedObject var ask: AskTool
 
     var body: some View {
         ZStack {
@@ -118,7 +119,7 @@ private struct Viewport: View {
                       resetToken: workspace.resetToken, look: workspace.look, offsets: workspace.offsets, clear: workspace.clearness, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
                       overlays: overlays, fitMeshes: engine.fitMeshes,
                       changeMeshes: Dictionary(workspace.changes.filter { steps.meshes[$0.name] == nil }.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a }),
-                      changed: steps.drawn, leave: steps.shown == nil ? nil : { steps.leave() }, sketch: workspace.instant && steps.shown == nil ? workspace.sketch : nil, names: workspace.names, tools: workspace.tools, marks: [edges.selected, edges.hovered]) { part, point, reach, option, shift in
+                      changed: steps.drawn, leave: ask.suggested != nil ? { ask.hide() } : steps.shown == nil ? nil : { steps.leave() }, suggested: ask.suggested, sketch: workspace.instant && steps.shown == nil ? workspace.sketch : nil, names: workspace.names, tools: workspace.tools, marks: [edges.selected, edges.hovered]) { part, point, reach, option, shift in
                 if option, let part { workspace.pick(part: part, point: point, reach: reach, adding: shift) } else {
                     workspace.selected = part
                     guard let part else { return }
@@ -129,18 +130,20 @@ private struct Viewport: View {
                 (engine.report.map { $0.parts + $0.references } ?? []).first { $0.name == name }.map(workspace.actions) ?? []
             }
             .opacity(engine.report == nil ? 0.35 : 1)
-            NamesOverlay(names: workspace.names)
+            if ask.suggested == nil { NamesOverlay(names: workspace.names) }
             HoleOverlay(tool: workspace.hole, offsets: workspace.offsets)
             PushOverlay(tool: workspace.push, offsets: workspace.offsets)
             if let report = engine.report {
                 VStack {
                     HStack(alignment: .top) {
                         LayersPanel(workspace: workspace, report: report, steps: steps).besideNames()
+                            .disabled(ask.suggested != nil).opacity(ask.suggested == nil ? 1 : 0.4)  // they are the model's own
                         Spacer(minLength: 12)
                         ToolsPanel(workspace: workspace, names: workspace.names, report: report).besideNames()
                     }
                     Spacer()
                     Notes(workspace: workspace, engine: engine).besideNames()
+                    if ask.suggested != nil { suggestion.besideNames() }
                     EdgeBar(tool: edges).besideNames()
                     HoleBar(tool: workspace.hole).besideNames()
                     PushBar(tool: workspace.push).besideNames()
@@ -152,6 +155,16 @@ private struct Viewport: View {
         }
         .coordinateSpace(name: NamesOverlay.space)
         .onPreferenceChange(PanelFrames.self) { workspace.names.panels = $0 }
+    }
+
+    private var suggestion: some View {
+        HStack(spacing: 10) {
+            Text(ask.used == nil ? "Suggested, not in your code yet" : "In your code, building it…").font(Theme.small).fontWeight(.medium).padding(.vertical, 5)
+            if ask.used == nil { Button("Show mine") { ask.hide() }.buttonStyle(WebButton(height: 26)).fixedSize().help("Esc") }
+        }
+        .padding(.leading, 14).padding(.trailing, ask.used == nil ? 5 : 14).padding(.vertical, 5)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.tint))
     }
 
     private var partColors: [String: Int] {
@@ -527,8 +540,12 @@ struct Message: View {
 // MARK: - sizes
 
 private struct Sidebar: View {
+    enum Side: String { case sizes, ask }
+
     @ObservedObject var workspace: Workspace
     @ObservedObject var engine: Engine
+    @ObservedObject var ask: AskTool
+    @AppStorage("code2cad.side") private var chosen = Side.sizes
     @State private var closed: Set<String> = []  // groups folded away
     @State private var advancedOpen: Set<String> = []
     @State private var constantsOpen = true
@@ -538,34 +555,66 @@ private struct Sidebar: View {
         VStack(spacing: 0) {
             FileTree(workspace: workspace)
             Header(workspace: workspace, engine: engine)
+            if ask.page != nil { sides }
             Rectangle().fill(Theme.line).frame(height: 1)
-            if let isolated = workspace.isolated, let keys = workspace.reads[isolated], let all = report?.values.count {
-                HStack(spacing: 8) {
-                    Text(workspace.allSizes ? "All sizes, \(isolated) alone" : "Sizes \(isolated) uses: \(keys.count) of \(all)")
-                    Spacer()
-                    Button(workspace.allSizes ? "Only \(isolated)'s" : "Show all") { workspace.allSizes.toggle() }
-                        .buttonStyle(WebButton(height: 24)).fixedSize()
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.accent)
-                .padding(.horizontal, 18).padding(.vertical, 8)
-                .background(Theme.accentSoft)
-                Rectangle().fill(Theme.line).frame(height: 1)
+            if side == .ask {
+                ScrollView { AskPanel(ask: ask, engine: engine).padding(.horizontal, 18) }
+            } else {
+                sizes(report)
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    let menus = workspace.templateMenus
-                    ForEach(menus, id: \.owner) { templates($0, several: menus.count > 1) }
-                    ForEach(groups((report?.values ?? []).filter { workspace.listed($0.key) }), id: \.name) { group($0) }
-                    if let constants = report?.constants, !constants.isEmpty { self.constants(constants) }
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, 4)
-                .padding(.bottom, 18)
-            }
-            Footer(workspace: workspace, engine: engine)
         }
         .background(Theme.bg)
+    }
+
+    // Ask once the server has answered
+    private var side: Side { ask.page == nil ? .sizes : chosen }
+
+    private var sides: some View {
+        HStack(spacing: 2) {
+            button(.sizes, "Sizes", "slider.horizontal.3", "Sizes and constants")
+            button(.ask, "Ask", "sparkles", "Describe a part or a change in words")
+        }
+        .padding(2)
+        .background(Theme.muted, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 18).padding(.bottom, 12)
+    }
+
+    private func button(_ one: Side, _ title: String, _ symbol: String, _ help: String) -> some View {
+        Button { chosen = one } label: {
+            Label(title, systemImage: symbol).font(Theme.small).frame(maxWidth: .infinity, minHeight: 26)
+                .foregroundStyle(side == one ? Theme.text : Theme.dim)
+                .background(side == one ? Theme.bg : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(help).accessibilityAddTraits(side == one ? .isSelected : [])
+    }
+
+    @ViewBuilder private func sizes(_ report: Report?) -> some View {
+        if let isolated = workspace.isolated, let keys = workspace.reads[isolated], let all = report?.values.count {
+            HStack(spacing: 8) {
+                Text(workspace.allSizes ? "All sizes, \(isolated) alone" : "Sizes \(isolated) uses: \(keys.count) of \(all)")
+                Spacer()
+                Button(workspace.allSizes ? "Only \(isolated)'s" : "Show all") { workspace.allSizes.toggle() }
+                    .buttonStyle(WebButton(height: 24)).fixedSize()
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.accent)
+            .padding(.horizontal, 18).padding(.vertical, 8)
+            .background(Theme.accentSoft)
+            Rectangle().fill(Theme.line).frame(height: 1)
+        }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                let menus = workspace.templateMenus
+                ForEach(menus, id: \.owner) { templates($0, several: menus.count > 1) }
+                ForEach(groups((report?.values ?? []).filter { workspace.listed($0.key) }), id: \.name) { group($0) }
+                if let constants = report?.constants, !constants.isEmpty { self.constants(constants) }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 4)
+            .padding(.bottom, 18)
+        }
+        Footer(workspace: workspace, engine: engine)
     }
 
     // the named versions in the code, above the sizes they set
@@ -1009,13 +1058,14 @@ private struct CodePane: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject var engine: Engine
     @ObservedObject var steps: StepsTool
+    @ObservedObject var ask: AskTool
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 HStack(spacing: 2) {
                     ForEach(engine.files, id: \.name) { file in
-                        let on = workspace.file == file.name && workspace.otherFile == nil
+                        let on = workspace.file == file.name && workspace.otherFile == nil && ask.file == nil
                         Button { workspace.revealCode(file.name) } label: {
                             HStack(spacing: 5) {
                                 Text(file.name.replacingOccurrences(of: ".swift", with: ""))
@@ -1034,22 +1084,19 @@ private struct CodePane: View {
                 .padding(3)
                 .background(Color(nsColor: Theme.Code.bar), in: RoundedRectangle(cornerRadius: 8))
                 Spacer()
-                if let file = workspace.file, workspace.drafts[file] != nil {
+                if ask.file == nil, let file = workspace.file, workspace.drafts[file] != nil {
                     Button("Revert") { workspace.revert() }.buttonStyle(CodeButton())
                     Button("Save ⌘S") { workspace.save() }.buttonStyle(CodeButton(primary: true))
                 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            if let other = workspace.otherFile {
-                HStack {
-                    Text(other.path).lineLimit(1).truncationMode(.head)
-                    Spacer()
-                    Text("read-only")
-                    Button("Close") { workspace.closeOtherFile() }.buttonStyle(CodeButton())
-                }
-                .font(.system(size: 12)).foregroundStyle(Color(nsColor: Theme.Code.dim))
-                .padding(.horizontal, 14).padding(.bottom, 6)
+            if let file = ask.file {
+                beside(file.name, ["writing": "being written", "deleted": "to delete"][file.kind] ?? "suggested") { ask.closeFile() }
+                Editor(text: .constant(file.text), caret: .constant(0), complete: { _, _ in [] }, names: workspace.colorNames(besides: file.name), editable: false, hunks: file.hunks, follows: file.kind == "writing")
+                    .id("ask \(file.name)")
+            } else if let other = workspace.otherFile {
+                beside(other.path, "read-only") { workspace.closeOtherFile() }
                 Editor(text: .constant(other.text), caret: .constant(0), complete: { _, _ in [] }, names: workspace.colorNames(besides: ""), editable: false)
                     .id(other.path)
             } else if let file = workspace.file {
@@ -1072,6 +1119,18 @@ private struct CodePane: View {
         }
         .background(Color(nsColor: Theme.Code.bg))
         .environment(\.colorScheme, .dark)
+    }
+
+    // a file that isn't the model's to type in
+    private func beside(_ name: String, _ note: String, close: @escaping () -> Void) -> some View {
+        HStack {
+            Text(name).lineLimit(1).truncationMode(.head)
+            Spacer()
+            Text(note)
+            Button("Close", action: close).buttonStyle(CodeButton())
+        }
+        .font(.system(size: 12)).foregroundStyle(Color(nsColor: Theme.Code.dim))
+        .padding(.horizontal, 14).padding(.bottom, 6)
     }
 }
 

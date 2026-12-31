@@ -14,6 +14,7 @@ struct Editor: NSViewRepresentable {
     var hunks: [GitHunk] = []  // the lines that differ from the last commit, marked in the margin as the browser's
     var reveal: (token: Int, line: Int?, find: String?, quiet: Bool)?  // a line or some text to scroll to and select
     var marked: NSRange?  // a step of the list, lit
+    var follows = false  // stays at the end as it grows, unless someone scrolled up
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -68,11 +69,12 @@ struct Editor: NSViewRepresentable {
             return
         }
         // another file, or the file changed on disk: keep the caret where it was when it still fits
-        let caret = view.selectedRange()
+        let caret = view.selectedRange(), atEnd = scroll.contentView.bounds.maxY > view.frame.maxY - 40
         view.string = text
         context.coordinator.typing.removeAllActions()  // what was typed before isn't where it was
         view.setSelectedRange(NSRange(location: min(caret.location, (text as NSString).length), length: 0))
         context.coordinator.highlight(view)
+        if follows, atEnd { view.scrollToEndOfDocument(nil) }
     }
 
     @MainActor

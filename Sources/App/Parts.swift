@@ -30,8 +30,11 @@ struct PartsStep {
     let edits: [FileEdit]
     var parts: [String: String] = [:]  // the names before and after
     var labels: [String: String] = [:]
+    var asked: Int?  // the request whose answer it is
     var step: StepsTool.Wrote?  // the one it added while the part was stepped back
 }
+
+struct EditsAsked: Encodable { let edits: [FileEdit]; let parts: [String: String]; let back: Bool }
 
 // what a shape tool wrote, for undo, and where
 struct Written: Decodable {
@@ -217,6 +220,17 @@ extension Workspace {
             if self.showCode { self.revealCode(done.file, find: done.find) }
             return nil
         }
+    }
+
+    // what a language model wrote, one step of ⌘Z. Gives what is wrong, or nothing
+    func write(_ answer: Asking.Answer, id: Int) async -> String? {
+        guard let engine else { return "The builder isn't running" }
+        if let problem = await engine.send(EditsAsked(edits: answer.edits, parts: [:], back: false), to: "/edits") { return problem }
+        remember(PartsStep(edits: answer.edits, asked: id))
+        await engine.reload()
+        if let file = answer.files.first(where: { $0.kind != "deleted" }) { revealCode((file.name as NSString).lastPathComponent) }
+        if !engine.files.contains(where: { $0.name == file }) { file = engine.files.first?.name }
+        return nil
     }
 
     private func show(_ place: DeleteAnswer.Place) async {

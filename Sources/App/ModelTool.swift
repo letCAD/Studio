@@ -32,6 +32,7 @@ extension Workspace {
             return say("\(tool === push ? "Push and pull works on the whole part" : "The shape tools work on the part as its code makes it"): go back to now first", good: false)
         }
         for other in tools where other !== tool { other.stop() }
+        ask.hide()
         clearPick()
         selected = nil
     }
