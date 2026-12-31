@@ -64,7 +64,7 @@ final class Engine: ObservableObject {
     func start() {
         guard process == nil else { return }
         guard let command = Paths.command else {
-            phase = .failed("The letcad command was not found. Build it with `make install` in the code2CAD folder, or `swift build`.")
+            phase = .failed("The letcad command was not found. Build it with `make install` in the letCAD Studio folder, or `swift build`.")
             return
         }
         let process = Process()

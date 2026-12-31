@@ -12,8 +12,8 @@ struct WelcomeView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
-                Image(systemName: "cube.transparent").font(.system(size: 44)).foregroundStyle(.tint)
-                Text("code2CAD").font(.largeTitle.bold())
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72).accessibilityHidden(true)
+                Text("letCAD Studio").font(.largeTitle.bold())
                 Text("Parametric CAD in plain Swift").foregroundStyle(.secondary)
                 Spacer().frame(height: 8)
                 Button { if let url = Panels.chooseModel() { openWindow(value: url) } } label: {

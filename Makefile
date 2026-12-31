@@ -1,12 +1,14 @@
 # make install: builds c2c and links it into ~/.local/bin as letcad, and as c2c, its first name. It keeps using this folder
 # make launcher: puts the letCAD Studio app in ~/Applications, or among the applications on Linux, which opens the browser viewer without a terminal and also keeps using this folder
-# make app: builds code2CAD.app in .build, which also keeps using this folder; drag it to Applications
+# make app: builds the Mac app, also called letCAD Studio, in .build. It too keeps using this folder; drag it to Applications
 PREFIX ?= $(HOME)/.local
-APP = .build/code2CAD.app
+APP = .build/letCAD Studio.app
 APPLICATIONS ?= $(HOME)/Applications
 LAUNCHER = $(APPLICATIONS)/letCAD Studio.app
+# the Mac app has the same name: one that was dragged there isn't the launcher, and stays
+MAC_APP = $(LAUNCHER)/Contents/MacOS/code2CADApp
 
-.PHONY: install publish-examples playground example-pictures uninstall launcher app simulation-tools gmsh-tool calculix-tool
+.PHONY: install publish-examples playground example-pictures uninstall launcher launcher-app app simulation-tools gmsh-tool calculix-tool
 
 install:
 	swift build --configuration release --product c2c
@@ -57,7 +59,8 @@ example-pictures:
 
 uninstall:
 	rm -f "$(PREFIX)/bin/c2c" "$(PREFIX)/bin/letcad"
-	rm -rf "$(LAUNCHER)" $(if $(ENTRY),"$(ENTRY)")
+	[ -e "$(MAC_APP)" ] || rm -rf "$(LAUNCHER)"
+	$(if $(ENTRY),rm -f "$(ENTRY)")
 
 ifeq ($(shell uname -s),Linux)
 # an entry among the desktop's applications, which opens a terminal: closing it stops Studio. A desktop doesn't know the
@@ -72,6 +75,9 @@ launcher:
 else
 # built on this Mac, so macOS opens it without asking whether to trust it. Homebrew, which has a sandbox of its own, sets STUDIO_SWIFT_FLAGS
 launcher:
+	@if [ -e "$(MAC_APP)" ]; then echo "letCAD Studio in $(APPLICATIONS) is the Mac app, it stays"; else $(MAKE) launcher-app; fi
+
+launcher-app:
 	swift build $(STUDIO_SWIFT_FLAGS) --configuration release --product StudioLauncher
 	rm -rf "$(LAUNCHER)"
 	mkdir -p "$(LAUNCHER)/Contents/MacOS" "$(LAUNCHER)/Contents/Resources"
@@ -86,9 +92,10 @@ endif
 app:
 	swift build --configuration release --product c2c
 	swift build --configuration release --product code2CADApp
-	rm -rf "$(APP)"
-	mkdir -p "$(APP)/Contents/MacOS"
+	rm -rf "$(APP)" .build/code2CAD.app  # its first name
+	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	cp Sources/App/Info.plist "$(APP)/Contents/Info.plist"
+	cp Sources/Launcher/icon.icns "$(APP)/Contents/Resources/"
 	cp .build/release/code2CADApp "$(APP)/Contents/MacOS/"
 	codesign --force --sign - "$(APP)"
 	@echo "Built $(APP): open it, or drag it to Applications"

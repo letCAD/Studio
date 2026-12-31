@@ -3,11 +3,14 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>code2CAD</string>
+	<string>letCAD Studio</string>
 	<key>CFBundleDisplayName</key>
-	<string>code2CAD</string>
+	<string>letCAD Studio</string>
 	<key>CFBundleExecutable</key>
 	<string>code2CADApp</string>
+	<key>CFBundleIconFile</key>
+	<string>icon</string>
+	<!-- the settings are kept by this first name, and the launcher has the other one -->
 	<key>CFBundleIdentifier</key>
 	<string>io.github.s4cha.code2cad</string>
 	<key>CFBundlePackageType</key>

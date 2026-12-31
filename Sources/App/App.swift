@@ -3,14 +3,14 @@ import StudioCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-// code2CAD for the Mac: the same models as `c2c` in the browser, shown with SwiftUI and SceneKit.
+// letCAD Studio for the Mac: the same models as `c2c` in the browser, shown with SwiftUI and SceneKit.
 // Each window runs c2c's viewer server for its model and reads it as the browser page does, so both stay in step.
 @main
 struct Code2CADApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        Window("Welcome to code2CAD", id: "welcome") {
+        Window("Welcome to letCAD Studio", id: "welcome") {
             WelcomeView()
         }
         .windowResizability(.contentSize)
@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // `swift run` starts it as a plain process: make it a real app, with a Dock icon and menus
         NSApp.setActivationPolicy(.regular)
+        if Bundle.main.bundleIdentifier == nil { NSApp.applicationIconImage = NSImage(contentsOfFile: #filePath.replacing("App/App.swift", with: "Launcher/icon.icns")) }
         NSApp.activate(ignoringOtherApps: true)
     }
 
