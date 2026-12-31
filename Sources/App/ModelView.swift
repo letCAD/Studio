@@ -144,6 +144,7 @@ struct ModelView: NSViewRepresentable {
     var suggested: AskTool.Suggested?  // a part to look at in place of the model
     var bent: TestTool.Bent?  // a tested part, in place of the model
     var pressed: [TestTool.Mark] = []  // what holds and presses on a part in its test
+    var copies: RepeatTool.Copies?  // of a part, before they are in the code
     var sketch: Sketch?  // the instant preview, drawn instead of the meshes it has
     var names: SizeNames?  // told how the camera sees the model
     var tools: [any ModelTool] = []  // the one that is on takes the clicks
@@ -156,6 +157,7 @@ struct ModelView: NSViewRepresentable {
     func makeNSView(context: Context) -> SCNView {
         let view = ModelSceneView()
         view.partMenu = { [weak coordinator = context.coordinator] in coordinator?.menu(at: $0) }
+        view.take = { [weak coordinator = context.coordinator] in coordinator?.take(at: $0) }
         view.moved = { [weak coordinator = context.coordinator] in coordinator?.moved(to: $0) }
         view.pressed = { [weak coordinator = context.coordinator] event in coordinator?.pressed(event) ?? false }
         context.coordinator.tools = tools
@@ -193,6 +195,7 @@ struct ModelView: NSViewRepresentable {
         }
         coordinator.suggest(suggested, view, pixels: view.window?.backingScaleFactor ?? 2)
         coordinator.bend(bent, pressed)
+        coordinator.draw(copies, offset: copies.flatMap { offsets[$0.part] } ?? .zero)
         coordinator.mark(marks, pixels: view.window?.backingScaleFactor ?? 2)
         if coordinator.resetToken != resetToken {
             coordinator.resetToken = resetToken
@@ -236,6 +239,7 @@ struct ModelView: NSViewRepresentable {
         let overlayRoot = SCNNode()
         let suggestion = SCNNode()  // of a language model, in place of them
         let bending = SCNNode(), pressing = SCNNode()  // of a test
+        let copying = SCNNode()
         let preview = Preview()
         let camera = SCNNode()
         weak var view: SCNView?
@@ -264,7 +268,7 @@ struct ModelView: NSViewRepresentable {
             scene.rootNode.addChildNode(model)
             model.addChildNode(parts)
             model.addChildNode(overlayRoot)
-            [suggestion, bending, pressing].forEach(model.addChildNode)
+            [suggestion, bending, pressing, copying].forEach(model.addChildNode)
             model.addChildNode(preview.root)
             camera.camera = SCNCamera()
             camera.camera?.automaticallyAdjustsZRange = true
@@ -384,6 +388,21 @@ struct ModelView: NSViewRepresentable {
             let wanted = cut
             cut = nil
             setCut(wanted)
+        }
+
+        private var copies: RepeatTool.Copies?, copiesOf: String?
+
+        func draw(_ asked: RepeatTool.Copies?, offset: SIMD3<Float>) {
+            guard asked != copies || copiesOf != shownId else { return }
+            (copies, copiesOf) = (asked, shownId)
+            copying.childNodes.forEach { $0.removeFromParentNode() }
+            guard let asked, let geometry = parts.childNodes.first(where: { $0.name == asked.part })?.geometry?.copy() as? SCNGeometry else { return }
+            geometry.materials = [Self.material(nsColor(asked.color))]
+            for place in asked.places {
+                let node = SCNNode(geometry: geometry), turn = simd_quatf(angle: Float(place.turn), axis: SIMD3(0, 0, 1))
+                (node.simdOrientation, node.simdPosition, node.opacity) = (turn, turn.act(offset) + SIMD3<Float>(place.shift), 0.45)
+                copying.addChildNode(node)
+            }
         }
 
         func setCut(_ asked: Cut?) {
@@ -592,6 +611,12 @@ struct ModelView: NSViewRepresentable {
             return ModelHit(part: part, point: SIMD3(hit.localCoordinates), triangle: hit.faceIndex, reach: reach(hit, view))
         }
 
+        // a part held by the pointer, for the tool that moves it, or nothing. In the view's points from the top, as Eye has them
+        func take(at point: CGPoint) -> MoveTool? {
+            guard let view, let tool = tool as? MoveTool, tool.take(under(point), at: CGPoint(x: point.x, y: view.bounds.height - point.y)) else { return nil }
+            return tool
+        }
+
         func moved(to point: CGPoint?) {
             tool?.hover(point.flatMap(under))
         }
@@ -622,6 +647,8 @@ struct ModelView: NSViewRepresentable {
 // a right-click opens the part's menu; a drag with that button still moves the camera
 final class ModelSceneView: SCNView {
     var partMenu: (CGPoint) -> NSMenu? = { _ in nil }
+    var take: (CGPoint) -> MoveTool? = { _ in nil }  // before the camera does
+    private weak var taken: MoveTool?
     var moved: (CGPoint?) -> Void = { _ in }  // the pointer, nil when it is gone
     var pressed: (NSEvent) -> Bool = { _ in false }  // a key, true when it is used
     private var rightPressed: NSPoint?
@@ -668,6 +695,19 @@ final class ModelSceneView: SCNView {
         if event.modifierFlags.contains(.control), let menu = partMenu(convert(event.locationInWindow, from: nil)) {
             return NSMenu.popUpContextMenu(menu, with: event, for: self)
         }
-        super.mouseDown(with: event)
+        taken = event.modifierFlags.contains(.control) ? nil : take(convert(event.locationInWindow, from: nil))
+        if taken == nil { super.mouseDown(with: event) }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let taken else { return super.mouseDragged(with: event) }
+        let at = convert(event.locationInWindow, from: nil)
+        taken.pull(to: CGPoint(x: at.x, y: bounds.height - at.y), freely: event.modifierFlags.contains(.option))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let taken else { return super.mouseUp(with: event) }
+        self.taken = nil
+        taken.letGo()
     }
 }

@@ -31,6 +31,7 @@ struct PartsStep {
     var parts: [String: String] = [:]  // the names before and after
     var labels: [String: String] = [:]
     var asked: Int?  // the request whose answer it is
+    var moved: (parts: [String], by: SIMD3<Double>)?  // where they stand meanwhile
     var step: StepsTool.Wrote?  // the one it added while the part was stepped back
 }
 
@@ -57,6 +58,7 @@ extension Workspace {
             PartAction(title: "Mirror", enabled: whole, inside: mirrors.map { title, axis, n in
                 PartAction(title: title, enabled: !self.isAcrossMiddle(name, axis: n)) { self.copy(name, .mirror(axis: axis)) }
             }),
+            PartAction(title: "Repeat…", enabled: whole && steps.allows(whole: true)) { self.repeater.open(name) },
             PartAction(title: isReference ? "Make This Part" : "Use as Reference Only", enabled: whole) { self.refer(name) },
             PartAction(title: "Delete", enabled: whole) { self.delete(name) },
             .divider(2),
@@ -132,18 +134,55 @@ extension Workspace {
     }
 
     func copy(_ part: String, _ way: CopyRequest.Way) {
-        struct Asked: Encodable { let part: String; let way: CopyRequest.Way }
         Task {
-            let problem = await change { engine in
-                let answer: Engine.Answer<CopyAnswer> = await engine.ask("/copy", Asked(part: part, way: way))
-                guard case .done(let done) = answer, let made = done.made else { return answer.problem }
-                self.remember(PartsStep(edits: made.edits))
-                self.coming = made.part
-                await self.show(made.place)
-                return nil
-            }
-            if let problem { say("\(partLabel(part)) isn't copied. \(problem)", good: false) }
+            if let problem = await copied(part, way) { say("\(partLabel(part)) isn't copied. \(problem)", good: false) }
         }
+    }
+
+    func copied(_ part: String, _ way: CopyRequest.Way) async -> String? {
+        await change { engine in
+            let answer: Engine.Answer<CopyAnswer> = await engine.ask("/copy", CopyAsked(part: part, way: way))
+            guard case .done(let done) = answer, let made = done.made else { return answer.problem }
+            self.remember(PartsStep(edits: made.edits))
+            self.coming = made.part == part ? nil : made.part  // of a pattern none is selected, to see them all
+            await self.show(made.place)
+            return nil
+        }
+    }
+
+    // MARK: - somewhere else
+
+    // the parts are drawn there until the model is built with it. Gives which shift it is
+    func shift(_ parts: [String], by: SIMD3<Double>) -> Int {
+        tokens += 1
+        shifts.append(Shift(id: tokens, parts: parts, by: by))
+        return tokens
+    }
+
+    // it is in the code: the models shown before don't have it, the one that is on its way to the window neither
+    private func written(_ shift: Int) {
+        guard let n = shifts.firstIndex(where: { $0.id == shift }), let engine else { return }
+        shifts[n].on = Set([engine.report?.id, engine.state?.current == false ? engine.state?.report?.id : nil].compactMap { $0 })
+        if engine.state?.current != false, engine.state?.report?.id == engine.report?.id { shifts.remove(at: n) }  // built already
+    }
+
+    func move(_ part: String, by: SIMD3<Double>, _ shift: Int) async -> String? {
+        struct Asked: Encodable { let part: String; let by: [Double] }
+        let problem = await change { engine in
+            let answer: Engine.Answer<MoveAnswer> = await engine.ask("/move", Asked(part: part, by: [by.x, by.y, by.z]))
+            guard case .done(let done) = answer, let moved = done.moved else { return answer.problem }
+            self.remember(PartsStep(edits: moved.edits, moved: self.shifts.first { $0.id == shift }.map { ($0.parts, by) }))
+            await self.show(moved.place)
+            self.written(shift)
+            return nil
+        }
+        if problem != nil { shifts.removeAll { $0.id == shift } }
+        return problem
+    }
+
+    // ⌘Z put them back, or ⇧⌘Z there again
+    func moved(_ step: PartsStep, back: Bool) {
+        if let moved = step.moved { written(shift(moved.parts, by: back ? -moved.by : moved.by)) }
     }
 
     private func isAcrossMiddle(_ part: String, axis: Int) -> Bool {

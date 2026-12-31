@@ -12,24 +12,26 @@ protocol ModelTool: AnyObject {
     func hover(_ hit: Hit?)
     func pressed(_ event: NSEvent) -> Bool  // a key, true when it was for this
     func modelChanged()
+    var whole: String? { get }  // its name, when it only works on a part as its whole code makes it
     var shown: String? { get }  // the model it knows the meshes of, see Workspace.modelId
 }
 
 extension ModelTool {
     func hover(_ hit: Hit?) {}
+    var whole: String? { nil }
 }
 
 // a place on the model. triangle: of the part's mesh; reach: how far from a line a click still means it
 struct ModelHit { let part: String; let point: SIMD3<Double>; let triangle: Int; let reach: Double }
 
 extension Workspace {
-    var tools: [any ModelTool] { [edges, hole, push, tests] }
+    var tools: [any ModelTool] { [edges, hole, push, move, repeater, tests] }
 
     // it was turned on, so the others aren't
     func took(_ tool: any ModelTool) {
-        guard steps.allows(whole: tool === push) else {
+        guard steps.allows(whole: tool.whole != nil) else {
             tool.stop()
-            return say("\(tool === push ? "Push and pull works on the whole part" : "The shape tools work on the part as its code makes it"): go back to now first", good: false)
+            return say("\(tool.whole.map { "\($0) works on the whole part" } ?? "The shape tools work on the part as its code makes it"): go back to now first", good: false)
         }
         for other in tools where other !== tool { other.stop() }
         ask.hide()
@@ -83,6 +85,7 @@ struct ShapeButtons: View {
     @ObservedObject var edges: EdgeTool
     @ObservedObject var hole: HoleTool
     @ObservedObject var push: PushTool
+    @ObservedObject var move: MoveTool
     @ObservedObject var steps: StepsTool
 
     var body: some View {
@@ -97,8 +100,10 @@ struct ShapeButtons: View {
                     .disabled(!steps.allows()).opacity(steps.allows() ? 1 : 0.5)
                 button("Pull", "Push and pull (P)", on: push.isOn, Image(systemName: "arrow.up.and.down").font(.system(size: 12))) { push.toggle() }
                     .disabled(!steps.allows(whole: true)).opacity(steps.allows(whole: true) ? 1 : 0.5)
+                button("Move", "Move a part (M)", on: move.isOn, Image(systemName: "arrow.up.and.down.and.arrow.left.and.right").font(.system(size: 12))) { move.toggle() }
+                    .disabled(!steps.allows(whole: true)).opacity(steps.allows(whole: true) ? 1 : 0.5)
             }
-            .help(steps.allows(whole: true) ? "" : steps.allows() ? "Push and pull works on the whole part: go back to now first" : "These work on the part as its code makes it: go back to now first")
+            .help(steps.allows(whole: true) ? "" : steps.allows() ? "Pull and Move work on the whole part: go back to now first" : "These work on the part as its code makes it: go back to now first")
         }
     }
 

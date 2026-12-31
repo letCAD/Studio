@@ -28,6 +28,7 @@ final class PushTool: ObservableObject, ModelTool {
     }
     enum Chosen: Equatable { case alone, number(String) }
 
+    let whole: String? = "Push and pull"
     @Published private(set) var isOn = false
     @Published private(set) var text = ""
     @Published private(set) var isBad = false

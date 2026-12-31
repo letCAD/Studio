@@ -125,6 +125,7 @@ The app that `make launcher` puts in `~/Applications`, which opens the browser, 
 - **Chamfer**, **Round** and **Hollow**, among the tools, or the keys C, F and H: click an edge or a face, ⇧-click for more, double-click for the whole part, then Return. It writes the same code as the browser.
 - **Hole**, beside them: click a surface, drag the hole into place, then Return. The shapes, places and depths are the browser's.
 - **Pull**, beside it, or the key P: click a face, then drag it or its arrow out or in (⇧ for steps of 0.1), or type the size and press Return. As in the browser, the list says which number of your code moves the face, and has the others and **Only this face**.
+- **Move**, beside it, or the key M: drag a part along the side you take it by, or click it for arrows that move it one way. As in the browser, it stops against, in line with or in the middle of other parts, and at round numbers; hold ⌥ to move it freely. **Repeat…** in the right-click menu draws copies in four corners, a row or around the middle before it writes them.
 - **Tests**, above the sizes, says how far a part bends when it is pressed or pinched, and draws it bent, see [Tests](#tests). What a part is made of is in its right-click menu.
 - **Ask**, above the sizes, makes a part or a change you describe in words, and shows it before it's in your code, see [Ask](#ask).
 - ⌘Z takes back any of these, a slider, a template or a colour, and ⇧⌘Z does it again. While you type in the code it undoes the typing first.

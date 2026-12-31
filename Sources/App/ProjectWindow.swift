@@ -71,7 +71,7 @@ private struct ModelScreen: View {
         HSplitView {
             Sidebar(workspace: workspace, engine: engine, ask: workspace.ask, tests: workspace.tests)
                 .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
-            Viewport(workspace: workspace, engine: engine, edges: workspace.edges, steps: workspace.steps, ask: workspace.ask, tests: workspace.tests)
+            Viewport(workspace: workspace, engine: engine, edges: workspace.edges, steps: workspace.steps, ask: workspace.ask, tests: workspace.tests, move: workspace.move, repeater: workspace.repeater)
                 .frame(minWidth: 380)
             if workspace.showCode {
                 CodePane(workspace: workspace, engine: engine, steps: workspace.steps, ask: workspace.ask)
@@ -108,6 +108,8 @@ private struct Viewport: View {
     @ObservedObject var steps: StepsTool
     @ObservedObject var ask: AskTool
     @ObservedObject var tests: TestTool
+    @ObservedObject var move: MoveTool
+    @ObservedObject var repeater: RepeatTool
 
     var body: some View {
         let bent = tests.bent
@@ -121,7 +123,7 @@ private struct Viewport: View {
                       resetToken: workspace.resetToken, look: workspace.look, offsets: workspace.offsets, clear: workspace.clearness, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
                       overlays: overlays, fitMeshes: engine.fitMeshes,
                       changeMeshes: Dictionary(workspace.changes.filter { steps.meshes[$0.name] == nil }.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a }),
-                      changed: steps.drawn, leave: ask.suggested != nil ? { ask.hide() } : steps.shown == nil ? nil : { steps.leave() }, suggested: ask.suggested, bent: bent, pressed: ask.suggested == nil && steps.shown == nil ? tests.marks : [], sketch: workspace.instant && steps.shown == nil && bent == nil ? workspace.sketch : nil, names: workspace.names, tools: workspace.tools, marks: [edges.selected, edges.hovered]) { part, point, reach, option, shift in
+                      changed: steps.drawn, leave: ask.suggested != nil ? { ask.hide() } : steps.shown == nil ? nil : { steps.leave() }, suggested: ask.suggested, bent: bent, pressed: ask.suggested == nil && steps.shown == nil ? tests.marks : [], copies: repeater.copies, sketch: workspace.instant && steps.shown == nil && bent == nil ? workspace.sketch : nil, names: workspace.names, tools: workspace.tools, marks: [edges.selected, edges.hovered]) { part, point, reach, option, shift in
                 if option, let part { workspace.pick(part: part, point: point, reach: reach, adding: shift) } else {
                     workspace.selected = part
                     guard let part else { return }
@@ -135,6 +137,7 @@ private struct Viewport: View {
             if ask.suggested == nil, bent == nil { NamesOverlay(names: workspace.names) }
             HoleOverlay(tool: workspace.hole, offsets: workspace.offsets)
             PushOverlay(tool: workspace.push, offsets: workspace.offsets)
+            MoveOverlay(tool: move, offsets: workspace.offsets)
             if let report = engine.report {
                 VStack {
                     HStack(alignment: .top) {
@@ -151,6 +154,8 @@ private struct Viewport: View {
                     EdgeBar(tool: edges).besideNames()
                     HoleBar(tool: workspace.hole).besideNames()
                     PushBar(tool: workspace.push).besideNames()
+                    MoveBar(tool: move).besideNames()
+                    RepeatBar(tool: repeater).besideNames()
                     TestBar(tool: tests).besideNames()
                     StepsBar(steps: steps, several: report.layers.filter { layer in report.parts.contains { $0.layer == layer.label } }.count > 1).besideNames()
                 }
@@ -179,7 +184,7 @@ private struct Viewport: View {
 
     private var overlays: Overlays {
         var o = Overlays()
-        if workspace.showFit, workspace.explode == 0, steps.shown == nil, let summary = workspace.fitSummary, let fits = engine.report?.clearance?.fits {
+        if workspace.showFit, workspace.offsets.isEmpty, steps.shown == nil, let summary = workspace.fitSummary, let fits = engine.report?.clearance?.fits {
             o.fits = summary.items.compactMap { item in item.index < fits.count ? (item, fits[item.index]) : nil }
         }
         o.pickedFit = workspace.pickedFit
@@ -418,7 +423,7 @@ private struct ToolsPanel: View {
                 WebSlider(value: $workspace.cutAt, range: 0...1)
             }
             NamesSwitches(names: names)
-            ShapeButtons(edges: workspace.edges, hole: workspace.hole, push: workspace.push, steps: workspace.steps)
+            ShapeButtons(edges: workspace.edges, hole: workspace.hole, push: workspace.push, move: workspace.move, steps: workspace.steps)
             let views = report.views ?? []
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {

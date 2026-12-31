@@ -41,7 +41,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var reveal: (token: Int, file: String, line: Int?, find: String?, quiet: Bool)?  // code to show in the editor
     @Published private(set) var folders: FolderTree?
     @Published private(set) var otherFile: (path: String, text: String)?  // a file outside the model, read-only
-    private var tokens = 0
+    var tokens = 0
     @Published var allSizes = false  // list every size even so
 
     // ⌥-click on the model: the edge rule for what was clicked goes into the rounding the caret is in
@@ -85,6 +85,8 @@ final class Workspace: ObservableObject {
     let edges = EdgeTool()  // chamfers, roundings and hollows made on it
     let hole = HoleTool()  // and holes
     let push = PushTool()  // and faces pulled out or pushed in
+    let move = MoveTool()  // and whole parts, somewhere else
+    let repeater = RepeatTool()  // or in a pattern
     let ask = AskTool()  // a part or a change in words
     let tests = TestTool()  // how far a part bends
     let steps = StepsTool()  // what a part's code does, and the part as it was after one of them
@@ -94,6 +96,8 @@ final class Workspace: ObservableObject {
     private enum Step { case numbers([NumberEdit]), parts(PartsStep), lines(CodeEdit) }
     private var done: [Step] = [], undone: [Step] = []  // for ⌘Z and ⇧⌘Z: what was written in one go
     private var followed: [(since: String?, step: PartsStep, back: Bool)] = []  // parts with another name, until the model has it
+    struct Shift { let id: Int, parts: [String], by: SIMD3<Double>; var on: Set<String>? }  // on: the models without it, nil until it is written
+    @Published var shifts: [Shift] = []
     var coming: String?  // a part just added, selected once it is built
     @Published var naming: NameAsked?
     private var built: String?  // the report known last
@@ -105,6 +109,8 @@ final class Workspace: ObservableObject {
         edges.follow(self)
         hole.follow(self)
         push.follow(self)
+        move.follow(self)
+        repeater.follow(self)
         steps.follow(self)
         ask.follow(self)
         tests.follow(self)
@@ -150,6 +156,7 @@ final class Workspace: ObservableObject {
         folders = nil
         otherFile = nil
         explode = 0
+        shifts = []
         engine.start()
         Running.add(engine)
         Task { await sourceKit?.stop() }
@@ -223,6 +230,7 @@ final class Workspace: ObservableObject {
         ask.modelChanged(isNew: engine?.report?.id != built)
         tests.modelIsNew(engine?.report?.id != built)
         built = engine?.report?.id
+        shifts.removeAll { $0.on.map { !$0.contains(built ?? "") && !$0.contains(engine?.state?.report?.id ?? "") } ?? false }
         tools.forEach { $0.modelChanged() }
         steps.modelChanged()
         defer { if sketch != nil, !typedShown, let report = engine?.report, builtAsShown(report) { sketch = nil } }
@@ -289,6 +297,7 @@ final class Workspace: ObservableObject {
     func codeChanged() {
         sketchable = true  // the code may be written with LetCAD now
         steps.codeChanged()
+        move.codeChanged()
         if engine?.report != nil { sketchNow(typed: true) }
     }
 
@@ -441,6 +450,7 @@ final class Workspace: ObservableObject {
             file = ((back ? edit.file : edit.to ?? edit.file) as NSString).lastPathComponent
         }
         await engine.reload()
+        moved(step, back: back)
         if !engine.files.contains(where: { $0.name == file }) { file = engine.files.first?.name }
         refreshShared()
         loadFolders()
@@ -592,7 +602,7 @@ final class Workspace: ObservableObject {
     func stepping() {
         ask.hide()
         tests.hideResult()
-        push.stop()
+        tools.filter { $0.whole != nil }.forEach { $0.stop() }
         if !steps.allows() { tools.forEach { $0.stop() } }
         clearPick()
         hideSketch()
@@ -678,6 +688,7 @@ final class Workspace: ObservableObject {
             engine?.focus(nil)
             return
         }
+        move.stop()  // a part is moved among the others
         isolatedPart = part
         isolated = layer ?? (report.parts + report.references).first { $0.name == part }?.layer
         allSizes = false
@@ -692,13 +703,17 @@ final class Workspace: ObservableObject {
         isolated = isolated.map { labels[$0] ?? $0 }
     }
 
-    // where each part goes when exploded
+    // where each part goes when exploded, or moved in the code that isn't built yet
     var offsets: [String: SIMD3<Float>] {
-        guard explode > 0, let report = engine?.report else { return [:] }
+        guard let report = engine?.report else { return [:] }
         var out: [String: SIMD3<Float>] = [:]
+        for (parts, by) in shifts.filter({ $0.on?.contains(report.id) ?? true }).map({ ($0.parts, $0.by) }) + [move.shift].compactMap({ $0 }) {
+            for part in parts { out[part, default: .zero] += SIMD3<Float>(by) }
+        }
+        guard explode > 0 else { return out }
         for part in report.parts + report.references {
             guard let e = part.explode, e.count == 3 else { continue }
-            out[part.name] = SIMD3(Float(e[0] * explode), Float(e[1] * explode), Float(e[2] * explode))
+            out[part.name, default: .zero] += SIMD3(Float(e[0] * explode), Float(e[1] * explode), Float(e[2] * explode))
         }
         return out
     }
