@@ -27,7 +27,7 @@ let platformTargets: [Target] = [
     .executableTarget(name: "Launcher", exclude: ["Info.plist", "icon.icns"]),
 ])
 let macProducts: [Product] = [
-    // the Mac app: `swift run code2CADApp`, or `make app` for code2CAD.app
+    // the Mac app: `swift run code2CADApp`, or `make app` for letCAD Studio.app
     .executable(name: "code2CADApp", targets: ["App"]),
 ] + (isHarness ? [] : [.executable(name: "StudioLauncher", targets: ["Launcher"])])
 #endif

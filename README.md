@@ -108,7 +108,7 @@ This downloads Studio and its examples to `~/letCAD-Studio`, builds the `letcad`
 - **Mac**: it needs Apple silicon (M1 or later) and Xcode 26, or its command line tools, which the script asks to install on a Mac without them.
 - **Linux**: it needs [Swift 6.3](https://www.swift.org/install/linux/) or later, on Ubuntu 22.04, Debian 12 or newer. Everything but the Mac app is there, in your browser.
 
-Keep the folder: the command and the app run from it. `make app` in it also builds a native Mac app, which shows the model without the browser, in `.build/code2CAD.app`. For other ways to install, see the [guide](docs/Guide.md#install).
+Keep the folder: the command and the app run from it. `make app` in it also builds a native Mac app, which shows the model without the browser, in `.build/letCAD Studio.app`. For other ways to install, see the [guide](docs/Guide.md#install).
 
 On a Mac you can also install it with [Homebrew](https://brew.sh):
 

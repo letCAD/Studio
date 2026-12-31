@@ -108,12 +108,14 @@ The browser viewer and `letcad build` do everything they do on a Mac. Where this
 
 ### The Mac app
 
-The same viewer as a native Mac app, in SwiftUI with the model drawn by SceneKit (Metal). The browser viewer keeps working as before, and both can show the same model at once.
+The same viewer as a native Mac app, also called letCAD Studio, in SwiftUI with the model drawn by SceneKit (Metal). The browser viewer keeps working as before, and both can show the same model at once.
 
 ```bash
-make app            # builds .build/code2CAD.app, open it or drag it to Applications
+make app            # builds .build/letCAD Studio.app, open it or drag it to Applications
 swift run code2CADApp   # or straight from this folder
 ```
+
+The app that `make launcher` puts in `~/Applications`, which opens the browser, has the same name and icon. Drag this one to the main Applications folder to have both; in `~/Applications` it takes the launcher's place, and `make launcher` then leaves it there.
 
 - Open a project with ⌘O, from Open Recent (shared with `letcad`'s start page), or by dropping its folder on a window. A folder that holds several models offers a list.
 - File → New from Template (⌘N) copies one of the examples as a new project.
