@@ -12,6 +12,9 @@ struct EngineState: Decodable {
     let code: Double  // changes when a source file does
     var current: Bool?  // the model shown was built from the code as it is now
     var colors: [ColorMark]?  // marked in the code, painted over the report's colours
+    var testable: Bool?  // the parts' exact files are there, so a test can run
+    var simulating: SimulationProgress?
+    var installing: String?  // the step of installing Gmsh and CalculiX
     var changes: Bool?  // what each size changes is known already, also while the model is built
 }
 
@@ -21,6 +24,7 @@ struct Report: Decodable, Equatable {
         let name, file, layer: String
         let volume: Double
         let color: Int?
+        var material: PartMaterial?  // what the letCAD code says it's made of
         var paint: PartPaint?  // its colour in the letCAD code, and where
         var explode: [Double]?  // where it goes when the model is exploded, in mm at full spread
         var edges: String?  // the file with the lines along its edges, nil from an older c2c

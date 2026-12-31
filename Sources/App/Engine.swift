@@ -252,6 +252,34 @@ final class Engine: ObservableObject {
     func askPage() async -> AskPage? { await get("/ask") }
     func askModels() async -> [String]? { await get("/ask/models") }
 
+    // the tests of simulation.json and their answers, see TestTool
+    func testPage() async -> SimulationPage? { await get("/simulation") }
+    func result(_ file: String) async -> SimulationResult? {
+        guard let url = url?.appendingPathComponent(file), let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+        return await Task.detached { try? JSONDecoder().decode(SimulationResult.self, from: data) }.value
+    }
+
+    struct TestStarted: Decodable { let result: String }  // where it will be
+    func simulate(_ id: String) async -> Answer<TestStarted> { await ask("/simulate", ["id": id]) }
+
+    // saved only if the file still says what was read. Gives what is wrong, or nothing
+    func save(_ tests: SimulationFile, over old: SimulationFile) async -> String? {
+        switch await send("/simulation", ["old": old, "new": tests])?.status {
+        case 200: nil
+        case 409: "simulation.json was changed elsewhere, so it was read again"
+        default: "The change could not be saved"
+        }
+    }
+
+    // what a part is made of, in its code; noPlace when that can't say it
+    enum Made { case wrote(CodeEdit), noPlace, problem(String) }
+    func make(_ part: String, preset: String?, custom: SimulationMaterial?) async -> Made {
+        struct Asked: Encodable { let part: String; let preset: String?; let custom: SimulationMaterial? }
+        guard let (status, data) = await send("/material", Asked(part: part, preset: preset, custom: custom)) else { return .problem("The builder isn't running") }
+        if status == 200, let edit = try? JSONDecoder().decode(CodeEdit.self, from: data) { return .wrote(edit) }
+        return status == 404 ? .noPlace : .problem(String(decoding: data, as: UTF8.self))
+    }
+
     // slider values into the Swift files, only where they still have the old numbers
     func write(_ edits: [NumberEdit]) async -> Bool {
         let done = await post("/numbers", edits)

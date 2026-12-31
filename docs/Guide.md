@@ -125,6 +125,7 @@ The app that `make launcher` puts in `~/Applications`, which opens the browser, 
 - **Chamfer**, **Round** and **Hollow**, among the tools, or the keys C, F and H: click an edge or a face, ⇧-click for more, double-click for the whole part, then Return. It writes the same code as the browser.
 - **Hole**, beside them: click a surface, drag the hole into place, then Return. The shapes, places and depths are the browser's.
 - **Pull**, beside it, or the key P: click a face, then drag it or its arrow out or in (⇧ for steps of 0.1), or type the size and press Return. As in the browser, the list says which number of your code moves the face, and has the others and **Only this face**.
+- **Tests**, above the sizes, says how far a part bends when it is pressed or pinched, and draws it bent, see [Tests](#tests). What a part is made of is in its right-click menu.
 - **Ask**, above the sizes, makes a part or a change you describe in words, and shows it before it's in your code, see [Ask](#ask).
 - ⌘Z takes back any of these, a slider, a template or a colour, and ⇧⌘Z does it again. While you type in the code it undoes the typing first.
 - The model's code on the right, with Xcode's colours for Swift, ⌘S to save and rebuild, ⌘/ to comment, ⌘[ ⌘] to indent, and completion with Esc or ⌃Space.
@@ -367,7 +368,7 @@ targets: [
 
 ## Tests
 
-How far does a part give when something presses or pinches it, and does it reach what is inside? Right-click a part and choose "Test how far it bends", or open Tests with the flask above the left panel.
+How far does a part give when something presses or pinches it, and does it reach what is inside? Right-click a part and choose "Test how far it bends", or open Tests: the flask above the left panel in the browser viewer, or **Tests** above the sizes in the Mac app.
 
 A new test asks for the part and what happens to it, then only for what that needs. Once it can run it is one line, such as "Cup, pinched at 100 N": click it to change it. What has a default is under **Options**, whose line says what you changed there.
 

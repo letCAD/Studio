@@ -16,7 +16,7 @@ extension Requests {
         let colors: [ColorMark]  // marked in the code, painted by the page over the report's colours
         let changes: Bool  // what each size changes is known already, so it can be asked while the model is built
         let testable: Bool  // the parts' exact files are there, so a test can run
-        let simulating: TestRunner.Progress?
+        let simulating: SimulationProgress?
         var tools = EdgeEdit.words + ["hole", "move", "pull", "draw"]  // the shape tools it can write, so a newer page can say to restart
         let installing: String?  // the step of installing Gmsh and CalculiX
     }

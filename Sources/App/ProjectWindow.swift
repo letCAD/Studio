@@ -69,9 +69,9 @@ private struct ModelScreen: View {
 
     var body: some View {
         HSplitView {
-            Sidebar(workspace: workspace, engine: engine, ask: workspace.ask)
+            Sidebar(workspace: workspace, engine: engine, ask: workspace.ask, tests: workspace.tests)
                 .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
-            Viewport(workspace: workspace, engine: engine, edges: workspace.edges, steps: workspace.steps, ask: workspace.ask)
+            Viewport(workspace: workspace, engine: engine, edges: workspace.edges, steps: workspace.steps, ask: workspace.ask, tests: workspace.tests)
                 .frame(minWidth: 380)
             if workspace.showCode {
                 CodePane(workspace: workspace, engine: engine, steps: workspace.steps, ask: workspace.ask)
@@ -82,7 +82,7 @@ private struct ModelScreen: View {
         .onChange(of: engine.files) { _ in workspace.reportChanged(); workspace.codeChanged() }
         .onChange(of: engine.state?.error != nil && engine.state?.building == nil) { failed in if failed { workspace.buildFailed() } }
         .onChange(of: engine.state?.colors ?? []) { _ in workspace.refreshShared() }
-        .onExitCommand { workspace.ask.suggested != nil ? workspace.ask.hide() : workspace.steps.shown == nil ? workspace.clearPick() : workspace.steps.leave() }
+        .onExitCommand { workspace.ask.suggested != nil ? workspace.ask.hide() : workspace.tests.drawing != nil ? workspace.tests.hideResult() : workspace.steps.shown == nil ? workspace.clearPick() : workspace.steps.leave() }
         .sheet(item: $workspace.naming) { NameSheet(asked: $0) }
         .toolbar {
             ToolbarItemGroup {
@@ -107,8 +107,10 @@ private struct Viewport: View {
     @ObservedObject var edges: EdgeTool
     @ObservedObject var steps: StepsTool
     @ObservedObject var ask: AskTool
+    @ObservedObject var tests: TestTool
 
     var body: some View {
+        let bent = tests.bent
         ZStack {
             // the browser's soft glow behind the model
             GeometryReader { geometry in
@@ -119,7 +121,7 @@ private struct Viewport: View {
                       resetToken: workspace.resetToken, look: workspace.look, offsets: workspace.offsets, clear: workspace.clearness, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
                       overlays: overlays, fitMeshes: engine.fitMeshes,
                       changeMeshes: Dictionary(workspace.changes.filter { steps.meshes[$0.name] == nil }.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a }),
-                      changed: steps.drawn, leave: ask.suggested != nil ? { ask.hide() } : steps.shown == nil ? nil : { steps.leave() }, suggested: ask.suggested, sketch: workspace.instant && steps.shown == nil ? workspace.sketch : nil, names: workspace.names, tools: workspace.tools, marks: [edges.selected, edges.hovered]) { part, point, reach, option, shift in
+                      changed: steps.drawn, leave: ask.suggested != nil ? { ask.hide() } : steps.shown == nil ? nil : { steps.leave() }, suggested: ask.suggested, bent: bent, pressed: ask.suggested == nil && steps.shown == nil ? tests.marks : [], sketch: workspace.instant && steps.shown == nil && bent == nil ? workspace.sketch : nil, names: workspace.names, tools: workspace.tools, marks: [edges.selected, edges.hovered]) { part, point, reach, option, shift in
                 if option, let part { workspace.pick(part: part, point: point, reach: reach, adding: shift) } else {
                     workspace.selected = part
                     guard let part else { return }
@@ -130,14 +132,16 @@ private struct Viewport: View {
                 (engine.report.map { $0.parts + $0.references } ?? []).first { $0.name == name }.map(workspace.actions) ?? []
             }
             .opacity(engine.report == nil ? 0.35 : 1)
-            if ask.suggested == nil { NamesOverlay(names: workspace.names) }
+            if ask.suggested == nil, bent == nil { NamesOverlay(names: workspace.names) }
             HoleOverlay(tool: workspace.hole, offsets: workspace.offsets)
             PushOverlay(tool: workspace.push, offsets: workspace.offsets)
             if let report = engine.report {
                 VStack {
                     HStack(alignment: .top) {
-                        LayersPanel(workspace: workspace, report: report, steps: steps).besideNames()
-                            .disabled(ask.suggested != nil).opacity(ask.suggested == nil ? 1 : 0.4)  // they are the model's own
+                        if bent != nil { TestCard(tool: tests) } else {
+                            LayersPanel(workspace: workspace, report: report, steps: steps).besideNames()
+                                .disabled(ask.suggested != nil).opacity(ask.suggested == nil ? 1 : 0.4)  // they are the model's own
+                        }
                         Spacer(minLength: 12)
                         ToolsPanel(workspace: workspace, names: workspace.names, report: report).besideNames()
                     }
@@ -147,6 +151,7 @@ private struct Viewport: View {
                     EdgeBar(tool: edges).besideNames()
                     HoleBar(tool: workspace.hole).besideNames()
                     PushBar(tool: workspace.push).besideNames()
+                    TestBar(tool: tests).besideNames()
                     StepsBar(steps: steps, several: report.layers.filter { layer in report.parts.contains { $0.layer == layer.label } }.count > 1).besideNames()
                 }
                 .padding(14)
@@ -540,11 +545,12 @@ struct Message: View {
 // MARK: - sizes
 
 private struct Sidebar: View {
-    enum Side: String { case sizes, ask }
+    enum Side: String { case sizes, tests, ask }
 
     @ObservedObject var workspace: Workspace
     @ObservedObject var engine: Engine
     @ObservedObject var ask: AskTool
+    @ObservedObject var tests: TestTool
     @AppStorage("code2cad.side") private var chosen = Side.sizes
     @State private var closed: Set<String> = []  // groups folded away
     @State private var advancedOpen: Set<String> = []
@@ -555,24 +561,29 @@ private struct Sidebar: View {
         VStack(spacing: 0) {
             FileTree(workspace: workspace)
             Header(workspace: workspace, engine: engine)
-            if ask.page != nil { sides }
+            if ask.page != nil || tests.page != nil { sides }
             Rectangle().fill(Theme.line).frame(height: 1)
             if side == .ask {
                 ScrollView { AskPanel(ask: ask, engine: engine).padding(.horizontal, 18) }
+            } else if side == .tests {
+                ScrollView { TestPanel(tool: tests, engine: engine).padding(.horizontal, 18) }
             } else {
                 sizes(report)
             }
         }
         .background(Theme.bg)
+        .onAppear { tests.isShown = side == .tests }
+        .onChange(of: side) { tests.isShown = $0 == .tests }
     }
 
-    // Ask once the server has answered
-    private var side: Side { ask.page == nil ? .sizes : chosen }
+    // the others once the server has answered
+    private var side: Side { chosen == .ask && ask.page == nil || chosen == .tests && tests.page == nil ? .sizes : chosen }
 
     private var sides: some View {
         HStack(spacing: 2) {
             button(.sizes, "Sizes", "slider.horizontal.3", "Sizes and constants")
-            button(.ask, "Ask", "sparkles", "Describe a part or a change in words")
+            if tests.page != nil { button(.tests, tests.tests.isEmpty ? "Tests" : "Tests \(tests.tests.count)", "testtube.2", "How far a part bends when it is pressed or pinched") }
+            if ask.page != nil { button(.ask, "Ask", "sparkles", "Describe a part or a change in words") }
         }
         .padding(2)
         .background(Theme.muted, in: RoundedRectangle(cornerRadius: 8))
