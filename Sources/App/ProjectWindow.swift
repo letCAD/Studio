@@ -71,7 +71,7 @@ private struct ModelScreen: View {
         HSplitView {
             Sidebar(workspace: workspace, engine: engine, ask: workspace.ask, tests: workspace.tests)
                 .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
-            Viewport(workspace: workspace, engine: engine, edges: workspace.edges, steps: workspace.steps, ask: workspace.ask, tests: workspace.tests, move: workspace.move, repeater: workspace.repeater)
+            Viewport(workspace: workspace, engine: engine, edges: workspace.edges, steps: workspace.steps, ask: workspace.ask, tests: workspace.tests, move: workspace.move, repeater: workspace.repeater, flat: workspace.flat)
                 .frame(minWidth: 380)
             if workspace.showCode {
                 CodePane(workspace: workspace, engine: engine, steps: workspace.steps, ask: workspace.ask)
@@ -82,7 +82,7 @@ private struct ModelScreen: View {
         .onChange(of: engine.files) { _ in workspace.reportChanged(); workspace.codeChanged() }
         .onChange(of: engine.state?.error != nil && engine.state?.building == nil) { failed in if failed { workspace.buildFailed() } }
         .onChange(of: engine.state?.colors ?? []) { _ in workspace.refreshShared() }
-        .onExitCommand { workspace.ask.suggested != nil ? workspace.ask.hide() : workspace.tests.drawing != nil ? workspace.tests.hideResult() : workspace.steps.shown == nil ? workspace.clearPick() : workspace.steps.leave() }
+        .onExitCommand { workspace.flat.isOpen ? workspace.flat.leave() : workspace.ask.suggested != nil ? workspace.ask.hide() : workspace.tests.drawing != nil ? workspace.tests.hideResult() : workspace.steps.shown == nil ? workspace.clearPick() : workspace.steps.leave() }
         .sheet(item: $workspace.naming) { NameSheet(asked: $0) }
         .toolbar {
             ToolbarItemGroup {
@@ -110,6 +110,7 @@ private struct Viewport: View {
     @ObservedObject var tests: TestTool
     @ObservedObject var move: MoveTool
     @ObservedObject var repeater: RepeatTool
+    @ObservedObject var flat: FlatTool
 
     var body: some View {
         let bent = tests.bent
@@ -123,7 +124,7 @@ private struct Viewport: View {
                       resetToken: workspace.resetToken, look: workspace.look, offsets: workspace.offsets, clear: workspace.clearness, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
                       overlays: overlays, fitMeshes: engine.fitMeshes,
                       changeMeshes: Dictionary(workspace.changes.filter { steps.meshes[$0.name] == nil }.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a }),
-                      changed: steps.drawn, leave: ask.suggested != nil ? { ask.hide() } : steps.shown == nil ? nil : { steps.leave() }, suggested: ask.suggested, bent: bent, pressed: ask.suggested == nil && steps.shown == nil ? tests.marks : [], copies: repeater.copies, sketch: workspace.instant && steps.shown == nil && bent == nil ? workspace.sketch : nil, names: workspace.names, tools: workspace.tools, marks: [edges.selected, edges.hovered]) { part, point, reach, option, shift in
+                      changed: steps.drawn, leave: flat.isOpen ? { flat.leave() } : ask.suggested != nil ? { ask.hide() } : steps.shown == nil ? nil : { steps.leave() }, suggested: ask.suggested, bent: bent, pressed: ask.suggested == nil && steps.shown == nil ? tests.marks : [], copies: repeater.copies, sketch: workspace.instant && steps.shown == nil && bent == nil ? workspace.sketch : nil, names: workspace.names, tools: flat.isOpen ? [] : workspace.tools, marks: [edges.selected, edges.hovered]) { part, point, reach, option, shift in
                 if option, let part { workspace.pick(part: part, point: point, reach: reach, adding: shift) } else {
                     workspace.selected = part
                     guard let part else { return }
@@ -139,15 +140,16 @@ private struct Viewport: View {
             PushOverlay(tool: workspace.push, offsets: workspace.offsets)
             MoveOverlay(tool: move, offsets: workspace.offsets)
             SketchOverlay(tool: workspace.draw, offsets: workspace.offsets)
+            FlatView(flat: flat)
             if let report = engine.report {
                 VStack {
                     HStack(alignment: .top) {
-                        if bent != nil { TestCard(tool: tests) } else {
+                        if flat.isOpen, !flat.isBeside { EmptyView() } else if bent != nil { TestCard(tool: tests) } else {
                             LayersPanel(workspace: workspace, report: report, steps: steps).besideNames()
                                 .disabled(ask.suggested != nil).opacity(ask.suggested == nil ? 1 : 0.4)  // they are the model's own
                         }
                         Spacer(minLength: 12)
-                        ToolsPanel(workspace: workspace, names: workspace.names, report: report).besideNames()
+                        if !flat.isOpen { ToolsPanel(workspace: workspace, names: workspace.names, report: report, flat: flat).besideNames() }
                     }
                     Spacer()
                     Notes(workspace: workspace, engine: engine).besideNames()
@@ -400,6 +402,7 @@ private struct ToolsPanel: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject var names: SizeNames
     let report: Report
+    @ObservedObject var flat: FlatTool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -445,6 +448,9 @@ private struct ToolsPanel: View {
             }
             .padding(.top, 10)
             .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+            if !flat.ruled.isEmpty {
+                Button("2D sketch") { flat.toggle() }.buttonStyle(WebButton(height: 30)).help("See the model’s 2D sketches with their rules")
+            }
             Button(workspace.showCode ? "Hide code" : "Show code") { workspace.showCode.toggle() }
                 .buttonStyle(WebButton(height: 30))
         }

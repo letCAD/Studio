@@ -86,6 +86,7 @@ final class Workspace: ObservableObject {
     let hole = HoleTool()  // and holes
     let push = PushTool()  // and faces pulled out or pushed in
     let draw = SketchTool()  // and what is drawn on a face, extruded
+    let flat = FlatTool()  // the 2D sketches in place of the model
     let move = MoveTool()  // and whole parts, somewhere else
     let repeater = RepeatTool()  // or in a pattern
     let ask = AskTool()  // a part or a change in words
@@ -114,6 +115,7 @@ final class Workspace: ObservableObject {
         move.follow(self)
         repeater.follow(self)
         steps.follow(self)
+        flat.follow(self)
         ask.follow(self)
         tests.follow(self)
     }
@@ -141,6 +143,7 @@ final class Workspace: ObservableObject {
     func open(_ model: URL) {
         engine?.stop()
         steps.reset()
+        flat.reset()
         ask.reset()
         tests.reset()
         let engine = Engine(project: model)
@@ -235,6 +238,7 @@ final class Workspace: ObservableObject {
         shifts.removeAll { $0.on.map { !$0.contains(built ?? "") && !$0.contains(engine?.state?.report?.id ?? "") } ?? false }
         tools.forEach { $0.modelChanged() }
         steps.modelChanged()
+        flat.changed()
         defer { if sketch != nil, !typedShown, let report = engine?.report, builtAsShown(report) { sketch = nil } }
         while let next = followed.first, next.since != engine?.report?.id {
             followed.removeFirst()
@@ -266,14 +270,14 @@ final class Workspace: ObservableObject {
     // one at a time, the latest sizes next, as in the browser. typed: asked for by a change in the code, so an answer
     // without it isn't shown: the change needs a compile, or isn't finished
     func sketchNow(typed: Bool = false) {
+        if flat.isOpen { flat.changed() }
         guard steps.shown == nil else { return steps.ask() }  // built instead, which takes no longer
         guard instant, sketchable, let engine else { return }
         if sketching { (sketchAgain, sketchAgainTyped) = (true, sketchAgainTyped && typed); return }
         sketching = true
-        let standard = Dictionary((engine.report?.values ?? []).map { ($0.key, $0.standard) }, uniquingKeysWith: { a, _ in a })
-        let asked = values.filter { standard[$0.key] != $0.value }
+        let asked = otherSizes
         Task {
-            switch await engine.sketch(asked, drafts: drafts.mapValues(\.text).merging(trying) { $1 }) {
+            switch await engine.sketch(asked, drafts: shownDrafts) {
             case .none: sketchable = false
             case .tree(let tree) where tree.error == nil:
                 // shown even when the slider has moved on: it is newer than what is on screen, and the latest follows
@@ -292,6 +296,13 @@ final class Workspace: ObservableObject {
             }
         }
     }
+
+    // the sizes that aren't as the code has them, and the files typed in, with a number that is being pulled
+    var otherSizes: [String: Double] {
+        let standard = Dictionary((engine?.report?.values ?? []).map { ($0.key, $0.standard) }, uniquingKeysWith: { a, _ in a })
+        return values.filter { standard[$0.key] != $0.value }
+    }
+    var shownDrafts: [String: String] { drafts.mapValues(\.text).merging(trying) { $1 } }
 
     func hideSketch() { sketch = nil; typedShown = false }
 
