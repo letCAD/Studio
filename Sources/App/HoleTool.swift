@@ -222,7 +222,7 @@ struct HoleOverlay: View {
                 drawn.outline.stroke(Theme.color(0xf97316, 0xf97316), lineWidth: 1.5)
             }
             .allowsHitTesting(false)
-            Color.clear
+            Rectangle().fill(.clear)
                 .contentShape(drawn.grip)
                 .onContinuousHover(coordinateSpace: .named(NamesOverlay.space)) { hover in
                     if case .active(let at) = hover, tool.ready, drawn.grip.contains(at) { NSCursor.openHand.set() } else { NSCursor.arrow.set() }

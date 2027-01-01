@@ -261,7 +261,7 @@ struct MoveOverlay: View {
                 }
             }
             .allowsHitTesting(false)
-            Color.clear
+            Rectangle().fill(.clear)
                 .contentShape(Path { path in drawn.arrows.forEach { path.addPath($0.grip) } })
                 .onContinuousHover(coordinateSpace: .named(NamesOverlay.space)) { hover in
                     if case .active(let at) = hover, drawn.arrows.contains(where: { $0.grip.contains(at) }) { NSCursor.openHand.set() } else { NSCursor.arrow.set() }
