@@ -6,7 +6,7 @@ import SwiftUI
 // the mouse goes through to the model
 struct NamesOverlay: View {
     @ObservedObject var names: SizeNames
-    @State private var opened: String?
+    @State private var opened: (name: SizeNames.Drawn, choice: SizeNames.Choice)?  // as it was then: the name moves with its surface while the slider is dragged
     @State private var taken = false  // in this drag, so that it isn't again after Escape
 
     static let space = "model"
@@ -21,12 +21,21 @@ struct NamesOverlay: View {
                 if let arrow = name.arrow { grip(name.key, arrow) }
             }
             ForEach(names.drawn) { label($0) }
+            if let (name, choice) = opened {
+                Rectangle().fill(.clear).allowsHitTesting(false)
+                    .frame(width: name.frame.width, height: name.frame.height)
+                    .popover(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
+                        ChangeSize(names: names, key: name.key, name: name.name, choice: choice) { opened = nil }
+                    }
+                    .id(name.key)
+                    .offset(x: name.frame.minX, y: name.frame.minY)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipped()
     }
 
-    private func isOn(_ key: String) -> Bool { (names.pulling ?? names.pointed ?? opened) == key }
+    private func isOn(_ key: String) -> Bool { (names.pulling ?? names.pointed ?? opened?.name.key) == key }
     // with one pointed at, the others step back
     private func strength(_ name: SizeNames.Drawn) -> Double {
         isOn(name.key) ? 1 : (names.pulling ?? names.pointed) != nil ? 0.25 : name.behind ? 0.55 : 1
@@ -86,10 +95,7 @@ struct NamesOverlay: View {
     private func label(_ name: SizeNames.Drawn) -> some View {
         let on = isOn(name.key), own = name.kind == .constant
         return Button {
-            switch names.open(name.key) {
-            case .number, .list: opened = name.key
-            case nil: break
-            }
+            if let choice = names.open(name.key) { opened = (name, choice) }
         } label: {
             (Text(name.name).fontWeight(.medium).foregroundColor(own ? Theme.text : name.kind == .need ? Theme.good : name.tint.map { Theme.readable($0, by: 0.45) } ?? Theme.side)
                 + Text(" = \(name.value)").foregroundColor(Theme.dim))
@@ -104,22 +110,20 @@ struct NamesOverlay: View {
         .buttonStyle(.plain)
         .opacity(strength(name))
         .onHover { over in if over { names.point(name.key) } else if names.pointed == name.key { names.point(nil) } }
-        .popover(isPresented: Binding(get: { opened == name.key }, set: { if !$0, opened == name.key { opened = nil } })) {
-            ChangeSize(names: names, key: name.key, name: name.name) { opened = nil }
-        }
         .help(name.kind == .need ? "Requirement. Point at it to see all it changes, click to see it in the code"
               : "\(own ? "Constant" : "Variable"). Point at it to see all it changes, click to change it")
         .offset(x: name.frame.minX, y: name.frame.minY)
     }
 }
 
-// a size changed beside its name: typed, or picked where it has only some values
+// a size changed beside its name: typed, slid, or picked where it has only some values. Escape takes back what was slid
 private struct ChangeSize: View {
     let names: SizeNames
     let key, name: String
+    let choice: SizeNames.Choice  // as it was when this opened
     let close: () -> Void
-    @State private var choice: SizeNames.Choice?
     @State private var text = ""
+    @State private var slid = false
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -138,7 +142,7 @@ private struct ChangeSize: View {
                     }
                     .buttonStyle(.plain)
                 }
-            case .number:
+            case .number(let was):
                 HStack(spacing: 6) {
                     Text(name).foregroundStyle(Theme.dim)
                     TextField("", text: $text).textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 80)
@@ -149,16 +153,39 @@ private struct ChangeSize: View {
                             close()
                         }
                 }
-            case nil: EmptyView()
+                if let size = names.slider(key) {
+                    HStack(spacing: 8) {
+                        Text(numberText(size.min))
+                        WebSlider(value: Binding(get: { Double(text.replacingOccurrences(of: ",", with: ".")) ?? was }, set: { new in
+                            guard slid else { return }
+                            let step = size.whole == true ? 1 : size.max - size.min > 20 ? 0.1 : 0.05
+                            let next = numberText(min(max((new / step).rounded() * step, size.min), size.max))
+                            guard next != text, let value = Double(next) else { return }  // 60.8, not 60.800000000000004
+                            text = next
+                            names.slide(key, to: value)
+                        }), range: size.min...max(size.max, size.min + 0.001), fill: names.tint(key)) { held in
+                            slid = names.hold(held) || slid
+                            if !held { typing = true }  // for Return and Escape
+                        }
+                            .frame(width: 180)
+                        Text(numberText(size.max))
+                    }
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(Theme.dim)
+                    .padding(.top, 4)
+                }
             }
         }
         .font(Theme.small)
+        .fixedSize()  // a popover makes its texts as narrow as they go
         .padding(10)
         .onAppear {
-            choice = names.open(key)
             if case .number(let now) = choice { (text, typing) = (numberText(now), true) }
         }
-        .onExitCommand(perform: close)
+        .onExitCommand {
+            if slid, case .number(let was) = choice { names.change(key, to: was) }
+            close()
+        }
     }
 }
 
