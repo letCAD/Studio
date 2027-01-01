@@ -12,11 +12,11 @@ enum Theme {
 
     static let bg = color(0xffffff, 0x0f0f11)
     static let view = color(0xf4f4f5, 0x18181b)
-    static let muted = color(0xf4f4f5, 0x27272a)
+    static let muted = color(0xf4f4f5, isGlass ? 0x37373c : 0x27272a)
     static let text = color(0x09090b, 0xfafafa)
     static let label = color(0x3f3f46, 0xd4d4d8)
     static let dim = color(0x71717a, 0xa1a1aa)
-    static let line = color(0xe4e4e7, 0x2e2e33)
+    static let line = color(0xe4e4e7, isGlass ? 0x404046 : 0x2e2e33)
     static let input = color(0xe4e4e7, 0x3f3f46)
     static let primary = color(0x18181b, 0xfafafa)
     static let onPrimary = color(0xfafafa, 0x18181b)
@@ -45,6 +45,9 @@ enum Theme {
     // light, dark, or as the computer is set
     enum Look: String, CaseIterable { case auto, light, dark }
     @MainActor static func wear(_ look: Look) { NSApp.appearance = look == .auto ? nil : NSAppearance(named: look == .dark ? .darkAqua : .aqua) }
+
+    // Apple's glass, and the left panel over the model rather than beside it
+    static let isGlass = { if #available(macOS 26, *) { true } else { false } }()
 
     static let font = Font.system(size: 13)
     static let small = Font.system(size: 12.5)

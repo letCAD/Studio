@@ -150,6 +150,7 @@ struct ModelView: NSViewRepresentable {
     var names: SizeNames?  // told how the camera sees the model
     var tools: [any ModelTool] = []  // the one that is on takes the clicks
     var marks: [EdgeTool.Marks] = []  // what the tool has selected, then what is under the pointer
+    var aside: CGFloat = 0  // on its left and right, out of sight
     var onClick: (_ part: String?, _ point: SIMD3<Double>, _ reach: Double, _ option: Bool, _ shift: Bool) -> Void = { _, _, _, _, _ in }
     var keys: (NSEvent) -> Bool = { _ in false }  // keys no tool took, and scrolling, true when it is used
     var released: () -> Void = {}  // keys go up in another window now
@@ -185,6 +186,7 @@ struct ModelView: NSViewRepresentable {
 
     func updateNSView(_ view: SCNView, context: Context) {
         let coordinator = context.coordinator
+        (view as? ModelSceneView)?.aside = aside
         coordinator.onClick = onClick
         coordinator.partMenu = menu
         (coordinator.keys, coordinator.released) = (keys, released)
@@ -249,7 +251,7 @@ struct ModelView: NSViewRepresentable {
         let copying = SCNNode()
         let preview = Preview()
         let camera = SCNNode()
-        weak var view: SCNView?
+        weak var view: ModelSceneView?
         weak var names: SizeNames?
         var shownId: String?
         var shownChange = 0
@@ -491,7 +493,7 @@ struct ModelView: NSViewRepresentable {
             }
             func middle(_ all: [SIMD3<Float>]) -> SIMD3<Float> { (all.reduce(all[0], simd_min) + all.reduce(all[0], simd_max)) / 2 }
             let right = simd_normalize(node.simdWorldRight), up = simd_normalize(node.simdWorldUp), out = -simd_normalize(node.simdWorldFront)
-            let half = Float(tan((camera.camera?.fieldOfView ?? 35) * .pi / 360)), wide = half * Float(view.bounds.width / max(view.bounds.height, 1))
+            let half = Float(tan((camera.camera?.fieldOfView ?? 35) * .pi / 360)), wide = half * Float(shown(view).width / max(view.bounds.height, 1))
             // how far from the middle the eye sees them all
             func fit(_ all: [SIMD3<Float>], from middle: SIMD3<Float>) -> Float {
                 all.map { let p = $0 - middle; return simd_dot(p, out) + max(abs(simd_dot(p, right)) / wide, abs(simd_dot(p, up)) / half) }.max() ?? 0
@@ -591,12 +593,16 @@ struct ModelView: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.look() }
         }
 
+        // what isn't out of sight
+        private func shown(_ view: SCNView) -> CGSize { CGSize(width: max(view.bounds.width - 2 * ((view as? ModelSceneView)?.aside ?? 0), 1), height: view.bounds.height) }
+
         func look() {
             guard let view, let names, let point = view.pointOfView?.presentation, let camera = point.camera, view.bounds.height > 0 else { return }
-            let projection = simd_double4x4(camera.projectionTransform(withViewportSize: view.bounds.size))
+            let size = shown(view)
+            let projection = simd_double4x4(diagonal: SIMD4(view.bounds.width / size.width, 1, 1, 1)) * simd_double4x4(camera.projectionTransform(withViewportSize: view.bounds.size))
             let place = simd_double4x4(model.worldTransform).inverse * simd_double4x4(point.worldTransform), at = place.columns.3
             let x = place.columns.0, y = place.columns.1
-            names.eye = Eye(matrix: projection * place.inverse, at: SIMD3(at.x, at.y, at.z), zoom: projection.columns.1.y, size: view.bounds.size,
+            names.eye = Eye(matrix: projection * place.inverse, at: SIMD3(at.x, at.y, at.z), zoom: projection.columns.1.y, size: size,
                             right: simd_normalize(SIMD3(x.x, x.y, x.z)), up: simd_normalize(SIMD3(y.x, y.y, y.z)))
         }
 
@@ -642,7 +648,7 @@ struct ModelView: NSViewRepresentable {
             let event = NSApp.currentEvent, flags = event?.modifierFlags ?? []
             if let tool = tool as? any PointTool {
                 let at = gesture.location(in: view)
-                return tool.click(CGPoint(x: at.x, y: view.bounds.height - at.y), under(at), freely: flags.contains(.option))
+                return tool.click(view.place(at), under(at), freely: flags.contains(.option))
             }
             if let tool { return tool.click(under(gesture.location(in: view)), adding: flags.contains(.shift), twice: event?.type == .leftMouseUp && event?.clickCount == 2) }
             guard let hit = hit(at: gesture.location(in: view)) else { return onClick(nil, .zero, 0, flags.contains(.option), flags.contains(.shift)) }
@@ -667,7 +673,7 @@ struct ModelView: NSViewRepresentable {
 
         // a part held by the pointer, for the tool that moves it, or nothing. In the view's points from the top, as Eye has them
         func take(at point: CGPoint, freely: Bool) -> (any HoldTool)? {
-            guard let view, let tool = tool as? any HoldTool, tool.take(under(point), at: CGPoint(x: point.x, y: view.bounds.height - point.y), freely: freely) else { return nil }
+            guard let view, let tool = tool as? any HoldTool, tool.take(under(point), at: view.place(point), freely: freely) else { return nil }
             return tool
         }
 
@@ -675,13 +681,13 @@ struct ModelView: NSViewRepresentable {
             if event.modifierFlags.contains(.control) { return false }  // that is a right-click
             guard let view, let tool = tool as? any HoldTool else { return true }
             let point = view.convert(event.locationInWindow, from: nil)
-            return !tool.holds(CGPoint(x: point.x, y: view.bounds.height - point.y))
+            return !tool.holds(view.place(point))
         }
 
         func moved(to point: CGPoint?) {
             guard let view, let tool else { return }
-            if let tool = tool as? any HoldTool { return tool.point(point.map { CGPoint(x: $0.x, y: view.bounds.height - $0.y) }, freely: NSEvent.modifierFlags.contains(.option)) }
-            if let tool = tool as? any PointTool { return tool.point(point.map { CGPoint(x: $0.x, y: view.bounds.height - $0.y) }, point.flatMap(under), freely: NSEvent.modifierFlags.contains(.option)) }
+            if let tool = tool as? any HoldTool { return tool.point(point.map(view.place), freely: NSEvent.modifierFlags.contains(.option)) }
+            if let tool = tool as? any PointTool { return tool.point(point.map(view.place), point.flatMap(under), freely: NSEvent.modifierFlags.contains(.option)) }
             tool.hover(point.flatMap(under))
         }
 
@@ -703,7 +709,7 @@ struct ModelView: NSViewRepresentable {
             let box = box ?? PartStops.Box(low: SIMD3(low), high: SIMD3(high))
             if box.size != .zero, view.bounds.height > 0 {  // as near as its corners fit
                 let out = SIMD3<Double>(d[0], d[1], d[2]), way = simd_normalize(out), top = wanted ?? SIMD3(0, 0, 1), aside = simd_normalize(simd_cross(top, way)), above = simd_cross(way, aside)
-                let half = tan((camera.camera?.fieldOfView ?? 35) * .pi / 360), wide = half * view.bounds.width / view.bounds.height, middle = box.middle
+                let half = tan((camera.camera?.fieldOfView ?? 35) * .pi / 360), wide = half * shown(view).width / view.bounds.height, middle = box.middle
                 let far = (0..<8).map { i -> Double in
                     let p = SIMD3(i & 1 == 0 ? box.low.x : box.high.x, i & 2 == 0 ? box.low.y : box.high.y, i & 4 == 0 ? box.low.z : box.high.z) - middle
                     return simd_dot(p, way) + max(abs(simd_dot(p, aside)) / wide, abs(simd_dot(p, above)) / half)
@@ -723,6 +729,9 @@ final class ModelSceneView: SCNView {
     var partMenu: (CGPoint) -> NSMenu? = { _ in nil }
     var take: (CGPoint, Bool) -> (any HoldTool)? = { _, _ in nil }  // before the camera does
     private weak var taken: (any HoldTool)?
+    var aside: CGFloat = 0
+    // where a point is for the tools: from the top left of what is in sight
+    func place(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - aside, y: bounds.height - p.y) }
     var moved: (CGPoint?) -> Void = { _ in }  // the pointer, nil when it is gone
     var pressed: (NSEvent) -> Bool = { _ in false }  // a key or scrolling, true when it is used
     var released: () -> Void = {}  // the window isn't in front any more
@@ -748,7 +757,8 @@ final class ModelSceneView: SCNView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
-        moved(convert(event.locationInWindow, from: nil))
+        let at = convert(event.locationInWindow, from: nil)
+        moved(at.x >= aside && at.x <= bounds.width - aside ? at : nil)
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -812,7 +822,7 @@ final class ModelSceneView: SCNView {
     override func mouseDragged(with event: NSEvent) {
         guard let taken else { return held == nil ? super.mouseDragged(with: event) : rightMouseDragged(with: event) }
         let at = convert(event.locationInWindow, from: nil)
-        taken.pull(to: CGPoint(x: at.x, y: bounds.height - at.y), freely: event.modifierFlags.contains(.option))
+        taken.pull(to: place(at), freely: event.modifierFlags.contains(.option))
     }
 
     override func mouseUp(with event: NSEvent) {
