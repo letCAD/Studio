@@ -34,13 +34,13 @@ struct WelcomeView: View {
                 if !recent.isEmpty {
                     Section("Recent") {
                         ForEach(recent, id: \.self) { url in
-                            row(url.lastPathComponent, url.deletingLastPathComponent().path, "clock") { openWindow(value: url) }
+                            row(ProjectRow(folder: url)) { openWindow(value: url) }
                         }
                     }
                 }
                 Section("New from a template") {
                     ForEach(Templates.all, id: \.folder) { template in
-                        row(template.title, template.folder.lastPathComponent, "square.on.square.dashed") { create(template) }
+                        row(ProjectRow(folder: template.folder, title: template.title, example: true)) { create(template) }
                     }
                 }
             }
@@ -61,20 +61,8 @@ struct WelcomeView: View {
         }
     }
 
-    private func row(_ title: String, _ detail: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 18)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
-                }
-                Spacer()
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.vertical, 2)
+    private func row(_ project: ProjectRow, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { project }.buttonStyle(.plain).padding(.vertical, 2)
     }
 
     private func create(_ template: Templates.Template) {

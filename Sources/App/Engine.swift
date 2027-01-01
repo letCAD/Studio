@@ -38,7 +38,8 @@ final class Engine: ObservableObject {
     @Published private(set) var phase = Phase.starting
     @Published private(set) var log: [String] = []  // what c2c printed, for when it fails
     @Published private(set) var state: EngineState?
-    @Published private(set) var report: Report?
+    @Published private(set) var report: Report? { didSet { if report?.draft == false { builds += 1 } } }
+    private(set) var builds = 0  // exact models shown so far, for their picture
     @Published private(set) var meshes: [String: Mesh] = [:]  // by part name, for the report shown
     @Published private(set) var files: [SourceFile] = []
     @Published private(set) var libraryNames = SwiftColors.Names()  // letCAD's names, for the code's colours
