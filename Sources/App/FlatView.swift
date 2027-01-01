@@ -4,6 +4,7 @@ import SwiftUI
 // a 2D sketch in place of the model: its lines with their names, sizes and rules, and what they are in a list beside it
 struct FlatView: View {
     @ObservedObject var flat: FlatTool
+    var below: CGFloat = 0  // the button that brings the left panel back
     static let parts: CGFloat = 352  // room for the list of parts, when that stays
 
     private static let side = Theme.color(0x1d4ed8, 0x7db3ff), free = Theme.color(0xc2410c, 0xfb923c), rule = Theme.color(0x15803d, 0x4ade80), axis = Theme.color(0xa1a1aa, 0x63636b)
@@ -12,7 +13,7 @@ struct FlatView: View {
         if flat.isOpen {
             GeometryReader { all in
                 HStack(spacing: 0) {
-                    if flat.isBeside { Color.clear.frame(width: Self.parts) } else { list.overlay(alignment: .trailing) { Rectangle().fill(Theme.line).frame(width: 1) } }
+                    if flat.isBeside { Color.clear.frame(width: Self.parts) } else { list.padding(.top, below).overlay(alignment: .trailing) { Rectangle().fill(Theme.line).frame(width: 1) } }
                     VStack(spacing: 0) {
                         header
                         GeometryReader { picture($0.size) }.clipped()

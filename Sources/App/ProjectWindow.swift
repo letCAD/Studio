@@ -69,8 +69,10 @@ private struct ModelScreen: View {
 
     var body: some View {
         HSplitView {
-            Sidebar(workspace: workspace, engine: engine, ask: workspace.ask, tests: workspace.tests)
-                .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
+            if workspace.showSide {
+                Sidebar(workspace: workspace, engine: engine, ask: workspace.ask, tests: workspace.tests)
+                    .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
+            }
             Viewport(workspace: workspace, engine: engine, edges: workspace.edges, steps: workspace.steps, ask: workspace.ask, tests: workspace.tests, move: workspace.move, repeater: workspace.repeater, measure: workspace.measure, flat: workspace.flat)
                 .frame(minWidth: 380)
             if workspace.showCode {
@@ -82,7 +84,7 @@ private struct ModelScreen: View {
         .onChange(of: engine.files) { _ in workspace.reportChanged(); workspace.codeChanged() }
         .onChange(of: engine.state?.error != nil && engine.state?.building == nil) { failed in if failed { workspace.buildFailed() } }
         .onChange(of: engine.state?.colors ?? []) { _ in workspace.refreshShared() }
-        .onExitCommand { workspace.flat.isOpen ? workspace.flat.leave() : workspace.ask.suggested != nil ? workspace.ask.hide() : workspace.tests.drawing != nil ? workspace.tests.hideResult() : workspace.steps.shown == nil ? workspace.clearPick() : workspace.steps.leave() }
+        .onExitCommand { workspace.showSettings ? workspace.showSettings = false : workspace.flat.isOpen ? workspace.flat.leave() : workspace.ask.suggested != nil ? workspace.ask.hide() : workspace.tests.drawing != nil ? workspace.tests.hideResult() : workspace.steps.shown == nil ? workspace.clearPick() : workspace.steps.leave() }
         .sheet(item: $workspace.naming) { NameSheet(asked: $0) }
         .toolbar {
             ToolbarItemGroup {
@@ -139,7 +141,7 @@ private struct Viewport: View {
             MoveOverlay(tool: move, offsets: workspace.offsets)
             SketchOverlay(tool: workspace.draw, offsets: workspace.offsets)
             MeasureOverlay(tool: measure, offsets: workspace.offsets, isLate: measure.isLate)
-            FlatView(flat: flat)
+            FlatView(flat: flat, below: workspace.showSide ? 0 : 36)
             if let report = engine.report {
                 VStack {
                     HStack(alignment: .top) {
@@ -167,11 +169,12 @@ private struct Viewport: View {
                     }
                     .padding(.trailing, flat.isOpen ? 0 : 126)  // beside the view cube
                 }
-                .padding(14)
+                .padding(14).padding(.top, workspace.showSide ? 0 : 36)
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)  // a wide one doesn't move the rest
                 if !flat.isOpen { tools(report) }
             }
             Loader(engine: engine)
+            if !workspace.showSide { SideButton(workspace: workspace, engine: engine).padding(10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
         }
         .coordinateSpace(name: NamesOverlay.space)
         .onPreferenceChange(PanelFrames.self) { workspace.names.panels = $0 }
@@ -216,7 +219,7 @@ private struct Viewport: View {
 
     private var overlays: Overlays {
         var o = Overlays()
-        if workspace.showFit, workspace.offsets.isEmpty, steps.shown == nil, let summary = workspace.fitSummary, let fits = engine.report?.clearance?.fits {
+        if workspace.offsets.isEmpty, steps.shown == nil, let summary = workspace.fitSummary, let fits = engine.report?.clearance?.fits {
             o.fits = summary.items.compactMap { item in item.index < fits.count ? (item, fits[item.index]) : nil }
         }
         o.pickedFit = workspace.pickedFit
@@ -507,7 +510,7 @@ struct Message: View {
 // MARK: - sizes
 
 private struct Sidebar: View {
-    enum Side: String { case sizes, tests, ask }
+    enum Side: String { case sizes, files, checks, ask, tests }
 
     @ObservedObject var workspace: Workspace
     @ObservedObject var engine: Engine
@@ -519,47 +522,71 @@ private struct Sidebar: View {
     @State private var constantsOpen = true
 
     var body: some View {
-        let report = engine.report
         VStack(spacing: 0) {
-            FileTree(workspace: workspace)
             Header(workspace: workspace, engine: engine)
-            if ask.page != nil || tests.page != nil { sides }
             Rectangle().fill(Theme.line).frame(height: 1)
-            if side == .ask {
-                ScrollView { AskPanel(ask: ask, engine: engine).padding(.horizontal, 18) }
-            } else if side == .tests {
-                ScrollView { TestPanel(tool: tests, engine: engine).padding(.horizontal, 18) }
-            } else {
-                sizes(report)
+            sides
+            Rectangle().fill(Theme.line).frame(height: 1)
+            VStack(spacing: 0) {
+                switch side {
+                case .sizes: sizes(engine.report)
+                case .files: ScrollView { FileTree(workspace: workspace).padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 18) }
+                case .checks: ScrollView { FitPanel(workspace: workspace, engine: engine).padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 18) }
+                case .ask: ScrollView { AskPanel(ask: ask, engine: engine).padding(.horizontal, 18) }
+                case .tests: ScrollView { TestPanel(tool: tests, engine: engine).padding(.horizontal, 18) }
+                }
             }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .overlay(alignment: .bottom) {
+                if workspace.showSettings {
+                    ZStack(alignment: .bottom) {
+                        Button { workspace.showSettings = false } label: { Color.clear.contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityHidden(true)
+                        Settings(workspace: workspace, names: workspace.names).padding(.horizontal, 18).padding(.bottom, 8)
+                    }
+                }
+            }
+            Footer(workspace: workspace)
         }
         .background(Theme.bg)
-        .onAppear { tests.isShown = side == .tests }
+        .onAppear { tests.isShown = side == .tests; if workspace.folders == nil { workspace.loadFolders() } }
+        .onDisappear { tests.isShown = false }
         .onChange(of: side) { tests.isShown = $0 == .tests }
     }
 
     // the others once the server has answered
-    private var side: Side { chosen == .ask && ask.page == nil || chosen == .tests && tests.page == nil ? .sizes : chosen }
+    private var side: Side { chosen == .ask && ask.page == nil || chosen == .tests && tests.page == nil || chosen == .files && workspace.folders?.top == nil ? .sizes : chosen }
 
+    // one thing at a time; only the chosen icon has its name, and tests sit apart
     private var sides: some View {
-        HStack(spacing: 2) {
-            button(.sizes, "Sizes", "slider.horizontal.3", "Sizes and constants")
-            if tests.page != nil { button(.tests, tests.tests.isEmpty ? "Tests" : "Tests \(tests.tests.count)", "testtube.2", "How far a part bends when it is pressed or pinched") }
-            if ask.page != nil { button(.ask, "Ask", "sparkles", "Describe a part or a change in words") }
+        let fits = workspace.fitSummary?.items.map(\.kind) ?? [], failed = (engine.report?.requirements ?? []).contains { $0.status == "failed" }
+        return HStack(spacing: 2) {
+            button(.sizes, "Sizes", #"<path d="M2 4.5h6.5M12 4.5h2M2 11.5h2M7.5 11.5H14M10.2 6.3a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6zM5.8 13.3a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z"/>"#, "Sizes and constants",
+                   mark: failed ? Self.red : nil, failed ? "a requirement is not met" : nil)
+            if workspace.folders?.top != nil { button(.files, "Files", WebIcon.folder, "Files and other models") }
+            button(.checks, "Fit", #"<path d="M8 14.2A6.2 6.2 0 1 0 8 1.8a6.2 6.2 0 0 0 0 12.4zM5.3 8.2l1.9 1.9 3.6-4"/>"#, "Fit between parts",
+                   mark: fits.contains("overlap") ? Self.red : fits.contains("close") ? Self.orange : nil, fits.contains("overlap") ? "parts overlap" : fits.contains("close") ? "parts are too close" : nil)
+            if ask.page != nil { button(.ask, "Ask", #"<path d="M7 2.2l1.4 3.9 3.9 1.4-3.9 1.4L7 12.8 5.6 8.9 1.7 7.5l3.9-1.4zM12.6 10.6l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z"/>"#, "Describe a part or a change in words") }
+            Spacer(minLength: 0)
+            if tests.page != nil { button(.tests, tests.tests.isEmpty ? "Tests" : "Tests \(tests.tests.count)", #"<path d="M6 1.8h4M6.8 1.8v4.4L2.9 12.6a1.1 1.1 0 0 0 1 1.6h8.2a1.1 1.1 0 0 0 1-1.6L9.2 6.2V1.8M4.7 10h6.6"/>"#, "How far a part bends when it is pressed or pinched") }
         }
-        .padding(2)
-        .background(Theme.muted, in: RoundedRectangle(cornerRadius: 8))
-        .padding(.horizontal, 18).padding(.bottom, 12)
+        .padding(.horizontal, 12).padding(.vertical, 8)
     }
 
-    private func button(_ one: Side, _ title: String, _ symbol: String, _ help: String) -> some View {
+    private static let red = Color(nsColor: nsColor(0xe11d1d)), orange = Color(nsColor: nsColor(0xf97316))
+
+    private func button(_ one: Side, _ title: String, _ icon: String, _ help: String, mark: Color? = nil, _ wrong: String? = nil) -> some View {
         Button { chosen = one } label: {
-            Label(title, systemImage: symbol).font(Theme.small).frame(maxWidth: .infinity, minHeight: 26)
-                .foregroundStyle(side == one ? Theme.text : Theme.dim)
-                .background(side == one ? Theme.bg : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .contentShape(Rectangle())
+            HStack(spacing: 7) {
+                WebIcon(shapes: icon, width: 1.3)
+                if side == one { Text(title).font(.system(size: 13, weight: .medium)).fixedSize() }
+            }
+            .padding(.horizontal, 8).frame(minWidth: 34, minHeight: 32)
+            .foregroundStyle(side == one ? Theme.text : Theme.dim)
+            .background(side == one ? Theme.muted : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(alignment: .topLeading) { if let mark { Circle().fill(mark).frame(width: 7, height: 7).background(Circle().fill(Theme.bg).padding(-2)).offset(x: 20, y: 5) } }
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(help).accessibilityAddTraits(side == one ? .isSelected : [])
+        .buttonStyle(.plain).help(help).accessibilityLabel([title, wrong].compactMap { $0 }.joined(separator: ", ")).accessibilityAddTraits(side == one ? .isSelected : [])
     }
 
     @ViewBuilder private func sizes(_ report: Report?) -> some View {
@@ -581,13 +608,12 @@ private struct Sidebar: View {
                 let menus = workspace.templateMenus
                 ForEach(menus, id: \.owner) { templates($0, several: menus.count > 1) }
                 ForEach(groups((report?.values ?? []).filter { workspace.listed($0.key) }), id: \.name) { group($0) }
-                if let constants = report?.constants, !constants.isEmpty { self.constants(constants) }
+                constants(report?.requirements ?? [], report?.constants ?? [])
             }
             .padding(.horizontal, 18)
             .padding(.top, 4)
             .padding(.bottom, 18)
         }
-        Footer(workspace: workspace, engine: engine, names: workspace.names)
     }
 
     // the named versions in the code, above the sizes they set
@@ -653,23 +679,30 @@ private struct Sidebar: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
-    // the numbers the code keeps in a `let`, after the sliders so that many of them never push those down
-    private func constants(_ constants: [Report.Constant]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    // what the design must meet, then the numbers the code keeps in a `let`, after the sliders so that many of them never push those down
+    @ViewBuilder private func constants(_ requirements: [Report.Requirement], _ constants: [Report.Constant]) -> some View {
+        let failed = requirements.count { $0.status == "failed" }
+        if !requirements.isEmpty || !constants.isEmpty { VStack(alignment: .leading, spacing: 0) {
             Button { constantsOpen.toggle() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.dim)
                         .rotationEffect(.degrees(constantsOpen ? 90 : 0))
                     Text("Constants").font(.system(size: 13, weight: .semibold))
-                    Text("\(constants.count)").font(Theme.small).foregroundStyle(Theme.dim)
+                    Text("\(requirements.count + constants.count)").font(Theme.small).foregroundStyle(Theme.dim)
+                    if failed > 0 { Text("\(failed) not met").font(Theme.small).foregroundStyle(Theme.bad) }
                     Spacer()
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("The numbers your code keeps in a let")
+            .help("What the design must meet, then the other numbers your code keeps in a let")
             if constantsOpen {
                 VStack(spacing: 4) {
+                    ForEach(requirements) { requirement in
+                        RequirementRow(requirement: requirement)
+                            .contentShape(Rectangle())
+                            .onTapGesture { workspace.revealCode(requirement.file, line: requirement.line) }
+                    }
                     ForEach(constants) { constant in
                         HStack {
                             Text(constant.group.isEmpty ? constant.label : "\(constant.group): \(constant.label)").foregroundStyle(Theme.label).lineLimit(1)
@@ -688,7 +721,7 @@ private struct Sidebar: View {
             }
         }
         .padding(.vertical, 12)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) } }
     }
 
     private func sizeRow(_ value: Report.Value) -> some View {
@@ -712,21 +745,37 @@ private struct Sidebar: View {
     }
 }
 
-// the title, how the build is going, and what it found: clashes, requirements, problems
+// the title, how the build is going, and what it found
 private struct Header: View {
     struct Note: Hashable { let text: String; let bad: Bool }
 
     @ObservedObject var workspace: Workspace
     @ObservedObject var engine: Engine
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let report = engine.report
         VStack(alignment: .leading, spacing: 0) {
-            Text(report.map { $0.title.isEmpty ? workspace.name : $0.title } ?? workspace.name)
-                .font(.system(size: 15, weight: .semibold)).padding(.bottom, 6)
+            HStack(alignment: .top, spacing: 10) {
+                Text(report.map { $0.title.isEmpty ? workspace.name : $0.title } ?? workspace.name)
+                    .font(.system(size: 15, weight: .semibold)).padding(.top, 3).frame(maxWidth: .infinity, alignment: .leading)
+                Menu {
+                    Button("New or Example…") { openWindow(id: "welcome") }
+                    Button("Open Folder…") { if let url = Panels.chooseModel() { openWindow(value: url) } }
+                    Section("Recent") { ForEach(Recent.list(), id: \.self) { url in Button(url.lastPathComponent) { openWindow(value: url) } } }
+                } label: {
+                    HStack(spacing: 6) { WebIcon(shapes: WebIcon.folder, width: 1.4).scaleEffect(14 / 18).frame(width: 14); Text("Open") }
+                        .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.text)
+                        .padding(.horizontal, 9).frame(height: 28)
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.input))
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().padding(.top, -2)
+                .help("Open another folder or a recent project")
+                SideButton(workspace: workspace, engine: engine).padding(.top, -4).padding(.leading, -6).padding(.trailing, -8)
+            }
+            .padding(.bottom, 6)
             status
-            if let summary = workspace.fitSummary { fit(summary) }
-            if let requirements = report?.requirements, !requirements.isEmpty { self.requirements(requirements) }
             let messages = (report?.problems ?? []).map { Note(text: $0, bad: true) } + (report?.notes ?? []).map { Note(text: $0, bad: false) }
             if !messages.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -776,6 +825,38 @@ private struct Header: View {
         if report.problems.isEmpty, report.requirements?.contains(where: { $0.status == "unsure" }) == true { return "Quick checks done, a requirement is too close to tell" }
         return report.problems.isEmpty ? "\(report.clearance?.quick == true ? "Quick" : "All") checks passed (\(Int(report.seconds.rounded())) s)" : "Built, but checks failed"
     }
+}
+
+// hides the left panel, and brings it back from the corner of the model, where a dot says that it is building or that something is wrong
+private struct SideButton: View {
+    @ObservedObject var workspace: Workspace
+    @ObservedObject var engine: Engine
+
+    var body: some View {
+        let name = workspace.showSide ? "Hide left panel" : "Show left panel"
+        let bad = engine.state?.error != nil || engine.report?.problems.isEmpty == false
+        Button { workspace.showSide.toggle() } label: {
+            WebIcon(shapes: #"<path d="M3.5 2.5h9a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V4a1.5 1.5 0 0 1 1.5-1.5zM6 2.5v11"/>"#, width: 1.3)
+                .foregroundStyle(Theme.dim).frame(width: 32, height: 32)
+                .overlay(alignment: .topTrailing) {
+                    if !workspace.showSide, bad || engine.state?.building != nil { Circle().fill(bad ? Theme.bad : Theme.tint).frame(width: 7, height: 7).padding(3) }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help("\(name) (⌥⌘L)").accessibilityLabel(name)
+    }
+}
+
+// how near the parts come to each other
+private struct FitPanel: View {
+    @ObservedObject var workspace: Workspace
+    @ObservedObject var engine: Engine
+
+    var body: some View {
+        if let summary = workspace.fitSummary { fit(summary) } else {
+            Text("Nothing to compare: the fit is checked between parts.").font(Theme.small).foregroundStyle(Theme.dim).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
 
     private func fit(_ summary: FitList.Summary) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -797,18 +878,10 @@ private struct Header: View {
                     .background(Theme.bg, in: RoundedRectangle(cornerRadius: 5))
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.input))
                 Text("mm").foregroundStyle(Theme.dim)
-                Toggle("", isOn: $workspace.showFit).toggleStyle(WebSwitch()).help("Show the clashes on the model")
             }
-            if workspace.showFit && !summary.items.isEmpty {
-                ScrollView {
-                    VStack(spacing: 4) { ForEach(summary.items, id: \.index) { fitRow($0) } }
-                }
-                .frame(maxHeight: 180)
-                .fixedSize(horizontal: false, vertical: summary.items.count < 6)
-            }
+            VStack(spacing: 4) { ForEach(summary.items, id: \.index) { fitRow($0) } }
         }
         .font(Theme.small)
-        .padding(.top, 10)
     }
 
     private func fitRow(_ item: FitList.Item) -> some View {
@@ -828,54 +901,67 @@ private struct Header: View {
         .onTapGesture { workspace.pickedFit = picked ? nil : item.index }
         .help(item.title)
     }
-
-    private func requirements(_ requirements: [Report.Requirement]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text("Requirements").fontWeight(.semibold)
-                Text(RequirementText.summary(requirements.map { ($0.status, $0.check) })).foregroundStyle(Theme.dim)
-            }
-            ScrollView {
-                VStack(spacing: 4) {
-                    ForEach(requirements) { requirement in
-                        RequirementRow(requirement: requirement)
-                            .contentShape(Rectangle())
-                            .onTapGesture { workspace.revealCode(requirement.file, line: requirement.line) }
-                    }
-                }
-            }
-            .frame(maxHeight: 220)
-            .fixedSize(horizontal: false, vertical: requirements.count < 6)
-        }
-        .font(Theme.small)
-        .padding(.top, 10)
-    }
 }
 
-// the switches and buttons under the sizes
+// under every side of the panel
 private struct Footer: View {
     @ObservedObject var workspace: Workspace
-    @ObservedObject var engine: Engine
-    @ObservedObject var names: SizeNames
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Toggle("Rebuild after each change", isOn: $workspace.live).toggleStyle(WebSwitch())
-                .help("Off, a change waits for Rebuild")
-            Toggle("Instant preview of sizes and numbers", isOn: Binding(get: { workspace.instant }, set: { workspace.instant = $0; if !$0 { workspace.hideSketch() } }))
-                .toggleStyle(WebSwitch())
-            if names.on, names.hasAdvanced {
-                Toggle("Advanced sizes on the model", isOn: $names.advanced).toggleStyle(WebSwitch())
+        HStack(spacing: 8) {
+            Button("Rebuild") { workspace.rebuild() }.buttonStyle(WebButton(primary: true)).help("Build these sizes again (⌘R)")
+            Button("Reset") { workspace.resetSizes() }.buttonStyle(WebButton()).help("Every size back to the last commit")
+            Button { workspace.showSettings.toggle() } label: {
+                WebIcon(shapes: #"<circle cx="12" cy="12" r="3"/><path d="M10.3 3h3.4l.5 2.7 1.9 1.1 2.6-.9 1.7 2.9-2.1 1.8v2.2l2.1 1.8-1.7 2.9-2.6-.9-1.9 1.1-.5 2.7h-3.4l-.5-2.7-1.9-1.1-2.6.9-1.7-2.9 2.1-1.8v-2.2L3.6 8.8l1.7-2.9 2.6.9 1.9-1.1z"/>"#, width: 1.6, box: 24)
+                    .foregroundStyle(workspace.showSettings ? Theme.text : Theme.dim)
+                    .frame(width: 34, height: 30)
+                    .background(Theme.bg, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.input))
+                    .overlay(alignment: .topTrailing) { if !workspace.live || !workspace.instant { Circle().fill(Color(nsColor: nsColor(0xf97316))).frame(width: 7, height: 7).padding(5) } }  // one of them is off
+                    .contentShape(Rectangle())
             }
-            HStack(spacing: 8) {
-                Button("Rebuild") { workspace.rebuild() }.buttonStyle(WebButton(primary: true)).help("Build these sizes again (⌘R)")
-                Button("Reset") { workspace.resetSizes() }.buttonStyle(WebButton()).help("Every size back to the last commit")
-            }
+            .buttonStyle(.plain).help("Settings").accessibilityLabel("Settings")
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
         .background(Theme.footer)
         .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+}
+
+private struct Settings: View {
+    @ObservedObject var workspace: Workspace
+    @ObservedObject var names: SizeNames
+    @AppStorage("code2cad.theme") private var look = Theme.Look.auto
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle("Rebuild after each change", isOn: $workspace.live).help("Off, a change waits for Rebuild")
+            Toggle("Instant preview of sizes and numbers", isOn: Binding(get: { workspace.instant }, set: { workspace.instant = $0; if !$0 { workspace.hideSketch() } }))
+                .help("Draws the model on the GPU from its LetCAD code while a slider moves or a number in the code changes, before the exact model is built")
+            Toggle("Advanced sizes on the model", isOn: $names.advanced)
+                .help("Names the sizes marked `advanced` in the code on the model too, when Variables is on. They are always in the Sizes panel, under Advanced")
+            HStack {
+                Text("Theme").font(Theme.small).foregroundStyle(Theme.label)
+                Spacer()
+                HStack(spacing: 2) {
+                    ForEach(Theme.Look.allCases, id: \.self) { one in
+                        Button { look = one; Theme.wear(one) } label: {
+                            Text(one.rawValue.capitalized).font(.system(size: 12.5, weight: .medium)).padding(.horizontal, 12).frame(height: 28)
+                                .foregroundStyle(look == one ? Theme.text : Theme.dim)
+                                .background(look == one ? Theme.bg : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityAddTraits(look == one ? .isSelected : [])
+                    }
+                }
+                .padding(2).background(Theme.muted, in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        .toggleStyle(WebSwitch())
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.bg, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
+        .shadow(color: .black.opacity(0.10), radius: 12, y: 6)
     }
 }
 
@@ -1124,41 +1210,10 @@ private struct CodeButton: ButtonStyle {
 // the editor, any other file read-only beside them; uncommitted files are marked as git sees them
 private struct FileTree: View {
     @ObservedObject var workspace: Workspace
-    @AppStorage("code2cad.folders") private var open = true
     @State private var folded: Set<String> = []
 
     var body: some View {
-        if let tree = workspace.folders, let top = tree.top {
-            VStack(alignment: .leading, spacing: 0) {
-                Button { open.toggle() } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
-                        Text(path(tree, top)).lineLimit(1).truncationMode(.head)
-                        Spacer()
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.dim)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 18).padding(.vertical, 8)
-                if open {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) { folder(top, tree, depth: 0) }
-                            .padding(.horizontal, 12).padding(.bottom, 8)
-                    }
-                    .frame(maxHeight: 220)
-                }
-                Rectangle().fill(Theme.line).frame(height: 1)
-            }
-        } else {
-            Color.clear.frame(height: 0).onAppear { workspace.loadFolders() }
-        }
-    }
-
-    private func path(_ tree: FolderTree, _ top: Folder) -> String {
-        let here = tree.current == top.path ? [] : tree.current.dropFirst(top.path.count + 1).split(separator: "/").map(String.init)
-        return ([top.name] + here).joined(separator: " / ")
+        if let tree = workspace.folders, let top = tree.top { VStack(alignment: .leading, spacing: 0) { folder(top, tree, depth: 0) } }
     }
 
     private func folder(_ f: Folder, _ tree: FolderTree, depth: Int) -> AnyView {
@@ -1214,10 +1269,10 @@ private struct FileTree: View {
     @ViewBuilder private func gitMark(_ tree: FolderTree, _ path: String, folder: Bool) -> some View {
         let changes = tree.changes ?? [:]
         if let letter = changes[path] {
-            Text(letter).font(.system(size: 10, weight: .semibold)).foregroundStyle(letter == "D" ? Theme.bad : letter == "M" ? Color.blue : Theme.good)
+            Text(letter).font(.system(size: 10, weight: .semibold)).foregroundStyle(letter == "D" ? Theme.bad : letter == "M" ? Theme.changed : Theme.good)
                 .help(["M": "Changed", "A": "Added", "U": "Not in git yet", "D": "Deleted"][letter] ?? letter)
         } else if folder, changes.keys.contains(where: { $0.hasPrefix(path + "/") }) {
-            Circle().fill(Color.blue).frame(width: 5, height: 5).help("Has uncommitted changes")
+            Circle().fill(Theme.changed).frame(width: 5, height: 5).help("Has uncommitted changes")
         }
     }
 }

@@ -19,6 +19,8 @@ final class Workspace: ObservableObject {
     @Published var hidden: Set<String> = []
     @Published var selected: String?
     @Published var showCode = true
+    @Published var showSide = UserDefaults.standard.object(forKey: "code2cad.side-panel") as? Bool ?? true { didSet { UserDefaults.standard.set(showSide, forKey: "code2cad.side-panel") } }
+    @Published var showSettings = false
     @Published private(set) var resetToken = 0
     @Published private(set) var exporting = false
     @Published var notice: String?
@@ -57,7 +59,6 @@ final class Workspace: ObservableObject {
     @Published var cutFlipped = false
 
     // how near parts come: overlaps and parts nearer than the gap
-    @Published var showFit = true
     @Published var gap: Double?  // the one set here, else the build's
     @Published var pickedFit: Int?  // in the build's list, drawn larger
 

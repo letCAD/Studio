@@ -6,6 +6,7 @@ import SwiftUI
 struct WebIcon: View {
     let shapes: String
     var width = 1.1  // of its lines
+    var box = 16  // it is drawn in
     private static var images: [String: NSImage] = [:]
 
     var body: some View {
@@ -24,7 +25,7 @@ struct WebIcon: View {
     }
 
     private func image(_ shape: String, _ style: String) -> some View {
-        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 16 16'><g stroke-linejoin='round' \(style)>\(shape)</g></svg>"
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 \(box) \(box)'><g stroke-linejoin='round' \(style)>\(shape)</g></svg>"
         let image = Self.images[svg] ?? NSImage(data: Data(svg.utf8)) ?? NSImage()
         Self.images[svg] = image
         return Image(nsImage: image).renderingMode(.template)
@@ -32,6 +33,7 @@ struct WebIcon: View {
 }
 
 extension WebIcon {
+    static let folder = #"<path d="M1.8 12V4a1 1 0 0 1 1-1h3.4l1.6 1.8h5.4a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z"/>"#
     static let explode = WebIcon(shapes: #"<path d="M2.5 6.2V2.5h11v3.7zM2.5 13.5V9.8h11v3.7z"/><path class="slice" d="M2.5 9.8h11v3.7h-11z"/>"#)
     static let cut = WebIcon(shapes: #"<path d="M1.5 4.2 7.2 1 14.5 3.5 14.5 11.8 8.8 15 1.5 12.5z"/><path class="slice" d="M5.2 13.7 10.8 10.5 10.8 2.3 5.2 5.5z"/>"#)
     static let measure = WebIcon(shapes: #"<path class="slice" d="M10.8 1.5 14.5 5.2 5.2 14.5 1.5 10.8z"/><path d="M8.9 3.4l1.5 1.5M6.8 5.5l2.2 2.2M4.7 7.6l1.5 1.5"/>"#)

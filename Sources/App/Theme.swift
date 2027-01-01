@@ -28,6 +28,7 @@ enum Theme {
     static let badSoft = color(0xfef2f2, 0x2a1215)
     static let warn = color(0xc2410c, 0xfb923c)
     static let warnSoft = color(0xfff7ed, 0x2c1a0c)
+    static let changed = color(0xd97706, 0xd97706)  // a file, since the last commit
     static let good = color(0x16a34a, 0x4ade80)
     static let footer = color(0xfafafa, 0x121214)
     static let pink = Color(nsColor: nsColor(0xe5177b))
@@ -40,6 +41,10 @@ enum Theme {
         func mixed(_ end: Double, _ share: Double) -> Int { parts.reduce(0) { $0 << 8 | Int($1 + (end - $1) * min(max(share, 0), 1)) } }
         return color(mixed(0, share * light * 1.5), mixed(255, share * (1 - light) * 1.5))
     }
+
+    // light, dark, or as the computer is set
+    enum Look: String, CaseIterable { case auto, light, dark }
+    @MainActor static func wear(_ look: Look) { NSApp.appearance = look == .auto ? nil : NSAppearance(named: look == .dark ? .darkAqua : .aqua) }
 
     static let font = Font.system(size: 13)
     static let small = Font.system(size: 12.5)
