@@ -103,6 +103,7 @@ final class Workspace: ObservableObject {
     let tests = TestTool()  // how far a part bends
     let steps = StepsTool()  // what a part's code does, and the part as it was after one of them
     private var forward: AnyCancellable?
+    private var written: [String: Double] = [:]  // sizes in the code that the program isn't compiled with yet: one may go back to what that has
     private var writing: Task<Void, Never>?  // slider values going into the code, a moment after they stop changing
     private var queue: Task<Void, Never>?  // the changes to the code made with the sliders, the colours and ⌘Z, one after the other
     private enum Step { case numbers([NumberEdit]), parts(PartsStep), lines(CodeEdit) }
@@ -258,6 +259,7 @@ final class Workspace: ObservableObject {
         }
         if let part = coming, let report = engine?.report, (report.parts + report.references).contains(where: { $0.name == part }) { (selected, coming) = (part, nil) }
         guard let report = engine?.report, !sliding else { return }
+        for value in report.values where value.standard == written[value.key] { written[value.key] = nil }
         let built = Dictionary(report.values.map { ($0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
         if let asked, asked != built { return }
         asked = nil
@@ -351,10 +353,11 @@ final class Workspace: ObservableObject {
 
     private func writeSizes() async {
         guard !sliding, let engine, let report = engine.report else { return }
-        let standard = Dictionary(report.values.map { ($0.key, $0.standard) }, uniquingKeysWith: { a, _ in a })
+        let standard = Dictionary(report.values.map { ($0.key, $0.standard) }, uniquingKeysWith: { a, _ in a }).merging(written) { $1 }
         let edits = SizePlaces.unsaved(values: values, standard: standard, places: places).filter { drafts[$0.file] == nil }
         guard !edits.isEmpty else { return }
-        if await write(edits) { refreshShared() } else { notice = "The sizes could not be written into the code: it changed meanwhile" }
+        let sizes = edits.flatMap { edit in places.filter { ($1.file, $1.line, $1.column) == (edit.file, edit.line, edit.column) }.map { ($0.key, $0.value.value(edit.new)) } }
+        if await write(edits) { sizes.forEach { written[$0] = $1 }; refreshShared() } else { notice = "The sizes could not be written into the code: it changed meanwhile" }
     }
 
     // a constant, `let gap = 1`, with another number: shown while it is pulled on the model, and written

@@ -563,6 +563,18 @@ final class SizeNames: ObservableObject {
         }
     }
 
+    // the slider beside its name, for a variable, as the one in the left panel
+    func slider(_ key: String) -> Report.Value? { workspace?.engine?.report?.values.first { $0.key == key } }
+    func tint(_ key: String) -> Color { workspace?.color(ofSize: key).map { Color(nsColor: nsColor($0)) } ?? Theme.tint }
+    func slide(_ key: String, to value: Double) { workspace?.set(key, value, done: false) }
+
+    // false when it can't be slid now
+    func hold(_ held: Bool) -> Bool {
+        guard let workspace, !held || workspace.savedForNames() else { return false }
+        workspace.slide(held)
+        return true
+    }
+
     // shows its line, where the code is open, and gives what it can be: nothing for a requirement, which is changed in the code on purpose
     enum Choice { case number(Double), list([(name: String, value: Double)], now: Double) }
 
