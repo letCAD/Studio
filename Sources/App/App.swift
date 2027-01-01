@@ -39,21 +39,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-// the window in front's model, for the menus
-struct WorkspaceKey: FocusedValueKey {
-    typealias Value = Workspace
+// The window in front's model, for the menus. macOS 27 only brings an item up to date when its menu is opened: one that was grey
+// at first takes no keys until then, and one with SwiftUI's focused value has the model of before. So what has keys is never
+// grey, and asks here when it's pressed
+@MainActor
+final class Front: ObservableObject {
+    static let shared = Front()
+    @Published private(set) var workspace: Workspace?
+    @Published private(set) var shown = MenuState()
+    fileprivate private(set) weak var teller: NSView?
+
+    fileprivate func tell(_ workspace: Workspace, _ shown: MenuState, from view: NSView) {
+        teller = view
+        if self.workspace !== workspace { self.workspace = workspace }
+        if self.shown != shown { self.shown = shown }
+    }
+
+    fileprivate func forget(_ view: NSView) {
+        if teller === view { (teller, workspace, shown) = (nil, nil, MenuState()) }
+    }
 }
 
-extension FocusedValues {
-    var workspace: Workspace? {
-        get { self[WorkspaceKey.self] }
-        set { self[WorkspaceKey.self] = newValue }
+struct MenuState: Equatable {
+    var unsaved = false, canExport = false, showCode = true, showSide = true
+}
+
+// behind a model's window: tells the menus when it's in front, and what changed
+struct InFront: NSViewRepresentable {
+    let workspace: Workspace, shown: MenuState
+
+    func makeNSView(context: Context) -> Teller { Teller() }
+    func updateNSView(_ view: Teller, context: Context) {
+        (view.workspace, view.shown) = (workspace, shown)
+        Task { view.tell() }  // not while SwiftUI draws
+    }
+
+    final class Teller: NSView {
+        var workspace: Workspace?, shown = MenuState()
+
+        override func viewDidMoveToWindow() {
+            NotificationCenter.default.removeObserver(self)
+            guard window != nil else { return Front.shared.forget(self) }
+            NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSWindow.didBecomeMainNotification, object: nil)
+            Task { tell() }
+        }
+
+        @objc private func moved(_ note: Notification) {
+            note.object as? NSWindow === window ? tell() : Front.shared.forget(self)
+        }
+
+        func tell() {
+            if let workspace, window?.isMainWindow == true || Front.shared.teller === self { Front.shared.tell(workspace, shown, from: self) }  // it may build on behind another app
+        }
     }
 }
 
 struct AppCommands: Commands {
     @Environment(\.openWindow) private var openWindow
-    @FocusedValue(\.workspace) private var workspace
+    @ObservedObject private var front = Front.shared
+    private var workspace: Workspace? { front.workspace }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -67,38 +111,36 @@ struct AppCommands: Commands {
                 }
             }
         }
-        CommandGroup(replacing: .saveItem) {
-            Button("Save") { workspace?.save() }
-                .keyboardShortcut("s")
-                .disabled(workspace?.unsaved != true)
-            Button("Revert File") { workspace?.revert() }
-                .disabled(workspace?.unsaved != true)
-        }
         CommandGroup(replacing: .undoRedo) {
             Button("Undo") { step(back: true) }
                 .keyboardShortcut("z")
             Button("Redo") { step(back: false) }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
         }
+        // not in place of .saveItem: macOS 27 leaves that out of an app without documents
         CommandGroup(replacing: .importExport) {
+            Button("Save") { workspace?.save() }
+                .keyboardShortcut("s")
+            Button("Revert File") { workspace?.revert() }
+                .disabled(!front.shown.unsaved)
+            Divider()
             Menu("Export") {
                 Button("3MF for Printing…") { workspace?.export(.print) }
                 Button("STEP for CAD…") { workspace?.export(.cad) }
                 Button("STL…") { workspace?.export(.stl) }
             }
-            .disabled(workspace?.engine?.report == nil)
+            .disabled(!front.shown.canExport)
             Button("Export All Files…") { workspace?.exportAll() }
                 .keyboardShortcut("e")
-                .disabled(workspace?.engine?.report == nil)
         }
         CommandMenu("Model") {
             Button("Rebuild") { workspace?.rebuild() }
                 .keyboardShortcut("r")
             Button("Fit the Model") { workspace?.resetCamera() }
                 .keyboardShortcut("0")
-            Button(workspace?.showCode == false ? "Show Code" : "Hide Code") { workspace?.showCode.toggle() }
+            Button(front.shown.showCode ? "Hide Code" : "Show Code") { workspace?.showCode.toggle() }
                 .keyboardShortcut("0", modifiers: [.command, .option])
-            Button(workspace?.showSide == false ? "Show Left Panel" : "Hide Left Panel") { workspace?.showSide.toggle() }
+            Button(front.shown.showSide ? "Hide Left Panel" : "Show Left Panel") { workspace?.showSide.toggle() }
                 .keyboardShortcut("l", modifiers: [.command, .option])
             Divider()
             Button("Open in Browser") { workspace?.openInBrowser() }
