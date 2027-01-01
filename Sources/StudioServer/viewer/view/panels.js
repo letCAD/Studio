@@ -1,6 +1,7 @@
 // The panels beside the model: the left one, which shows one thing at a time, and the code, whose edge can be dragged
 import { page } from '../page.js';
 import { $ } from '../helpers.js';
+import { requirements, showsChecks } from '../building/checks.js';
 import { codeShown } from '../code/code-pane.js';
 import { tester } from '../tools.js';
 
@@ -29,10 +30,15 @@ for (const b of document.querySelectorAll('#sides button')) {
 
 // a dot on an icon while something behind it fails, as it may not be the one shown
 export function markChecks() {
-  const kinds = page.fit && page.fitList ? page.fitList.items.filter(i => page.fit.fits[i.index]).map(i => i.kind) : [];
+  sideButton('checks').hidden = !showsChecks();
+  if (!showsChecks() && !$('side-checks').hidden) showSide('sizes');
+  const kinds =
+    showsChecks() && page.fit && page.fitList
+      ? page.fitList.items.filter(i => page.fit.fits[i.index]).map(i => i.kind)
+      : [];
   const bad = kinds.includes('overlap'),
     close = kinds.includes('close'),
-    failed = page.requirements.filter(r => r.status === 'failed').length;
+    failed = requirements().filter(r => r.status === 'failed').length;
   const button = sideButton('checks');
   button.dataset.mark = bad ? 'bad' : close ? 'close' : '';
   button.setAttribute('aria-label', bad ? 'Fit, parts overlap' : close ? 'Fit, parts are too close' : 'Fit');

@@ -361,7 +361,7 @@ private struct ExportMenu: View {
             }
             Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 2)
             row("All files…", "⌘E") { workspace.exportAll() }.disabled(workspace.exporting).opacity(workspace.exporting ? 0.5 : 1)
-            if let note = blocked ?? (engine.report?.problems.isEmpty == false ? "Some checks failed, see the list on the left" : nil) {
+            if let note = blocked ?? (!workspace.problems.isEmpty ? "Some checks failed, see the list on the left" : nil) {
                 Text(note).font(Theme.small).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.vertical, 4)
             }
         }

@@ -4,6 +4,7 @@ import { page } from '../page.js';
 import { $, post } from '../helpers.js';
 import { steppedBack } from '../code/step-back.js';
 import { tester } from '../tools.js';
+import { showsChecks } from './checks.js';
 import { markChecks } from '../view/panels.js';
 import { controls, plane, redraw, scene } from '../view/scene.js';
 
@@ -39,7 +40,7 @@ export function drawFit() {
   }
   $('fit').hidden = !page.fit;
   markChecks();
-  if (!page.fit || !page.fitList) return redraw();
+  if (!page.fit || !page.fitList || !showsChecks()) return redraw();
   if (document.activeElement !== $('gap')) $('gap').value = +page.fitList.gap.toFixed(3);
   $('gap').max = page.fit.reach;
   const list = page.fitList.items.filter(i => page.fit.fits[i.index]).map(i => ({ ...i, f: page.fit.fits[i.index] }));

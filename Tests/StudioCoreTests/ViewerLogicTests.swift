@@ -411,6 +411,7 @@ private let model = """
         let problems = ["requirement case: wall 1 mm: cup 0.8 mm thick", "overlap cup / cap: 12 mm3", "gap cup / cap: 0.1 mm, keep 0.2 mm", "cup / battery touch, keep 0.2 mm", "cup has no volume"]
         #expect(RequirementText.unlisted(problems, hasFits: true) == ["cup has no volume"])
         #expect(RequirementText.unlisted(problems, hasFits: false) == Array(problems.dropFirst()))
+        #expect(RequirementText.unchecked(problems) == ["cup has no volume"])  // with the checks hidden
     }
 }
 

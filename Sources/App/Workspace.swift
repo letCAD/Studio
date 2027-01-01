@@ -76,6 +76,7 @@ final class Workspace: ObservableObject {
     // the instant preview, drawn on the GPU while a slider moves or a number in the code changes, until the draft for it is built
     @Published private(set) var sketch: Sketch?
     private var sketches = 0
+    @Published var checks = UserDefaults.standard.object(forKey: "code2cad.checks") as? Bool ?? true { didSet { UserDefaults.standard.set(checks, forKey: "code2cad.checks") } }
     @Published var instant = true
     private var sketchable = true  // false when the model isn't written with LetCAD, until the code changes
     private var sketching = false, sketchAgain = false, sketchAgainTyped = true
@@ -684,8 +685,12 @@ final class Workspace: ObservableObject {
 
     // MARK: - fit
 
+    // what the checks found, hidden by a switch in the settings: what is wrong with the build, and what it has to meet
+    var problems: [String] { let all = engine?.report?.problems ?? []; return checks ? all : RequirementText.unchecked(all) }
+    var requirements: [Report.Requirement] { (engine?.report?.requirements ?? []).filter { checks || $0.check == nil } }
+
     var fitSummary: FitList.Summary? {
-        guard let clearance = engine?.report?.clearance else { return nil }
+        guard checks, let clearance = engine?.report?.clearance else { return nil }
         return FitList.summary(clearance.fits, gap: gap, buildGap: clearance.gap, reach: clearance.reach)
     }
 

@@ -1,6 +1,7 @@
 // The menu of a part, by a right-click on the model or its row, and the one to add a part
 import { page } from '../page.js';
 import { $, spoken } from '../helpers.js';
+import { problems } from '../building/checks.js';
 import { drawExport, showExport } from '../building/export.js';
 import { besides, crosses } from '../editing/copy.js';
 import { addPart, askToAdd, deletePart, referPart, sayCopied } from '../editing/parts.js';
@@ -68,7 +69,7 @@ export function drawMenu() {
     ? building
       ? 'Ready when the exact model is built'
       : 'Press Rebuild first, this is only a draft'
-    : nameProblem || (report.problems.length ? 'Some checks failed, see the list on the left' : '');
+    : nameProblem || (problems(report).length ? 'Some checks failed, see the list on the left' : '');
 }
 
 $('isolate').onclick = () => {

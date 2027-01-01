@@ -1,7 +1,8 @@
 // Asks the server what it is building, a few times a second, and shows what is new
 import { page } from '../page.js';
 import { $, post } from '../helpers.js';
-import { drawCheck } from './fit.js';
+import { problems, showsChecks, unlisted } from './checks.js';
+import { drawCheck, drawFit } from './fit.js';
 import { drawSteps, loading, offline, showMessages } from './progress.js';
 import { showModel } from './show-model.js';
 import { startCycle, timingReport, timingState } from './timing.js';
@@ -9,6 +10,8 @@ import { markError } from '../code/code-pane.js';
 import { loadCode } from '../code/load-code.js';
 import { sizesOfStep } from '../code/step-back.js';
 import { setColors } from '../model/colours.js';
+import { drawConstants } from '../model/constants.js';
+import { drawRequirements } from '../model/requirements.js';
 import { currentSizes, drawSizes, inputs, makeSizes, setSizes } from '../model/sizes.js';
 import { findChanges } from '../instant-preview/changes.js';
 import { askFlatSketch, hidePreview, preview, previewView } from '../instant-preview/show-preview.js';
@@ -147,7 +150,7 @@ export async function poll() {
     sizeLabels.update();
     const stale = report && report.values.some(v => Number(inputs.get(v.key).number.value) !== v.value);
     const status = $('status');
-    status.className = building ? 'busy' : error || report?.problems.length ? 'bad' : '';
+    status.className = building ? 'busy' : error || problems(report).length ? 'bad' : '';
     const now = step
       ? step.label.replace(/^./, c => c.toLowerCase()) +
         (step.total > 1 ? ` ${Math.min(step.done + 1, step.total)}/${step.total}` : '')
@@ -176,19 +179,19 @@ export async function poll() {
                       ? `Built only ${report.focus.length === 1 ? report.focus[0].replaceAll('_', ' ') : `${report.focus.length} parts`}, no checks (${report.seconds.toFixed(1)} s)`
                       : report.draft
                         ? 'Draft, not checked'
-                        : report.problems.length
+                        : problems(report).length
                           ? 'Built, but checks failed'
-                          : report.requirements?.some(r => r.status === 'unsure')
-                            ? 'Quick checks done, a requirement is too close to tell'
-                            : report.clearance?.quick
-                              ? `Quick checks passed (${report.seconds.toFixed(0)} s)`
-                              : `All checks passed (${report.seconds.toFixed(0)} s)`;
+                          : !showsChecks()
+                            ? `Built (${report.seconds.toFixed(0)} s)`
+                            : report.requirements?.some(r => r.status === 'unsure')
+                              ? 'Quick checks done, a requirement is too close to tell'
+                              : report.clearance?.quick
+                                ? `Quick checks passed (${report.seconds.toFixed(0)} s)`
+                                : `All checks passed (${report.seconds.toFixed(0)} s)`;
     showMessages([
       ...(page.notice ? [['bad', page.notice]] : []),
       ...(error ? [['bad', error]] : []),
-      ...(report?.problems ?? [])
-        .filter(p => !/^requirement /.test(p) && (!report.clearance || !/^(overlap|gap) .*: |touch, keep /.test(p)))
-        .map(p => ['bad', p]),
+      ...unlisted(report).map(p => ['bad', p]),
       ...(report?.notes ?? []).map(n => ['note', n]),
     ]);
   } catch {
@@ -197,3 +200,11 @@ export async function poll() {
   busy = false;
   follow();
 }
+
+$('show-checks').onchange = () => {
+  localStorage.setItem('code2cad.checks', showsChecks() ? 'on' : 'off');
+  drawFit();
+  drawRequirements();
+  drawConstants(page.shown.report?.constants ?? []);
+  poll();
+};
