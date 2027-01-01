@@ -53,15 +53,16 @@ public struct FlatSketch: Decodable, Sendable, Equatable {
     public var notes: [String] = []
     public var solved = true
     public private(set) var step: String?  // the step it is of, when it has no rules
+    public var points: [OutlinePoint] = []  // and its points in the code
     private var says = ""
 
     private enum CodingKeys: CodingKey { case sides, rules, ways, mirror, notes, solved }
 
     // of a step: number n of several when it is another each time it is made
-    public init(sides: [Side], of step: String, file: String, line: Int, isRuled: Bool, n: Int, count: Int, isMore: Bool) {
+    public init(sides: [Side], points: [OutlinePoint] = [], of step: String, file: String, line: Int, isRuled: Bool, n: Int, count: Int, isMore: Bool) {
         self.sides = sides.map { var s = $0; (s.file, s.line) = (file, line); return s }
-        (self.step, says) = (step, isRuled ? "" : "No rules")
-        if !isRuled { notes.append("It has no rules: its points and sizes are given in the code.") }
+        (self.step, self.points, says) = (step, points, isRuled ? "" : "No rules")
+        if !isRuled { notes.append(points.contains(where: \.isPlain) ? "It has no rules: its points are given in the code. Click one to change its numbers." : "It has no rules: its points and sizes are given in the code.") }
         if count > 1 {
             notes.append("It is made several times and isn't always the same. This is \(n > 0 ? "number \(n + 1)" : "the first") of \(count)\(isMore ? " or more" : ""), choose another above.")
         }
@@ -239,6 +240,8 @@ extension FlatSketch {
 private func digits(_ n: Double) -> String { FlatSketch.digits(n) }
 
 extension CodeSteps.Step {
+    public var label: String { "\(file.replacingOccurrences(of: ".swift", with: "")), line \(line): \(starts ? "" : "after ")\(title)" }  // in the menu of the sketches
+
     // the lines, from 1, of the `Outline { rules }` that it is, or that its name stands for. code: of its file
     public func rules(in code: String) -> ClosedRange<Int>? {
         guard name == "Outline" else { return starts ? steps.last?.rules(in: code) : nil }

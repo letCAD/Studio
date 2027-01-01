@@ -189,7 +189,7 @@ private struct Viewport: View {
         ZStack(alignment: .bottomTrailing) {
             ToolBars(workspace: workspace).padding([.top, .trailing], 14).padding(.bottom, 172)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            if !flat.ruled.isEmpty {
+            if flat.isThere {
                 Button { flat.toggle() } label: {
                     HStack(spacing: 7) { WebIcon.flat.scaleEffect(16 / 18); Text("Sketch").font(Theme.font) }
                         .padding(.horizontal, 12).frame(height: 32)
@@ -198,7 +198,7 @@ private struct Viewport: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("See the model’s 2D sketches with their rules")
+                .help("See the model’s 2D sketches")
                 .besideNames()
                 .padding(.trailing, 14).padding(.bottom, 132)
             }

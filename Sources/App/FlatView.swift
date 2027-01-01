@@ -27,12 +27,11 @@ struct FlatView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            if flat.sketches.count > 1 {
-                Picker("Sketch", selection: Binding { flat.chosen } set: { flat.choose($0) }) {
-                    ForEach(flat.sketches.indices, id: \.self) { Text(FlatSketch.label($0, of: flat.sketches)).tag($0) }
-                }
-                .labelsHidden().frame(maxWidth: 280)
-            } else if flat.sketch != nil { Text(FlatSketch.label(0, of: flat.sketches)).font(Theme.font).fontWeight(.semibold).lineLimit(1) }
+            let choices = flat.choices
+            if choices.count > 1 {
+                Picker("Sketch", selection: Binding { flat.choice } set: { flat.choose($0) }) { ForEach(choices, id: \.id) { Text($0.label).tag($0.id) } }
+                    .labelsHidden().frame(maxWidth: 280)
+            } else if let one = choices.first { Text(one.label).font(Theme.font).fontWeight(.semibold).lineLimit(1) }
             if let summary = flat.sketch?.summary {
                 Text(summary.text).font(Theme.small).fontWeight(.medium).fixedSize()
                     .foregroundStyle(summary.kind == .decided ? Self.rule : summary.kind == .broken ? Theme.bad : summary.kind == .plain ? Theme.dim : Self.free)
@@ -82,7 +81,7 @@ struct FlatView: View {
             .overlay(alignment: .top) {
                 if let late = flat.late { Text(late).font(Theme.small).padding(.horizontal, 12).padding(.vertical, 6).background(.regularMaterial, in: Capsule()).padding(.top, 8) }
             }
-            .overlay(alignment: .bottom) { offer.padding(12) }
+            .overlay(alignment: .bottom) { Group { if let n = flat.point { PointFields(flat: flat, n: n).id(n) } else { offer } }.padding(12) }
         } else if let late = flat.late {
             VStack(spacing: 10) { ProgressView().controlSize(.small); Text(late).font(Theme.small).foregroundStyle(Theme.dim) }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -119,6 +118,11 @@ struct FlatView: View {
             let dot = Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6))
             context.fill(dot, with: .color(Theme.bg))
             context.stroke(dot, with: .color(Theme.label), lineWidth: 1.4)
+        }
+        for p in made.points {
+            let isLit = p.isLit || flat.point == p.n, r = isLit ? 6.0 : 4.5, dot = Path(ellipseIn: CGRect(x: p.at.x - r, y: p.at.y - r, width: 2 * r, height: 2 * r)), color = p.isPlain ? Self.side : Theme.dim
+            context.fill(dot, with: .color(isLit ? color : Theme.bg))
+            context.stroke(dot, with: .color(color), lineWidth: 1.8)
         }
         for corner in made.corners {
             let color = color(corner.state).opacity(corner.isQuiet && !corner.isLit ? 0.55 : 1)
@@ -170,6 +174,11 @@ struct FlatView: View {
             VStack(alignment: .leading, spacing: 2) {
                 if let sketch = flat.sketch {
                     ForEach(sketch.notes, id: \.self) { Text($0).font(Theme.small).foregroundStyle(Theme.label).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8) }
+                    if !sketch.points.isEmpty {
+                        title("Points")
+                        ForEach(sketch.points.indices, id: \.self) { point(sketch.points[$0], $0) }
+                        Spacer().frame(height: 10)
+                    }
                     title("Lines and arcs")
                     ForEach(sketch.sides.indices, id: \.self) { side(sketch, $0) }
                     if !sketch.rules.isEmpty {
@@ -191,6 +200,17 @@ struct FlatView: View {
             .onHover { flat.light($0 ? hit : nil) }
             .onTapGesture { flat.click(hit) }
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+    }
+
+    // blue: a number that can be changed here
+    private func point(_ p: OutlinePoint, _ n: Int) -> some View {
+        row(isLit: flat.lit.point == n || flat.point == n, .point(n), HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("\(n + 1)").foregroundStyle(Theme.dim).frame(width: 16, alignment: .leading)
+            p.parts.enumerated().reduce(Text("")) { all, one in
+                all + Text(one.offset == 0 ? "" : one.element.name == "r" ? "  r " : ", ").foregroundColor(Theme.dim) + Text(one.element.text).foregroundColor(one.element.column == nil ? Theme.dim : Self.side)
+            }
+            .monospacedDigit().fixedSize(horizontal: false, vertical: true)
+        })
     }
 
     private func side(_ sketch: FlatSketch, _ i: Int) -> some View {
@@ -236,6 +256,46 @@ private struct SizeField: View {
         .font(Theme.small).padding(5).background(Theme.bg, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line)).shadow(color: .black.opacity(0.2), radius: 6, y: 3)
         .fixedSize()
         .onAppear { text = flat.typedNow; DispatchQueue.main.async { isFocused = true } }
+    }
+}
+
+// the numbers of a point of the code: Return or Tab writes one, and what is worked out is only shown
+private struct PointFields: View {
+    @ObservedObject var flat: FlatTool
+    let n: Int
+    @State private var texts: [Int: String] = [:]
+    @FocusState private var focus: Int?
+
+    var body: some View {
+        if let sketch = flat.sketch, sketch.points.indices.contains(n) {
+            let point = sketch.points[n]
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Text("Point \(n + 1)").fontWeight(.semibold).fixedSize()
+                    ForEach(point.parts.indices, id: \.self) { k in
+                        let part = point.parts[k]
+                        HStack(spacing: 5) {
+                            if !part.name.isEmpty { Text(part.name).foregroundStyle(Theme.dim) }
+                            if part.column == nil { Text(part.text).foregroundStyle(Theme.label).lineLimit(1) } else {
+                                TextField("", text: Binding { texts[k] ?? part.text } set: { texts[k] = $0 }).textFieldStyle(.roundedBorder).frame(width: 62).focused($focus, equals: k)
+                                    .onSubmit { write(k) }.onExitCommand { texts[k] = nil; flat.leave() }.accessibilityLabel(part.name)
+                            }
+                        }
+                    }
+                    Button { flat.leave() } label: { Image(systemName: "xmark").font(.system(size: 10)).frame(width: 22, height: 22).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).help("Close").accessibilityLabel("Close")
+                }
+                if point.parts.contains(where: { $0.column == nil }) { Text("What the code works out is changed there").font(Theme.tiny).foregroundStyle(Theme.dim) }
+            }
+            .font(Theme.small).panel()
+            .onChange(of: focus) { [focus] _ in if let focus { write(focus) } }
+            .onAppear { DispatchQueue.main.async { focus = point.parts.firstIndex { $0.column != nil } } }
+        }
+    }
+
+    private func write(_ k: Int) {
+        if let text = texts[k] { flat.typed(text, part: k) }
+        texts[k] = nil
     }
 }
 

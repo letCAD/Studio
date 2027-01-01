@@ -259,7 +259,7 @@ const icon = kind => {
 };
 
 // ctx: { ask(), version() of the code, read(sketch) which answers with { read } or { problem }, look(file, line), add(code, sides, names) which
-// answers with what went wrong, edit({ size, piece, value, over, anchor(), hold(on) }) }
+// answers with what went wrong, number(edit) writes one and tells whether it did, text(file) as it is saved, edit({ size, piece, value, over, anchor(), hold(on) }) }
 export function drawnSketches(ctx) {
   const panel = document.querySelector('#drawn'),
     button = document.querySelector('#toggle-drawn'),
@@ -272,6 +272,8 @@ export function drawnSketches(ctx) {
     chosen = 0,
     open = false;
   let ruled = [], // those of the model that have rules
+    shapes = [], // the flat shapes in its code, { step, rules }, see shapes in code/steps.js
+    menu = [], // { label, go } for each in the menu
     source; // { step, place, isRuled } while the sketch of a step without them is shown
   let asking = false,
     again = false;
@@ -285,12 +287,13 @@ export function drawnSketches(ctx) {
   const offer = panel.querySelector('.drawn-offer');
   let lit = new Set(),
     litRule; // the sides pointed at, and the rule when it is one
+  let corner, litCorner; // the point of the code whose numbers are open, and the one pointed at, from 0
 
   const label = (s, i) => {
     const at = s.sides[0],
       name = at ? `${at.file.replace('.swift', '')}, line ${at.line}` : `Sketch ${i + 1}`;
     if (s.plain) return `${name}: ${s.title}${sketches.length > 1 ? ` (${i + 1} of ${sketches.length})` : ''}`;
-    const same = sketches.filter(o => o.sides[0]?.file === at?.file && o.sides[0]?.line === at?.line);
+    const same = ruled.filter(o => o.sides[0]?.file === at?.file && o.sides[0]?.line === at?.line);
     return same.length > 1 && at ? `${name} (${same.indexOf(s) + 1} of ${same.length})` : name;
   };
 
@@ -298,15 +301,16 @@ export function drawnSketches(ctx) {
   function toggle(on = !open, beside = false) {
     open = on;
     document.querySelector('main').classList.toggle('sketch-beside', open && beside);
+    if (!open) corner = litCorner = undefined;
     if (!open && source) {
       [source, sketches, chosen, picked] = [undefined, ruled, 0, []];
       late.hidden = true;
     }
-    button.hidden = !open && !ruled.length;
+    button.hidden = !open && !ruled.length && !shapes.length;
     panel.hidden = !open;
     button.setAttribute('aria-pressed', open);
     button.querySelector('span').textContent = open ? '3D model' : 'Sketch';
-    button.title = open ? 'Back to the model' : 'See the model’s 2D sketches with their rules';
+    button.title = open ? 'Back to the model' : 'See the model’s 2D sketches';
     view = undefined;
     if (open) {
       panel.style.setProperty('--under', `${covered()}px`);
@@ -474,6 +478,18 @@ export function drawnSketches(ctx) {
       const [cx, cy] = at(p);
       picture.append(svg('circle', { cx, cy, r: 3 }));
     }
+    (sketch.points ?? []).forEach((p, n) => {
+      if (!p.at) return;
+      const [cx, cy] = at(p.at),
+        isLit = n === corner || n === litCorner,
+        g = svg('g', { class: `point${isPlain(p) ? ' plain' : ''}${isLit ? ' lit' : ''}`, 'data-point': n });
+      g.append(
+        svg('title', {}, `Point ${n + 1}`),
+        svg('circle', { cx, cy, r: 9, class: 'around' }),
+        svg('circle', { cx, cy, r: isLit ? 6 : 4.5 }),
+      );
+      picture.append(g);
+    });
     const inward = (side, along) => side.heading + side.curvature * along + ((area < 0 ? -1 : 1) * Math.PI) / 2;
     const { corners, badges } = symbols(sketch, sides, at, inward);
     picture.append(...corners);
@@ -702,12 +718,18 @@ export function drawnSketches(ctx) {
     return { corners, badges };
   }
 
-  const light = (sides, rule) => {
-    [lit, litRule] = [new Set(sides), rule];
+  const light = (sides, rule, point) => {
+    [lit, litRule, litCorner] = [new Set(sides), rule, point];
     drawPicture();
+    lightPoints();
     for (const row of list.querySelectorAll('.rule'))
       row.classList.toggle('lit', rule !== undefined && +row.dataset.rule === rule);
     for (const row of list.querySelectorAll('.side-row')) row.classList.toggle('lit', lit.has(+row.dataset.sides));
+  };
+  const isPlain = p => p.parts.some(part => part.column !== undefined);
+  const lightPoints = () => {
+    for (const row of list.querySelectorAll('.point-row'))
+      row.classList.toggle('lit', +row.dataset.point === corner || +row.dataset.point === litCorner);
   };
   // what a click on a side's number changes, as `side.name`, or `side.` for a number written in the rule; nothing for a sum of names
   const editOf = i => {
@@ -750,6 +772,9 @@ export function drawnSketches(ctx) {
   // the rules for the sides clicked, over the foot of the drawing
   function drawOffer() {
     const sketch = sketches[chosen];
+    if (corner !== undefined && sketch?.points?.[corner]) return drawCorner(sketch.points[corner]);
+    corner = undefined;
+    delete offer.dataset.of;
     offer.hidden = !picked.length || !sketch;
     if (offer.hidden) return;
     const sides = picked.map(i => sketch.sides[i]),
@@ -805,7 +830,86 @@ export function drawnSketches(ctx) {
       say && element('small', { className: bad ? 'bad' : '', textContent: say }),
     );
   }
+  // the numbers of a point of the code, over the foot of the drawing: Enter or Tab writes one, and what is worked out is only shown
+  function drawCorner(p) {
+    const of = JSON.stringify([source?.place, corner, p.parts.map(part => [part.name, part.column !== undefined])]);
+    offer.hidden = false;
+    if (offer.dataset.of !== of) {
+      offer.dataset.of = of;
+      offer.replaceChildren(
+        element('b', { textContent: `Point ${corner + 1}` }),
+        ...p.parts.map((part, k) =>
+          part.column === undefined
+            ? element('span', {}, part.name && element('i', { textContent: part.name }), element('code', {}))
+            : element('label', {}, element('i', { textContent: part.name }), cornerField(k)),
+        ),
+        element('button', {
+          type: 'button',
+          className: 'close',
+          title: 'Close',
+          ariaLabel: 'Close',
+          textContent: '×',
+          onclick: () => openCorner(),
+        }),
+        ...(p.parts.every(part => part.column !== undefined)
+          ? []
+          : [element('small', { textContent: 'What the code works out is changed there' })]),
+      );
+      offer.querySelector('input')?.select();
+    }
+    offer.querySelectorAll('input, code').forEach((e, k) => {
+      if (e instanceof HTMLInputElement) {
+        if (e !== document.activeElement || e.value === e.dataset.was) e.value = p.parts[k].text;
+        e.dataset.was = p.parts[k].text;
+      } else e.textContent = p.parts[k].text;
+    });
+  }
+  function cornerField(k) {
+    const input = element('input', { inputMode: 'decimal', spellcheck: false });
+    input.onchange = () => {
+      const [n, typed] = [corner, input.value.trim().replace(',', '.')];
+      writing = writing.then(() => writeCorner(n, k, input, typed)); // one after the other, as the first moves the next
+    };
+    input.onkeydown = e => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      input.value = input.dataset.was;
+      openCorner();
+    };
+    return input;
+  }
+  let writing = Promise.resolve();
+  async function writeCorner(n, k, input, typed) {
+    const points = sketches[chosen]?.points,
+      p = points?.[n],
+      part = p?.parts[k];
+    if (!part || typed === part.text) return;
+    const ok = /^-?\d{1,6}(\.\d{1,6})?$/.test(typed) && !(part.name === 'r' && typed.startsWith('-')),
+      text = part.text.includes('.') && !typed.includes('.') ? `${typed}.0` : typed; // else Swift may divide whole numbers
+    const edit = { file: p.file, line: part.line, column: part.column, old: part.text, new: text };
+    if (!ok || !(await ctx.number(edit))) {
+      input.value = part.text;
+      return;
+    }
+    // what is after it on its line has moved
+    part.text = text;
+    for (const other of points.flatMap(o => o.parts))
+      if (other.line === edit.line && other.column > edit.column) other.column += text.length - edit.old.length;
+    draw();
+    follow();
+  }
+  // without one: none is open any more
+  function openCorner(n) {
+    corner = n;
+    drawOffer();
+    drawPicture();
+    lightPoints();
+    const p = sketches[chosen]?.points?.[n];
+    if (p) ctx.look(p.file, p.parts[0].line + 1);
+  }
+
   function pick(i) {
+    if (corner !== undefined) openCorner();
     if (sketches[chosen]?.plain) return; // it has no rules to add to
     refused = undefined;
     picked = i === undefined ? [] : picked.includes(i) ? picked.filter(p => p !== i) : [...picked, i].slice(-2);
@@ -829,8 +933,8 @@ export function drawnSketches(ctx) {
     if (at) ctx.look(at.file, at.line);
   };
 
-  const pointed = (row, sides, rule) => {
-    row.onpointerenter = row.onfocus = () => light(sides, rule);
+  const pointed = (row, sides, rule, point) => {
+    row.onpointerenter = row.onfocus = () => light(sides, rule, point);
     row.onpointerleave = row.onblur = () => light([]);
     return row;
   };
@@ -896,11 +1000,30 @@ export function drawnSketches(ctx) {
       row.dataset.rule = i;
       return element('li', {}, pointed(row, rule.sides, i));
     });
+    const points = (sketch.points ?? []).map((p, n) => {
+      const row = element(
+        'button',
+        { type: 'button', className: 'point-row', title: `Point ${n + 1}`, onclick: () => openCorner(n) },
+        element('small', { textContent: n + 1 }),
+        element(
+          'span',
+          {},
+          ...p.parts.flatMap((part, k) => [
+            k ? (part.name === 'r' ? '  r ' : ', ') : '',
+            element(part.column === undefined ? 'span' : 'i', { textContent: part.text }),
+          ]),
+        ),
+      );
+      row.dataset.point = n;
+      return element('li', {}, pointed(row, [], undefined, n));
+    });
     list.replaceChildren(
       ...sketch.notes.map(note => element('p', { textContent: note })),
+      ...(points.length ? [element('h3', { textContent: 'Points' }), element('ul', {}, ...points)] : []),
       ...(sides.length ? [element('h3', { textContent: 'Lines and arcs' }), element('ul', {}, ...sides)] : []),
       ...(rules.length ? [element('h3', { textContent: 'Rules' }), element('ul', {}, ...rules)] : []),
     );
+    lightPoints();
   }
 
   // Asked again when the code or what the sketch is made of changes, not for another size. Until the answer is there the
@@ -927,11 +1050,12 @@ export function drawnSketches(ctx) {
   function draw() {
     if (!open) return;
     readCode();
-    const labels = sketches.map(label);
+    const now = makeMenu(),
+      labels = menu.map(m => m.label);
     if ([...choice.options].map(o => o.textContent).join('\n') !== labels.join('\n'))
       choice.replaceChildren(...labels.map((name, i) => element('option', { value: i, textContent: name })));
-    choice.value = chosen;
-    choice.disabled = sketches.length < 2;
+    choice.value = now;
+    choice.disabled = menu.length < 2;
     const { state: kind, text } = sketches[chosen] ? summary(sketches[chosen]) : { state: '', text: '' };
     state.className = `drawn-state ${kind}`;
     state.textContent = text;
@@ -955,7 +1079,30 @@ export function drawnSketches(ctx) {
 
   function choose(i) {
     [chosen, view, lit, litRule, picked] = [i, undefined, new Set(), undefined, []];
+    corner = litCorner = undefined;
     draw();
+  }
+
+  // those with rules, and the other flat shapes of the code; gives the place of the one shown
+  function makeMenu() {
+    const beside = document.querySelector('main').classList.contains('sketch-beside'),
+      isShown = ({ step }) => !!source && step.sketch.file === source.place.file && step.sketch.n === source.place.n;
+    const named = ({ step }) =>
+      `${step.file.replace('.swift', '')}, line ${step.line}: ${step.starts ? '' : 'after '}${step.title}`;
+    const shown = !source
+      ? []
+      : sketches.length
+        ? sketches.map((s, i) => ({ label: label(s, i), go: () => choose(i), is: i === chosen }))
+        : [{ label: named(source), go() {}, is: true }];
+    const others = shapes.filter(s => !s.rules || ruledAt(s.rules) < 0);
+    menu = [
+      ...(others.some(isShown) ? [] : shown),
+      ...ruled.map((s, i) => ({ label: label(s, i), go: () => openRuled(i, beside), is: !source && i === chosen })),
+      ...others.flatMap(s =>
+        isShown(s) ? shown : [{ label: named(s), go: () => openStep(s.step, s.rules, beside), is: false }],
+      ),
+    ];
+    return menu.findIndex(m => m.is);
   }
 
   // ---- the sketch of a step in the list
@@ -967,33 +1114,45 @@ export function drawnSketches(ctx) {
   }
 
   // rules: where its `Outline { rules }` is, when it is one
-  async function openStep(step, rules) {
+  async function openStep(step, rules, beside = true) {
     if (rules && ruledAt(rules) < 0) await ctx.ask();
     const i = rules ? ruledAt(rules) : -1;
-    if (i >= 0) {
-      [source, sketches] = [undefined, ruled];
-      late.hidden = true;
-      chosen = i;
-      toggle(true, true);
-      return choose(i);
-    }
+    if (i >= 0) return openRuled(i, beside);
     source = { step, place: step.sketch, isRuled: !!rules };
     [sketches, chosen, view, lit, litRule, picked] = [[], 0, undefined, new Set(), undefined, []];
+    corner = litCorner = undefined;
     late.hidden = true;
-    toggle(true, true);
+    toggle(true, beside);
     follow();
   }
+  function openRuled(i, beside) {
+    [source, sketches] = [undefined, ruled];
+    late.hidden = true;
+    chosen = i;
+    toggle(true, beside);
+    choose(i);
+  }
 
-  const plain = (sides, n, { isMore, sketches: all }) => ({
+  const isMoved = p =>
+    p.parts.some(
+      ({ line, column, text }) =>
+        column !== undefined && !ctx.text(p.file)?.split('\n')[line]?.startsWith(text, column),
+    );
+
+  const plain = (sides, n, { isMore, sketches: all, points = [] }) => ({
     plain: true,
     title: `${source.step.starts ? '' : 'after '}${source.step.title}`,
     says: source.isRuled ? '' : 'No rules',
     sides: sides.map(s => ({ ...s, free: [], file: source.step.file, line: source.step.line })),
+    points: points[n] ?? [],
     rules: [],
     ways: 0,
     solved: true,
     notes: [
-      !source.isRuled && 'It has no rules: its points and sizes are given in the code.',
+      !source.isRuled &&
+        (points[n]?.some(isPlain)
+          ? 'It has no rules: its points are given in the code. Click one to change its numbers.'
+          : 'It has no rules: its points and sizes are given in the code.'),
       all.length > 1 &&
         `It is made several times and isn't always the same. This is ${n ? `number ${n + 1}` : 'the first'} of ${all.length}${isMore ? ' or more' : ''}, choose another above.`,
     ].filter(Boolean),
@@ -1004,6 +1163,7 @@ export function drawnSketches(ctx) {
     again = true;
     if (asking) return;
     asking = true;
+    let tries = 0;
     while (source && again) {
       again = false;
       const mine = source,
@@ -1013,6 +1173,12 @@ export function drawnSketches(ctx) {
       const answer = await ctx.outline(mine.place);
       clearTimeout(slow);
       if (source !== mine) continue;
+      // a number was written since: its points aren't where they were
+      if (answer.points?.flat().some(isMoved) && ++tries < 20) {
+        again = true;
+        await new Promise(r => setTimeout(r, 200));
+        continue;
+      }
       if (answer.problem) {
         if (again) continue;
         if (sketches.length) say(answer.problem);
@@ -1036,8 +1202,11 @@ export function drawnSketches(ctx) {
     late.hidden = false;
   }
 
-  button.onclick = () => toggle();
-  choice.onchange = () => choose(+choice.value);
+  button.onclick = () => {
+    if (!open && !ruled.length && shapes.length) return openStep(shapes[0].step, shapes[0].rules, false);
+    toggle();
+  };
+  choice.onchange = () => menu[+choice.value]?.go();
   panel.querySelector('.drawn-fit').onclick = () => {
     view = undefined;
     drawPicture();
@@ -1048,12 +1217,15 @@ export function drawnSketches(ctx) {
     pointedAt = next;
     frame ??= requestAnimationFrame(() => {
       frame = undefined;
-      const { rule, side } = pointedAt,
+      const { rule, side, corner: at } = pointedAt,
         sides = sketches[chosen]?.rules[rule]?.sides ?? (side === undefined ? [] : [side]);
-      if (litRule !== rule || lit.size !== sides.length || !sides.every(i => lit.has(i))) light(sides, rule);
+      if (litRule !== rule || litCorner !== at || lit.size !== sides.length || !sides.every(i => lit.has(i)))
+        light(sides, rule, at);
     });
   };
   picture.addEventListener('pointerover', e => {
+    const at = e.target.closest('[data-point]')?.dataset.point;
+    if (at !== undefined) return point({ corner: +at });
     const rule = e.target.closest('[data-rule]')?.dataset.rule,
       side = e.target.closest('[data-side]')?.dataset.side;
     point(rule !== undefined ? { rule: +rule } : side !== undefined ? { side: +side } : {});
@@ -1061,7 +1233,8 @@ export function drawnSketches(ctx) {
   picture.addEventListener('pointerleave', () => point({}));
   // pointing redraws the picture, so what is pressed may be another element when it is let go: no `click` then
   const under = e => {
-    const at = e.target.closest('[data-look], [data-side], [data-edit]');
+    const at = e.target.closest('[data-point], [data-look], [data-side], [data-edit]');
+    if (at?.dataset.point !== undefined) return `point ${at.dataset.point}`;
     return (
       at &&
       (at.dataset.edit !== undefined
@@ -1079,9 +1252,10 @@ export function drawnSketches(ctx) {
     const what = pressed && under(e) === pressed ? pressed.split(' ') : undefined;
     pressed = undefined;
     if (!what) {
-      if (!under(e) && picked.length) pick();
+      if (!under(e) && (picked.length || corner !== undefined)) pick();
       return;
     }
+    if (what[0] === 'point') return openCorner(+what[1]);
     if (what[0] === 'edit') return edit(what[1], picture);
     if (what[0] === 'rule') return lookAtRule(+what[1]);
     const side = sketches[chosen]?.sides[what[1]];
@@ -1110,9 +1284,15 @@ export function drawnSketches(ctx) {
     },
     // nothing picked any more; false when nothing was
     unpick() {
-      const any = open && picked.length > 0;
+      const any = open && (picked.length > 0 || corner !== undefined);
       if (any) pick();
       return any;
+    },
+    // the flat shapes of the code, as its steps are read again
+    shapes(all) {
+      shapes = all;
+      button.hidden = !open && !ruled.length && !shapes.length;
+      if (open) draw();
     },
     // the sketches as they are now
     show(all = []) {
@@ -1126,14 +1306,14 @@ export function drawnSketches(ctx) {
       if (!sketches[chosen] || !same(sketches[chosen])) chosen = Math.max(sketches.findIndex(same), 0);
       if (order(before) !== order(sketches[chosen])) picked = [];
       late.hidden = true;
-      button.hidden = !sketches.length;
+      button.hidden = !sketches.length && !shapes.length;
       if (!sketches.length && open) toggle(false);
       draw();
     },
     // the code has changed in a way the running program can't show
     late: say,
     clear() {
-      [source, ruled] = [undefined, []];
+      [source, ruled, shapes] = [undefined, [], []];
       [sketches, chosen, view, picked] = [[], 0, undefined, []];
       button.hidden = true;
       if (open) toggle(false);

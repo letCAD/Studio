@@ -49,6 +49,7 @@ import {
   lookFromSketch,
   readSketch,
   stepSketch,
+  writeFromSketch,
 } from './instant-preview/flat-sketch-edits.js';
 import { drawnSketches } from './instant-preview/flat-sketch.js';
 import { askFlatSketch } from './instant-preview/show-preview.js';
@@ -511,7 +512,10 @@ export const codeSteps = stepping({
   typed: () => Object.fromEntries([...unsavedFiles].map(([file, draft]) => [file, draft.text])),
   text: file => unsavedFiles.get(file)?.text ?? page.code.get(file),
   shown: () => page.shownFile,
-  steps: parts => stepsRead(parts),
+  steps(parts) {
+    stepsRead(parts);
+    flatSketch.shapes(codeSteps.shapes());
+  },
   opened: () => ahead(),
   step: (owner, n) => stepTo(owner, n),
   eye: (owner, n) => turnStep(owner, n),
@@ -560,6 +564,8 @@ export const flatSketch = drawnSketches({
   say: text => sayShortly(text),
   look: (file, line) => lookFromSketch(file, line),
   edit: size => editFromSketch(size),
+  number: edit => writeFromSketch(edit),
+  text: file => page.code.get(file),
   add: (rule, sides, names) => addRule(rule, sides, names),
 });
 

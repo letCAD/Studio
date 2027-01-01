@@ -40,14 +40,15 @@ public struct FlatSketchLayout: Sendable {
 
     public private(set) var grid: [[Q]] = [], axes: [[Q]] = [], gridText = ""
     public private(set) var inside: [[Q]] = [], mirrored: [[Q]] = []
-    public private(set) var lines: [Line] = [], labels: [Label] = [], dots: [Q] = []
+    public private(set) var lines: [Line] = [], labels: [Label] = [], dots: [Q] = [], points: [Point] = []
     public private(set) var corners: [Corner] = [], badges: [Badge] = []
     public let window: Window
+    public struct Point: Sendable { public let n: Int, at: Q, isPlain, isLit: Bool }  // one of the code, isPlain: with numbers to change
 
     // what is pointed at: sides, and the rule when it is one
     public struct Lit: Sendable, Equatable {
-        public var sides: Set<Int> = [], rule: Int?
-        public init(sides: Set<Int> = [], rule: Int? = nil) { (self.sides, self.rule) = (sides, rule) }
+        public var sides: Set<Int> = [], rule, point: Int?
+        public init(sides: Set<Int> = [], rule: Int? = nil, point: Int? = nil) { (self.sides, self.rule, self.point) = (sides, rule, point) }
     }
 
     // It stays still while a slider moves, and is fitted again only when the sketch leaves it or gets small in it
@@ -101,6 +102,7 @@ public struct FlatSketchLayout: Sendable {
         let isLeft = sketch.isPlain || outline.indices.reduce(0) { $0 + SketchShape.cross(outline[$1], outline[($1 + 1) % outline.count]) } >= 0
         func long(_ i: Int) -> Double { sketch.sides[i].isCircle ? 2 * sketch.sides[i].radius * window.scale : SketchShape.far(drawn[i].first!, drawn[i].last!) }
         lines = drawn.indices.map { Line(side: $0, points: drawn[$0], state: sketch.state(of: $0), isLit: lit.sides.contains($0), isPicked: picked.contains($0)) }
+        points = sketch.points.enumerated().compactMap { n, p in p.at.map { Point(n: n, at: at(Q($0[0], $0[1])), isPlain: p.isPlain, isLit: lit.point == n) } }
         dots = drawn.indices.filter { !sketch.sides[$0].isCircle }.map { drawn[$0][0] } + (sketch.mirror == nil ? [] : [drawn.last!.last!])
 
         // MARK: the corners and the places of the badges
@@ -222,8 +224,9 @@ public struct FlatSketchLayout: Sendable {
     // MARK: - what is at a point
 
     // look: a click shows where that rule is written. Lit is what it lights, which a corner without a rule of its own doesn't
-    public enum Hit: Sendable, Equatable { case edit(Edit), look(Int, rule: Int?), side(Int) }
+    public enum Hit: Sendable, Equatable { case edit(Edit), look(Int, rule: Int?), side(Int), point(Int) }
     public func hit(_ p: Q) -> Hit? {
+        if let near = points.map({ ($0.n, SketchShape.far($0.at, p)) }).min(by: { $0.1 < $1.1 }), near.1 < 9 { return .point(near.0) }
         for label in labels { if let edit = label.runs.first(where: { $0.edit != nil && $0.box.holds(p) })?.edit { return .edit(edit) } }
         if let badge = badges.first(where: { $0.box.holds(p) }) { return .look(badge.rule, rule: badge.rule) }
         func away(_ line: [Q]) -> Double { SketchShape.distance(p, line + line.reversed().dropFirst().dropLast()) }

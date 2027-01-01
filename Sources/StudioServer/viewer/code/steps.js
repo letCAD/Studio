@@ -45,6 +45,8 @@ export function stepping(ctx) {
     draw();
   }
 
+  const every = (steps = parts.flatMap(p => p.steps)) => steps.flatMap(s => [s, ...every(s.steps)]);
+
   // the `Outline { rules }` that a step is, or that its name stands for
   function rulesOf(step) {
     const code = ctx.text(step.file) ?? '';
@@ -364,8 +366,20 @@ export function stepping(ctx) {
     draw,
     mark,
     // the step whose sketch that is, as the code has it now
-    sketched: place =>
-      [...byPath.values()].map(({ step }) => step).find(s => s.sketch?.file === place.file && s.sketch.n === place.n),
+    sketched: place => every().find(s => s.sketch?.file === place.file && s.sketch.n === place.n),
+    // the flat shapes drawn in the code of the model, each once, outlines first, with where their `Outline { rules }` is
+    shapes() {
+      const seen = new Set(),
+        isNew = ({ file, n }) => !seen.has(`${file} ${n}`) && seen.add(`${file} ${n}`),
+        found = every().filter(
+          s => s.starts && s.sketch && /^(Outline|Rectangle|Circle|Slot|Arch)\b/.test(s.name) && isNew(s.sketch),
+        ),
+        isOutline = s => s.name.startsWith('Outline');
+      return [...found.filter(isOutline), ...found.filter(s => !isOutline(s))].map(step => ({
+        step,
+        rules: rulesOf(step),
+      }));
+    },
     opened: () => parts.find(p => p.label === open)?.owner,
     // a part was selected: its steps take the place of another's, but don't open by themselves
     part(label) {

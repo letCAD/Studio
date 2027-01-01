@@ -1,11 +1,13 @@
 // What the flat sketch asks the server of its code, and the changes made on it: a rule for the sides picked, and a size clicked
 import { page } from '../page.js';
 import { $, post } from '../helpers.js';
-import { showCode } from '../code/code-pane.js';
+import { drawCode, showCode } from '../code/code-pane.js';
 import { unsavedFiles } from '../code/editor.js';
 import { editPlace } from '../code/number-field.js';
+import { saveNumbers } from '../code/numbers.js';
 import { currentSizes } from '../model/sizes.js';
 import { keepHistory } from '../editing/history.js';
+import { sayShortly } from '../editing/parts.js';
 import { flatSketch } from '../tools.js';
 
 const place = ({ file, line, column }) => (file ? { file, line, column } : null); // an older letCAD doesn't say it for a rule
@@ -59,4 +61,16 @@ export function editFromSketch({ size, piece, value, over, anchor, hold }) {
   if (line === undefined || (at.old && !line.startsWith(at.old, at.column)))
     return lookFromSketch(size.line.file, size.line.line + 1);
   editPlace({ at, name: piece?.name, value, over, anchor, hold, within: $('drawn') });
+}
+
+// a number of a point, typed beside the sketch; tells whether it is written
+export async function writeFromSketch(edit) {
+  if (unsavedFiles.size || page.editing) {
+    sayShortly('Save the code you are typing first');
+    return false;
+  }
+  if (!(await saveNumbers([edit]))) return false;
+  keepHistory([...page.history.undo, [edit]], []);
+  drawCode();
+  return true;
 }
