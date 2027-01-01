@@ -39,6 +39,7 @@ final class Engine: ObservableObject {
     @Published private(set) var log: [String] = []  // what c2c printed, for when it fails
     @Published private(set) var state: EngineState?
     @Published private(set) var report: Report? { didSet { if report?.draft == false { builds += 1 } } }
+    @Published private(set) var timing: BuildTiming?
     private(set) var builds = 0  // exact models shown so far, for their picture
     @Published private(set) var meshes: [String: Mesh] = [:]  // by part name, for the report shown
     @Published private(set) var files: [SourceFile] = []
@@ -169,6 +170,8 @@ final class Engine: ObservableObject {
     private func poll() async {
         guard let state: EngineState = await get("/state") else { return }
         self.state = state
+        let timing = BuildTiming.follow(timing, building: state.building, hasError: state.error != nil, at: Date().timeIntervalSince1970)
+        if timing != self.timing { self.timing = timing }
         if state.code != codeStamp {
             codeStamp = state.code
             if let files: [SourceFile] = await get("/code") { self.files = files }
@@ -176,6 +179,7 @@ final class Engine: ObservableObject {
         guard let report = state.report, let base = state.base else { return }
         guard report.id != shownId else { return }
         shownId = report.id
+        if let timed = report.timed { self.timing?.came(report.draft ? .draft : .exact, timed) }
         let files = (report.parts + report.references).map { ($0.name, $0.file, $0.edges, true) }
             + (report.clearance?.fits ?? []).compactMap { $0.file.map { ("fit:" + $0, $0, nil, false) } }
         var meshes: [String: Mesh] = [:]
@@ -192,6 +196,7 @@ final class Engine: ObservableObject {
         self.fitMeshes = Dictionary(uniqueKeysWithValues: meshes.filter { $0.key.hasPrefix("fit:") }.map { (String($0.key.dropFirst(4)), $0.value) })
         self.meshes = meshes.filter { !$0.key.hasPrefix("fit:") }
         self.report = report
+        if let timed = report.timed { self.timing?.shown(report.draft ? .draft : .exact, timed, at: Date().timeIntervalSince1970) }
     }
 
     // read with StudioCore's Completion, as the server does for the browser
@@ -364,6 +369,7 @@ final class Engine: ObservableObject {
         pending = Task { [weak self] in
             if !now { try? await Task.sleep(nanoseconds: 250_000_000) }
             guard !Task.isCancelled else { return }
+            self?.timing = BuildTiming(start: Date().timeIntervalSince1970)
             await self?.post("/build", values)
         }
     }

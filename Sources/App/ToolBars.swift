@@ -75,6 +75,7 @@ struct ToolBars: View {
     @ObservedObject var measure: MeasureTool
     @ObservedObject var steps: StepsTool
     @State private var exploding = false
+    @State private var sharing = false
     @State private var axis = 0  // of the last cut
     @State private var over: String?
 
@@ -119,7 +120,8 @@ struct ToolBars: View {
                 }
                 .overlay(alignment: .trailing) { if let note = names.note, over == nil { tip(note) } }
                 bar {
-                    button("Export (⌘E)", .export, on: false) { workspace.exportAll() }.disabled(workspace.exporting).opacity(workspace.exporting ? 0.5 : 1)
+                    button("Export", .export, on: false, open: sharing) { sharing.toggle() }
+                        .popover(isPresented: $sharing, arrowEdge: .leading) { if let engine = workspace.engine { ExportMenu(workspace: workspace, engine: engine) { sharing = false } } }
                 }
             }
         }
@@ -304,5 +306,35 @@ struct ViewCube: View {
             context.draw(Text(word).font(.system(size: size, weight: .semibold)).foregroundColor(on ? Theme.accent : Theme.color(0x3f3f46, 0xe4e4e7)),
                          at: CGPoint(x: 0, y: (Double(i) - Double(words.count - 1) / 2) * size * 1.1))
         }
+    }
+}
+
+// the whole model: the printed parts laid out for a slicer, everything where it belongs for CAD, or all the files
+private struct ExportMenu: View {
+    @ObservedObject var workspace: Workspace
+    @ObservedObject var engine: Engine
+    let done: () -> Void
+
+    var body: some View {
+        let blocked = workspace.exportBlocked
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Workspace.Whole.allCases, id: \.self) { kind in
+                row(kind.name, kind.use) { workspace.export(kind) }.disabled(!workspace.canExport(kind)).opacity(workspace.canExport(kind) ? 1 : 0.5)
+            }
+            Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 2)
+            row("All files…", "⌘E") { workspace.exportAll() }.disabled(workspace.exporting).opacity(workspace.exporting ? 0.5 : 1)
+            if let note = blocked ?? (engine.report?.problems.isEmpty == false ? "Some checks failed, see the list on the left" : nil) {
+                Text(note).font(Theme.small).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.vertical, 4)
+            }
+        }
+        .padding(6).frame(width: 200).background(Theme.bg)
+    }
+
+    private func row(_ name: String, _ use: String, _ action: @escaping () -> Void) -> some View {
+        Button { done(); action() } label: {
+            HStack { Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text); Spacer(); Text(use).font(Theme.small).foregroundStyle(Theme.dim) }
+                .padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
