@@ -10,6 +10,7 @@ struct Eye: Equatable {
     let at: SIMD3<Double>
     let zoom: Double  // of the projection: 1 / tan(half the angle seen)
     let size: CGSize
+    let right, up: SIMD3<Double>  // of the screen, in the model
 
     func screen(_ p: SIMD3<Double>) -> CGPoint {
         let v = matrix * SIMD4(p, 1)
@@ -62,7 +63,8 @@ final class SizeNames: ObservableObject {
     @Published var advanced = UserDefaults.standard.bool(forKey: "names.advanced") { didSet { switched("names.advanced", advanced) } }
     @Published private(set) var hasAdvanced = false
 
-    var eye: Eye? { didSet { if eye != oldValue { place(); workspace?.hole.looked(); workspace?.push.looked(); workspace?.move.looked(); workspace?.draw.looked(); workspace?.measure.looked() } } }
+    let compass = Compass()
+    var eye: Eye? { didSet { if eye != oldValue { place(); compass.turn(eye); workspace?.hole.looked(); workspace?.push.looked(); workspace?.move.looked(); workspace?.draw.looked(); workspace?.measure.looked() } } }
     var sees: (P) -> Bool = { _ in true }
     var panels: [CGRect] = [] { didSet { if panels != oldValue { place() } } }  // in front of the model, the names stay clear of them
 
@@ -92,6 +94,13 @@ final class SizeNames: ObservableObject {
     private var seeing: Task<Void, Never>?, laid: Eye?
 
     var on: Bool { variables || constants }
+
+    // which way the camera looks, for the view cube
+    final class Compass: ObservableObject {
+        @Published private(set) var right = SIMD3<Double>(1, 0, 0)
+        @Published private(set) var up = SIMD3<Double>(0, 0, 1)
+        func turn(_ eye: Eye?) { if let eye, eye.right != right || eye.up != up { (right, up) = (eye.right, eye.up) } }
+    }
 
     func follow(_ workspace: Workspace) {
         self.workspace = workspace

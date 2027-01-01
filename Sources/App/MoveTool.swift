@@ -284,7 +284,7 @@ struct MoveBar: View {
                 Spacer(minLength: 0)
                 Button("Done") { tool.stop() }.buttonStyle(WebButton()).fixedSize().help("Esc")
             }
-            .frame(width: 440)
+            .frame(maxWidth: 440)
             .panel()
         }
     }

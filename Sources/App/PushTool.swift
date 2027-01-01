@@ -429,7 +429,7 @@ struct PushBar: View {
                     }
                 }
             }
-            .frame(width: 440)
+            .frame(maxWidth: 440)
             .panel()
         }
     }

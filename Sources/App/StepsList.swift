@@ -123,7 +123,7 @@ struct StepsBar: View {
                     if !shown.isTurned || !shown.atEnd { Button("Back to now") { steps.now() }.buttonStyle(WebButton()).fixedSize().help("Esc") }
                 }
             }
-            .frame(width: 520)
+            .frame(maxWidth: 520)
             .panel()
         }
     }

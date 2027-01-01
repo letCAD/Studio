@@ -595,7 +595,9 @@ struct ModelView: NSViewRepresentable {
             guard let view, let names, let point = view.pointOfView?.presentation, let camera = point.camera, view.bounds.height > 0 else { return }
             let projection = simd_double4x4(camera.projectionTransform(withViewportSize: view.bounds.size))
             let place = simd_double4x4(model.worldTransform).inverse * simd_double4x4(point.worldTransform), at = place.columns.3
-            names.eye = Eye(matrix: projection * place.inverse, at: SIMD3(at.x, at.y, at.z), zoom: projection.columns.1.y, size: view.bounds.size)
+            let x = place.columns.0, y = place.columns.1
+            names.eye = Eye(matrix: projection * place.inverse, at: SIMD3(at.x, at.y, at.z), zoom: projection.columns.1.y, size: view.bounds.size,
+                            right: simd_normalize(SIMD3(x.x, x.y, x.z)), up: simd_normalize(SIMD3(y.x, y.y, y.z)))
         }
 
         // whether nothing is in front of a point of the model

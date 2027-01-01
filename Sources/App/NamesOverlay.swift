@@ -162,43 +162,6 @@ private struct ChangeSize: View {
     }
 }
 
-// which sizes are named, among the tools
-struct NamesSwitches: View {
-    @ObservedObject var names: SizeNames
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text("Names").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.label)
-                Spacer()
-                button("Variables", $names.variables, .variable, "Name the sizes that have a slider on the model")
-                button("Constants", $names.constants, .constant, "Name the numbers your code keeps in a let on the model")
-            }
-            if names.on, names.hasAdvanced {
-                Toggle("Advanced sizes too", isOn: $names.advanced).toggleStyle(WebSwitch())
-            }
-            if let note = names.note { Text(note).font(Theme.tiny).foregroundStyle(Theme.dim) }
-        }
-    }
-
-    private func button(_ title: String, _ on: Binding<Bool>, _ kind: SizeNames.Kind, _ help: String) -> some View {
-        Button { on.wrappedValue.toggle() } label: {
-            HStack(spacing: 5) {
-                Text(kind == .variable ? "x" : "π").font(.system(size: 14, design: .serif).italic())
-                Text(title).font(Theme.small)
-            }
-            .opacity(names.finding.contains(kind) ? 0.5 : 1)  // still looking for some of them
-            .padding(.horizontal, 10)
-            .frame(height: 26)
-            .foregroundStyle(on.wrappedValue ? Theme.accent : Theme.dim)
-            .background(on.wrappedValue ? Theme.accentSoft : Theme.muted, in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(help)
-    }
-}
-
 // where the panels are, for the names to stay clear of them
 struct PanelFrames: PreferenceKey {
     static let defaultValue: [CGRect] = []
