@@ -777,7 +777,7 @@ private struct Header: View {
             }
             .padding(.bottom, 6)
             status
-            let messages = (report?.problems ?? []).map { Note(text: $0, bad: true) } + (report?.notes ?? []).map { Note(text: $0, bad: false) }
+            let messages = RequirementText.unlisted(report?.problems ?? [], hasFits: report?.clearance != nil).map { Note(text: $0, bad: true) } + (report?.notes ?? []).map { Note(text: $0, bad: false) }
             if !messages.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(messages, id: \.self) { note in
