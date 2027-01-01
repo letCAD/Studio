@@ -27,6 +27,11 @@ public enum RequirementText {
         }
     }
 
+    // a build's problems without those shown in a list of their own: the requirements, and the fits once those are measured
+    public static func unlisted(_ problems: [String], hasFits: Bool) -> [String] {
+        problems.filter { $0.range(of: "^requirement ", options: .regularExpression) == nil && (!hasFits || $0.range(of: "^(overlap|gap) .*: |touch, keep ", options: .regularExpression) == nil) }
+    }
+
     // the panel's title line: "2 not met", "1 too close to tell", "all 3 met"
     public static func summary(_ requirements: [(status: String, check: String?)]) -> String {
         let failed = requirements.filter { $0.status == "failed" }.count

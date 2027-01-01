@@ -406,6 +406,12 @@ private let model = """
         #expect(RequirementText.summary([("failed", "gap"), ("unsure", "gap")]) == "1 not met")
         #expect(RequirementText.summary([("met", "gap"), ("met", "wall")]) == "all 2 met")
     }
+
+    @Test func whatHasAListIsNotSaidTwice() {
+        let problems = ["requirement case: wall 1 mm: cup 0.8 mm thick", "overlap cup / cap: 12 mm3", "gap cup / cap: 0.1 mm, keep 0.2 mm", "cup / battery touch, keep 0.2 mm", "cup has no volume"]
+        #expect(RequirementText.unlisted(problems, hasFits: true) == ["cup has no volume"])
+        #expect(RequirementText.unlisted(problems, hasFits: false) == Array(problems.dropFirst()))
+    }
 }
 
 @Suite struct TwistedShaderTests {
