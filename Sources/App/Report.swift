@@ -86,6 +86,9 @@ struct Report: Decodable, Equatable {
     let draft: Bool
     var title = ""
     var seconds = 0.0
+    var started: Double?  // since 1970
+    var steps: [String: Double]?  // seconds each step took
+    var timed: BuildTiming.Build? { started.map { .init(started: $0, seconds: seconds, steps: steps ?? [:]) } }
     var focus: [String]?
     var parts: [Part] = []
     var references: [Part] = []

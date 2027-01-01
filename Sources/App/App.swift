@@ -81,7 +81,13 @@ struct AppCommands: Commands {
                 .keyboardShortcut("z", modifiers: [.command, .shift])
         }
         CommandGroup(replacing: .importExport) {
-            Button("Export 3MF, STL and STEP…") { workspace?.exportAll() }
+            Menu("Export") {
+                Button("3MF for Printing…") { workspace?.export(.print) }
+                Button("STEP for CAD…") { workspace?.export(.cad) }
+                Button("STL…") { workspace?.export(.stl) }
+            }
+            .disabled(workspace?.engine?.report == nil)
+            Button("Export All Files…") { workspace?.exportAll() }
                 .keyboardShortcut("e")
                 .disabled(workspace?.engine?.report == nil)
         }

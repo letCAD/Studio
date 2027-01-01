@@ -157,6 +157,10 @@ private struct Viewport: View {
                     Spacer()
                     Group {
                         Notes(workspace: workspace, engine: engine).besideNames()
+                        // the tools' bars and a test's result are in the same place
+                        if !flat.isOpen, bent == nil, edges.kind == nil, repeater.copies == nil, !workspace.tools.contains(where: \.isOn) {
+                            TimingPanel(engine: engine).besideNames().frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         if ask.suggested != nil { suggestion.besideNames() }
                         HoleBar(tool: workspace.hole).besideNames()
                         PushBar(tool: workspace.push).besideNames()
@@ -959,6 +963,7 @@ private struct Settings: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject var names: SizeNames
     @AppStorage("code2cad.theme") private var look = Theme.Look.auto
+    @AppStorage("code2cad.timing") private var timing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -967,6 +972,7 @@ private struct Settings: View {
                 .help("Draws the model on the GPU from its LetCAD code while a slider moves or a number in the code changes, before the exact model is built")
             Toggle("Advanced sizes on the model", isOn: $names.advanced)
                 .help("Names the sizes marked `advanced` in the code on the model too, when Variables is on. They are always in the Sizes panel, under Advanced")
+            Toggle("Build timing", isOn: $timing).help("How long each step of a build takes, after each change")
             HStack {
                 Text("Theme").font(Theme.small).foregroundStyle(Theme.label)
                 Spacer()

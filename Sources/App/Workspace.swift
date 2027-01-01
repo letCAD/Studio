@@ -23,6 +23,11 @@ final class Workspace: ObservableObject {
     @Published var showSettings = false
     @Published private(set) var resetToken = 0
     @Published private(set) var exporting = false
+    var askTarget: (String) -> URL? = { name in  // where to save it
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        return panel.runModal() == .OK ? panel.url : nil
+    }
     @Published var notice: String?
 
     // worked out with StudioCore from the report and the code, as the server does for the browser page
@@ -1044,12 +1049,37 @@ final class Workspace: ObservableObject {
         guard let engine, let base = engine.state?.base, let url = engine.url, engine.report?.draft == false else { return }
         // stl/x.stl is step/x.step and 3mf/x.3mf
         let file = "\(kind)/" + String(part.file.dropFirst("stl/".count).dropLast(".stl".count)) + ".\(kind)"
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "\(part.name).\(kind)"
-        guard panel.runModal() == .OK, let target = panel.url else { return }
+        save(url.appendingPathComponent(base + file), as: "\(part.name).\(kind)", kind.uppercased())
+    }
+
+    // the whole model in one file, as the browser's Export
+    enum Whole: String, CaseIterable {
+        case print = "plate.3mf", cad = "assembly.step", stl = "plate.stl"
+        var name: String { self == .print ? "3MF" : self == .cad ? "STEP" : "STL" }
+        var use: String { self == .print ? "for printing" : self == .cad ? "for CAD" : "" }
+    }
+
+    // why there is no exact model of everything to export now
+    var exportBlocked: String? {
+        guard let engine, let report = engine.report else { return "Ready when the exact model is built" }
+        let building = engine.state?.building
+        if !report.draft, report.focus == nil, building != "code", building != "draft" { return nil }
+        return building != nil ? "Ready when the exact model is built" : report.focus != nil ? "Show all parts first" : "Press Rebuild first, this is only a draft"
+    }
+    func canExport(_ kind: Whole) -> Bool { exportBlocked == nil && (kind == .cad || engine?.report?.parts.isEmpty == false) }
+
+    func export(_ kind: Whole) {
+        guard canExport(kind), let engine, let base = engine.state?.base, let url = engine.url, let report = engine.report else { return }
+        let title = (report.title.isEmpty ? name : report.title).replacingOccurrences(of: "[/\\\\:]", with: "-", options: .regularExpression)
+        save(url.appendingPathComponent(base + kind.rawValue), as: title + "." + kind.rawValue.split(separator: ".")[1], kind.name)
+    }
+
+    // fetched first, so that what is saved is the model that was shown
+    private func save(_ file: URL, as name: String, _ kind: String) {
         Task {
-            guard let (data, response) = try? await URLSession.shared.data(from: url.appendingPathComponent(base + file)),
-                  (response as? HTTPURLResponse)?.statusCode == 200 else { notice = "Could not export \(part.name)"; return }
+            guard let (data, response) = try? await URLSession.shared.data(from: file) else { notice = "Can't export, the builder isn't running"; return }
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { notice = "The \(kind) file isn't made yet, try again in a moment"; return }
+            guard let target = askTarget(name) else { return }
             do { try data.write(to: target, options: .atomic) } catch { notice = "Could not write \(target.path): \(error.localizedDescription)" }
         }
     }
