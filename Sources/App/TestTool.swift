@@ -137,9 +137,9 @@ final class TestTool: ObservableObject, ModelTool {
         guard let page else { return [] }
         let now = material(of: part)
         return [
-            PartAction(title: now.map { "Made of \($0.name == "Custom" ? "\(SimulationWords.digits($0.stiffness)) MPa" : $0.name)" } ?? "Made of",
+            PartAction(title: now.map { "Made of \($0.name == "Custom" ? "\(SimulationWords.digits($0.stiffness)) MPa" : $0.name)" } ?? "Made of", icon: WebIcon.material,
                        inside: page.presets.map { preset in PartAction(title: preset.name) { self.make(part, of: preset) } } + [PartAction(title: "Other…") { self.makeOwn(part) }]),
-            PartAction(title: "Test How Far It Bends") { self.add(part) },
+            PartAction(title: "Test How Far It Bends", icon: WebIcon.flask) { self.add(part) },
             .divider(3),
         ]
     }

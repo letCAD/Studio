@@ -398,8 +398,8 @@ private struct AddMenu: View {
 
     var body: some View {
         Menu {
-            Button("Cube…") { workspace.askToAdd(.cube) }
-            Button("Cylinder…") { workspace.askToAdd(.cylinder) }
+            MenuButton("Cube…", WebIcon.cube) { workspace.askToAdd(.cube) }
+            MenuButton("Cylinder…", WebIcon.cylinder) { workspace.askToAdd(.cylinder) }
         } label: {
             Image(systemName: "plus").font(.system(size: 12, weight: .medium))
         }
@@ -1273,9 +1273,9 @@ private struct FileTree: View {
             }
             .help(f.model ? (current ? "The model shown" : "Double-click to open this model") : f.path)
             .contextMenu {
-                if f.model && !current { Button("Open This Model") { workspace.switchModel(f) } }
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f.path)]) }
-                Button("Copy Path") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(f.path, forType: .string) }
+                if f.model && !current { MenuButton("Open This Model", WebIcon.cube) { workspace.switchModel(f) } }
+                MenuButton("Show in Finder", WebIcon.folder) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f.path)]) }
+                MenuButton("Copy Path", WebIcon.copy) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(f.path, forType: .string) }
             }
             if !closed {
                 ForEach(f.children, id: \.path) { folder($0, tree, depth: depth + 1, pictures: pictures) }
@@ -1298,8 +1298,8 @@ private struct FileTree: View {
         .contentShape(Rectangle())
         .onTapGesture { workspace.openFromTree(path, in: f) }
         .contextMenu {
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
-            Button("Copy Path") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(path, forType: .string) }
+            MenuButton("Show in Finder", WebIcon.folder) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+            MenuButton("Copy Path", WebIcon.copy) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(path, forType: .string) }
         }
     }
 

@@ -76,11 +76,11 @@ private struct StepRow: View {
         .accessibilityAddTraits(.isButton)
         .contextMenu {
             if let moves {
-                Button("Try It Earlier") { steps.tryMove(n, to: place - 1) }.disabled(place <= moves[0])
-                Button("Try It Later") { steps.tryMove(n, to: place + 1) }.disabled(place >= moves[1])
+                MenuButton("Try It Earlier", WebIcon.up) { steps.tryMove(n, to: place - 1) }.disabled(place <= moves[0])
+                MenuButton("Try It Later", WebIcon.down) { steps.tryMove(n, to: place + 1) }.disabled(place >= moves[1])
             }
-            if step.switches, isOwn { Button(off ? "Show With This Step" : "Show Without This Step") { steps.turn(n) } }
-            if step.removes, isOwn { Button("Remove From the Code") { steps.remove(n) } }
+            if step.switches, isOwn { MenuButton(off ? "Show With This Step" : "Show Without This Step", WebIcon.eye) { steps.turn(n) } }
+            if step.removes, isOwn { MenuButton("Remove From the Code", WebIcon.bin) { steps.remove(n) } }
         }
     }
 
