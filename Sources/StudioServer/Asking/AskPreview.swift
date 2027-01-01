@@ -30,13 +30,19 @@ final class AskPreview: @unchecked Sendable {
                 guard mine == turn else { return }
                 switch made {
                 case .failure(let error): fail("\(error)")
-                case .success(let project):
-                    start("/bin/sh", StudioLibrary(code2cad).compiling(project.runnerName, of: project), in: project.root, log: "compile") { [self] ended, text in
-                        guard ended else { return fail(text.split(separator: "\n").first { $0.contains("error: ") }.map(String.init) ?? "It could not be compiled") }
-                        build(project)
-                    }
+                case .success(let project): compile(project)
                 }
             }
+        }
+    }
+
+    // again: after the library was of another Swift
+    private func compile(_ project: Project, again: Bool = false) {
+        let library = StudioLibrary(code2cad)
+        start("/bin/sh", library.compiling(project.runnerName, of: project), in: project.root, log: "compile") { [self] ended, text in
+            if !ended, !again, library.isOfAnotherSwift(text) { return compile(project, again: true) }
+            guard ended else { return fail(text.split(separator: "\n").first { $0.contains("error: ") }.map(String.init) ?? "It could not be compiled") }
+            build(project)
         }
     }
 

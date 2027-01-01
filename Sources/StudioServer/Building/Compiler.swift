@@ -39,7 +39,8 @@ final class Compiler: @unchecked Sendable {
     // MARK: - the model's own program
 
     // urgent: a build waits for it. done: what is wrong with the code, or nothing; not called when another compile takes its place
-    func compile(urgent: Bool, _ done: @escaping @Sendable (String?) -> Void) throws {
+    // again: after the library was of another Swift, which is only tried once
+    func compile(urgent: Bool, again: Bool = false, _ done: @escaping @Sendable (String?) -> Void) throws {
         stop()
         process = nil
         compiles += 1
@@ -56,7 +57,10 @@ final class Compiler: @unchecked Sendable {
                 guard ended === self.process else { return }
                 self.process = nil
                 progress.log = nil
-                guard ended.terminationStatus == 0 else { return done(Self.firstError(text)) }
+                guard ended.terminationStatus == 0 else {
+                    if !again, StudioLibrary(programs.code2cad).isOfAnotherSwift(text), (try? compile(urgent: urgent, again: true, done)) != nil { return }
+                    return done(Self.firstError(text))
+                }
                 progress.seconds = Date().timeIntervalSince(progress.started)
                 programs.take(source)
                 kept?.keep(for: project, code2cad: programs.code2cad)

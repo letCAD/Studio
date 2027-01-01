@@ -20,6 +20,16 @@ enum Paths {
                       URL(fileURLWithPath: "/usr/local/bin/c2c")]
         return places.compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
+
+    // for c2c, which runs swift and git: an app opened from Finder has a short PATH. The Swift that built this app comes
+    // first, see `make app`, as another one would build what all projects share again
+    static var environment: [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        environment["CODE2CAD_HOME"] = environment["CODE2CAD_HOME"] ?? home.path
+        let folders = [Bundle.main.object(forInfoDictionaryKey: "StudioSwift") as? String, environment["PATH"], "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"]
+        environment["PATH"] = folders.compactMap { $0 }.joined(separator: ":")
+        return environment
+    }
 }
 
 // Runs c2c's viewer server for one model, without a browser, and talks to it with the same JSON the browser viewer uses.
@@ -72,11 +82,7 @@ final class Engine: ObservableObject {
         let process = Process()
         process.executableURL = command
         process.arguments = ["view", project.path, "\(Self.freePort())", "--no-open"]
-        var environment = ProcessInfo.processInfo.environment
-        environment["CODE2CAD_HOME"] = environment["CODE2CAD_HOME"] ?? Paths.home.path
-        // an app opened from Finder has a short PATH, and c2c runs swift and git
-        environment["PATH"] = (environment["PATH"].map { $0 + ":" } ?? "") + "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
-        process.environment = environment
+        process.environment = Paths.environment
         process.currentDirectoryURL = project
         let pipe = Pipe()
         process.standardOutput = pipe

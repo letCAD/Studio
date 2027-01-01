@@ -122,6 +122,13 @@ final class Builder: @unchecked Sendable {
         if !waiting { start(.draft) }  // else it starts once the code is compiled
     }
 
+    // Rebuild, or a slider. The last good program builds the sizes at once, and code that didn't compile is tried again
+    // meanwhile: what was wrong may not have been in it
+    func buildAgain(_ values: [String: Double]) {
+        build(values)
+        if codeError != nil, !compiler.isCompiling { compile() }
+    }
+
     // the parts the next builds make, nil for all; the whole model is built again only if a focused build replaced it
     func show(only parts: Set<String>?) {
         let before = focus
@@ -211,7 +218,9 @@ final class Builder: @unchecked Sendable {
             return
         }
         previewer?.stop(live: false)  // the next preview asks the new program
-        guard waiting else { return }
+        let failedBefore = codeError != nil
+        codeError = nil
+        guard waiting || failedBefore else { return }
         waiting = false
         build(values)
     }
