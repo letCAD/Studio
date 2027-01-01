@@ -119,7 +119,8 @@ The app that `make launcher` puts in `~/Applications`, which opens the browser, 
 
 - Open a project with ⌘O, from Open Recent (shared with `letcad`'s start page), or by dropping its folder on a window. A folder that holds several models offers a list.
 - File → New from Template (⌘N) copies one of the examples as a new project.
-- Sizes as sliders, menus and switches on the left, with a draft while you drag and the exact model after, the requirements above them with ✓ or ✗, and advanced sizes folded away. Parts with their colours, to hide, show alone, or export one as 3MF, STL or STEP.
+- The left panel is the browser's: **Sizes**, **Files**, **Fit**, **Ask** and **Tests**, one at a time, with a dot on an icon when something in it is wrong. ⌥⌘L hides it. The gear under it has the settings: rebuild after each change, instant preview, and light or dark.
+- Sizes as sliders, menus and switches, with a draft while you drag and the exact model after, the requirements under them with ✓ or ✗, and advanced sizes folded away. Parts with their colours, to hide, show alone, or export one as 3MF, STL or STEP.
 - Right-click a part, on the model or in the list, to rename, duplicate, mirror or delete it, or to use it as reference only. ⌫ deletes the selected one. **+** in the list adds a cube or a cylinder.
 - The tools are the browser's icons, down the right side: point at one for its name. Under them the view cube turns with the model: click a face, an edge or a corner to look from there, and the house to go back.
 - **Explode**, among the tools, or the key E, shows the parts apart: a tap lets them glide apart or back together, and holding E while you scroll sets how far, as in the browser.
@@ -131,8 +132,8 @@ The app that `make launcher` puts in `~/Applications`, which opens the browser, 
 - **Move**, beside it, or the key M: drag a part along the side you take it by, or click it for arrows that move it one way. As in the browser, it stops against, in line with or in the middle of other parts, and at round numbers; hold ⌥ to move it freely. **Repeat…** in the right-click menu draws copies in four corners, a row or around the middle before it writes them.
 - **Measure**, among the tools, or the key I: click a corner, an edge or a face for its length, diameter or area, and a second one for how far the two are apart; hold ⌥ for any point on a surface. As in the browser, the numbers follow the sliders, and are those of the parts put together while they are shown apart.
 - The **Sketch** button above the view cube, when a model has sketches drawn by rules, or a click on a flat step, shows the sketch in place of the model, with its rules, and takes sizes and new rules as in the browser, see [2D sketches](#2d-sketches).
-- **Tests**, above the sizes, says how far a part bends when it is pressed or pinched, and draws it bent, see [Tests](#tests). What a part is made of is in its right-click menu.
-- **Ask**, above the sizes, makes a part or a change you describe in words, and shows it before it's in your code, see [Ask](#ask).
+- **Tests**, in the left panel, says how far a part bends when it is pressed or pinched, and draws it bent, see [Tests](#tests). What a part is made of is in its right-click menu.
+- **Ask**, in the left panel, makes a part or a change you describe in words, and shows it before it's in your code, see [Ask](#ask).
 - ⌘Z takes back any of these, a slider, a template or a colour, and ⇧⌘Z does it again. While you type in the code it undoes the typing first.
 - The model's code on the right, with Xcode's colours for Swift, ⌘S to save and rebuild, ⌘/ to comment, ⌘[ ⌘] to indent, and completion with Esc or ⌃Space.
 - ⌘E exports every part as 3MF, STL and STEP, all the printed ones as `plate.3mf`, and the whole model as `assembly.step`, with the checks (`letcad build` with the sizes shown), ⌘R rebuilds, ⌘0 fits the model, ⇧⌘B opens the same model in the browser, ⇧⌘X in Xcode.
@@ -374,7 +375,7 @@ targets: [
 
 ## Tests
 
-How far does a part give when something presses or pinches it, and does it reach what is inside? Right-click a part and choose "Test how far it bends", or open Tests: the flask above the left panel in the browser viewer, or **Tests** above the sizes in the Mac app.
+How far does a part give when something presses or pinches it, and does it reach what is inside? Right-click a part and choose "Test how far it bends", or open Tests: the flask in the left panel.
 
 A new test asks for the part and what happens to it, then only for what that needs. Once it can run it is one line, such as "Cup, pinched at 100 N": click it to change it. What has a default is under **Options**, whose line says what you changed there.
 
@@ -420,7 +421,7 @@ Both go in `~/Library/Application Support/code2CAD/tools`, about 160 MB, or on L
 
 ## Ask
 
-The sparkle icon in the browser viewer, or **Ask** above the sizes in the Mac app, takes a part or a change in your own words, such as "a key cover for a 26 mm key" or "make the walls thicker", and an AI model writes the letCAD code. In a new project the part takes the place of the box it starts with; otherwise your parts stay.
+The sparkle icon in the browser viewer, also in the Mac app, takes a part or a change in your own words, such as "a key cover for a 26 mm key" or "make the walls thicker", and an AI model writes the letCAD code. In a new project the part takes the place of the box it starts with; otherwise your parts stay.
 
 Choose xAI, OpenAI, Anthropic, Google Gemini or OpenRouter and paste your own API key. "Another address" takes any service with OpenAI's chat completions, also one on your computer such as Ollama. The model's name can be changed, as providers replace them often.
 

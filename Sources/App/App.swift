@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `swift run` starts it as a plain process: make it a real app, with a Dock icon and menus
         NSApp.setActivationPolicy(.regular)
         if Bundle.main.bundleIdentifier == nil { NSApp.applicationIconImage = NSImage(contentsOfFile: #filePath.replacing("App/App.swift", with: "Launcher/icon.icns")) }
+        Theme.wear(UserDefaults.standard.string(forKey: "code2cad.theme").flatMap(Theme.Look.init) ?? .auto)
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -91,6 +92,8 @@ struct AppCommands: Commands {
                 .keyboardShortcut("0")
             Button(workspace?.showCode == false ? "Show Code" : "Hide Code") { workspace?.showCode.toggle() }
                 .keyboardShortcut("0", modifiers: [.command, .option])
+            Button(workspace?.showSide == false ? "Show Left Panel" : "Hide Left Panel") { workspace?.showSide.toggle() }
+                .keyboardShortcut("l", modifiers: [.command, .option])
             Divider()
             Button("Open in Browser") { workspace?.openInBrowser() }
                 .keyboardShortcut("b", modifiers: [.command, .shift])
