@@ -445,8 +445,13 @@ struct SketchBar: View {
     @ObservedObject var tool: SketchTool
     @FocusState private var isSizing: Bool
 
-    private static let pens: [(SketchPen.Tool, String, String)] = [(.select, "Select (V)", "cursorarrow"), (.line, "Line (L)", "line.diagonal"), (.arc, "Arc (A)", "point.topleft.down.curvedto.point.bottomright.up"),
-                                                                  (.rectangle, "Rectangle (R)", "rectangle"), (.circle, "Circle (C)", "circle")]
+    private static let pens: [(SketchPen.Tool, String, WebIcon)] = [
+        (.select, "Select (V)", WebIcon(shapes: #"<path d="M4 2.5 12.5 8 8.6 9 6.6 12.8z"/>"#)),
+        (.line, "Line (L)", WebIcon(shapes: #"<path d="M3.5 12.5 12.5 3.5"/><circle cx="3" cy="13" r="1.3"/><circle cx="13" cy="3" r="1.3"/>"#)),
+        (.arc, "Arc (A)", WebIcon(shapes: #"<path d="M3 11.7A8.7 8.7 0 0 1 11.7 3"/><circle cx="3" cy="13" r="1.3"/><circle cx="13" cy="3" r="1.3"/>"#)),
+        (.rectangle, "Rectangle (R)", WebIcon(shapes: #"<path d="M2.5 4h11v8h-11z"/>"#)),
+        (.circle, "Circle (C)", WebIcon(shapes: #"<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r=".6"/>"#)),
+    ]
 
     var body: some View {
         if tool.isOn {
@@ -474,7 +479,7 @@ struct SketchBar: View {
                 }
             }
             .disabled(tool.busy)
-            .frame(width: 440)
+            .frame(maxWidth: 440)
             .panel()
             .onChange(of: tool.isRaised) { isSizing = $0 }
         }
@@ -484,9 +489,9 @@ struct SketchBar: View {
         HStack(spacing: 2) {
             ForEach(Self.pens, id: \.0) { pen, name, icon in
                 Button { tool.choose(pen) } label: {
-                    Image(systemName: icon).font(.system(size: 13)).frame(width: 30, height: 24)
-                        .foregroundStyle(tool.pen.tool == pen ? Theme.accent : Theme.dim)
-                        .background(tool.pen.tool == pen ? Theme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
+                    icon.frame(width: 38, height: 28)
+                        .foregroundStyle(tool.pen.tool == pen ? Theme.text : Theme.dim)
+                        .background(tool.pen.tool == pen ? Theme.bg : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).help(name).accessibilityLabel(name)
             }

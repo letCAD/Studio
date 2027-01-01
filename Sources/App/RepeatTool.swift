@@ -133,7 +133,7 @@ struct RepeatBar: View {
                 }
             }
             .disabled(tool.busy)
-            .frame(width: 440)
+            .frame(maxWidth: 440)
             .panel()
         }
     }

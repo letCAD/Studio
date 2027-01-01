@@ -86,9 +86,6 @@ private struct ModelScreen: View {
         .sheet(item: $workspace.naming) { NameSheet(asked: $0) }
         .toolbar {
             ToolbarItemGroup {
-                Button { workspace.exportAll() } label: { Label("Export", systemImage: "square.and.arrow.up") }
-                    .help("Export every part as 3MF, STL and STEP, all of them on one plate as 3MF, and the whole model as one assembly STEP (⌘E)")
-                    .disabled(workspace.exporting)
                 Button { workspace.openInBrowser() } label: { Label("Browser", systemImage: "safari") }
                     .help("Open this model in the browser viewer too")
                     .disabled(engine.url == nil)
@@ -147,31 +144,59 @@ private struct Viewport: View {
                 VStack {
                     HStack(alignment: .top) {
                         if flat.isOpen, !flat.isBeside { EmptyView() } else if bent != nil { TestCard(tool: tests) } else {
-                            LayersPanel(workspace: workspace, report: report, steps: steps).besideNames()
-                                .disabled(ask.suggested != nil).opacity(ask.suggested == nil ? 1 : 0.4)  // they are the model's own
+                            VStack(alignment: .leading, spacing: 8) {
+                                LayersPanel(workspace: workspace, report: report, steps: steps).besideNames()
+                                    .disabled(ask.suggested != nil).opacity(ask.suggested == nil ? 1 : 0.4)  // they are the model's own
+                                EdgeBar(tool: edges).besideNames()
+                            }
                         }
                         Spacer(minLength: 12)
-                        if !flat.isOpen { ToolsPanel(workspace: workspace, names: workspace.names, report: report, flat: flat).besideNames() }
                     }
                     Spacer()
-                    Notes(workspace: workspace, engine: engine).besideNames()
-                    if ask.suggested != nil { suggestion.besideNames() }
-                    EdgeBar(tool: edges).besideNames()
-                    HoleBar(tool: workspace.hole).besideNames()
-                    PushBar(tool: workspace.push).besideNames()
-                    MoveBar(tool: move).besideNames()
-                    SketchBar(tool: workspace.draw).besideNames()
-                    RepeatBar(tool: repeater).besideNames()
-                    TestBar(tool: tests).besideNames()
-                    MeasureBar(tool: measure, isLate: measure.isLate).besideNames()
-                    StepsBar(steps: steps, several: report.layers.filter { layer in report.parts.contains { $0.layer == layer.label } }.count > 1).besideNames()
+                    Group {
+                        Notes(workspace: workspace, engine: engine).besideNames()
+                        if ask.suggested != nil { suggestion.besideNames() }
+                        HoleBar(tool: workspace.hole).besideNames()
+                        PushBar(tool: workspace.push).besideNames()
+                        MoveBar(tool: move).besideNames()
+                        SketchBar(tool: workspace.draw).besideNames()
+                        RepeatBar(tool: repeater).besideNames()
+                        TestBar(tool: tests).besideNames()
+                        MeasureBar(tool: measure, isLate: measure.isLate).besideNames()
+                        StepsBar(steps: steps, several: report.layers.filter { layer in report.parts.contains { $0.layer == layer.label } }.count > 1).besideNames()
+                    }
+                    .padding(.trailing, flat.isOpen ? 0 : 126)  // beside the view cube
                 }
                 .padding(14)
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)  // a wide one doesn't move the rest
+                if !flat.isOpen { tools(report) }
             }
             Loader(engine: engine)
         }
         .coordinateSpace(name: NamesOverlay.space)
         .onPreferenceChange(PanelFrames.self) { workspace.names.panels = $0 }
+    }
+
+    // down the right side, and the view cube under them
+    private func tools(_ report: Report) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            ToolBars(workspace: workspace).padding([.top, .trailing], 14).padding(.bottom, 172)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            if !flat.ruled.isEmpty {
+                Button { flat.toggle() } label: {
+                    HStack(spacing: 7) { WebIcon.flat.scaleEffect(16 / 18); Text("Sketch").font(Theme.font) }
+                        .padding(.horizontal, 12).frame(height: 32)
+                        .background(.regularMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Theme.line))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("See the model’s 2D sketches with their rules")
+                .besideNames()
+                .padding(.trailing, 14).padding(.bottom, 132)
+            }
+            ViewCube(workspace: workspace, views: report.views ?? [], compass: workspace.names.compass).besideNames().padding(10)
+        }
     }
 
     private var suggestion: some View {
@@ -260,7 +285,7 @@ private struct LayersPanel: View {
             .padding(.top, 8)
             .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1).padding(.horizontal, -14) }
         }
-        .frame(width: 304, alignment: .leading)
+        .frame(width: 270, alignment: .leading)
         .panel()
     }
 
@@ -324,7 +349,7 @@ private struct LayersPanel: View {
             .buttonStyle(.plain)
             .help(alone ? "Show all" : "Show \(layer.label) alone: changes build only it, without the checks")
             WebSlider(value: Binding(get: { 1 - (workspace.layerClear[layer.label] ?? 0) }, set: { workspace.layerClear[layer.label] = 1 - $0 }), range: 0...1)
-                .frame(width: 64)
+                .frame(width: 48)
                 .help("Opacity")
         }
         .opacity(off || aside ? 0.4 : 1)
@@ -397,88 +422,6 @@ private struct Swatch: View {
         } else {
             square
         }
-    }
-}
-
-// explode, the section cut, the named views and the code, as the browser's tools panel
-private struct ToolsPanel: View {
-    @ObservedObject var workspace: Workspace
-    @ObservedObject var names: SizeNames
-    let report: Report
-    @ObservedObject var flat: FlatTool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if report.parts.count + report.references.count > 1 {
-                HStack(spacing: 10) {
-                    Text("Explode").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.label)
-                    WebSlider(value: Binding { workspace.explode } set: { workspace.exploder.set($0) }, range: 0...1).help("How far apart the parts are. Or tap E, or hold it and scroll")
-                }
-            }
-            HStack {
-                Text("Cut").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.label)
-                Spacer()
-                HStack(spacing: 2) {
-                    segment(nil, "cube", "No cut")
-                    segment(0, "square.split.2x1", "Cut across X (again: the other side)")
-                    segment(1, "rectangle.split.2x1", "Cut across Y (again: the other side)")
-                    segment(2, "square.split.1x2", "Cut across Z (again: the other side)")
-                }
-                .padding(2)
-                .background(Theme.muted, in: RoundedRectangle(cornerRadius: 8))
-            }
-            if workspace.cutAxis != nil {
-                WebSlider(value: $workspace.cutAt, range: 0...1)
-            }
-            NamesSwitches(names: names)
-            ShapeButtons(edges: workspace.edges, hole: workspace.hole, push: workspace.push, move: workspace.move, draw: workspace.draw, steps: workspace.steps)
-            let views = report.views ?? []
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Button { workspace.resetCamera() } label: { Image(systemName: "house") }.buttonStyle(WebButton(height: 28)).frame(width: 36)
-                        .help("Back to \(views.first?.label ?? "the first view") (⌘0)")
-                    ForEach(0..<Self.faces.count, id: \.self) { i in
-                        Button(Self.faces[i].0) { workspace.lookFrom(Self.faces[i].1) }.buttonStyle(WebButton(height: 28))
-                    }
-                }
-                if views.count > 1 {
-                    HStack(spacing: 6) {
-                        ForEach(views.dropFirst(), id: \.label) { view in
-                            Button(view.label) { workspace.lookFrom(view.direction) }.buttonStyle(WebButton(height: 28))
-                        }
-                    }
-                }
-            }
-            .padding(.top, 10)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
-            HStack(spacing: 6) {
-                MeasureButton(tool: workspace.measure)
-                if !flat.ruled.isEmpty {
-                    Button("2D sketch") { flat.toggle() }.buttonStyle(WebButton(height: 30)).help("See the model’s 2D sketches with their rules")
-                }
-            }
-            Button(workspace.showCode ? "Hide code" : "Show code") { workspace.showCode.toggle() }
-                .buttonStyle(WebButton(height: 30))
-        }
-        .frame(width: 292)
-        .panel()
-    }
-
-    // the view cube's faces, in the model's directions, Z up
-    static let faces: [(String, [Double])] = [("Top", [0, -0.0001, 1]), ("Front", [0, -1, 0]), ("Right", [1, 0, 0])]
-
-    private func segment(_ axis: Int?, _ symbol: String, _ help: String) -> some View {
-        let on = workspace.cutAxis == axis
-        return Button {
-            if on, axis != nil { workspace.cutFlipped.toggle() } else { workspace.cutAxis = axis }  // the chosen cut again shows the other side
-        } label: {
-            Image(systemName: symbol).font(.system(size: 13)).frame(width: 36, height: 26)
-                .foregroundStyle(on ? Theme.text : Theme.dim)
-                .background(on ? Theme.bg : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .shadow(color: on ? .black.opacity(0.12) : .clear, radius: 1, y: 1)
-        }
-        .buttonStyle(.plain)
-        .help(help)
     }
 }
 
@@ -644,7 +587,7 @@ private struct Sidebar: View {
             .padding(.top, 4)
             .padding(.bottom, 18)
         }
-        Footer(workspace: workspace, engine: engine)
+        Footer(workspace: workspace, engine: engine, names: workspace.names)
     }
 
     // the named versions in the code, above the sizes they set
@@ -913,6 +856,7 @@ private struct Header: View {
 private struct Footer: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject var engine: Engine
+    @ObservedObject var names: SizeNames
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -920,6 +864,9 @@ private struct Footer: View {
                 .help("Off, a change waits for Rebuild")
             Toggle("Instant preview of sizes and numbers", isOn: Binding(get: { workspace.instant }, set: { workspace.instant = $0; if !$0 { workspace.hideSketch() } }))
                 .toggleStyle(WebSwitch())
+            if names.on, names.hasAdvanced {
+                Toggle("Advanced sizes on the model", isOn: $names.advanced).toggleStyle(WebSwitch())
+            }
             HStack(spacing: 8) {
                 Button("Rebuild") { workspace.rebuild() }.buttonStyle(WebButton(primary: true)).help("Build these sizes again (⌘R)")
                 Button("Reset") { workspace.resetSizes() }.buttonStyle(WebButton()).help("Every size back to the last commit")
@@ -1140,12 +1087,6 @@ private struct CodePane: View {
             } else {
                 Text("No code yet").foregroundStyle(Color(nsColor: Theme.Code.dim)).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Text("Type in the code as in Xcode: completion with Esc, ⌘/ to comment, ⌘[ ⌘] to indent. With the caret in a .fillet or .chamfer, ⌥-click an edge or a face of the model to write the rule that takes it, ⇧⌥-click to add more. Hover the eye beside a size to see in pink what it changes.")
-                .font(.system(size: 12))
-                .foregroundStyle(Color(nsColor: Theme.Code.dim))
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .top) { Rectangle().fill(Color(nsColor: Theme.Code.line)).frame(height: 1) }
         }
         .background(Color(nsColor: Theme.Code.bg))
         .environment(\.colorScheme, .dark)

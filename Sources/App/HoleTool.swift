@@ -275,7 +275,7 @@ struct HoleBar: View {
                         .disabled(!tool.ready).opacity(tool.ready ? 1 : 0.5)
                 }
             }
-            .frame(width: 440)
+            .frame(maxWidth: 440)
             .panel()
         }
     }

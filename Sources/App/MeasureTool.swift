@@ -201,7 +201,7 @@ struct MeasureBar: View {
                         VStack(alignment: .leading, spacing: 4) {
                             (Text(said.what.isEmpty ? "" : said.what + "  ").font(Theme.small) + Text(said.text).font(.system(size: 14, weight: .semibold).monospacedDigit())).textSelection(.enabled)
                             if !said.rows.isEmpty || tool.isApart {
-                                HStack(spacing: 14) {
+                                let rows = Group {
                                     ForEach(Array(said.rows.enumerated()), id: \.offset) { _, row in
                                         HStack(spacing: 5) {
                                             if !row.name.isEmpty { Text(row.name).foregroundStyle(Theme.dim) }
@@ -210,6 +210,7 @@ struct MeasureBar: View {
                                     }
                                     if tool.isApart { Text("with the parts together").foregroundStyle(Theme.dim) }
                                 }
+                                ViewThatFits(in: .horizontal) { HStack(spacing: 14) { rows }; VStack(alignment: .leading, spacing: 4) { rows } }
                                 .font(Theme.small)
                             }
                         }
@@ -218,20 +219,12 @@ struct MeasureBar: View {
                             .font(Theme.small).foregroundStyle(tool.isLost ? Theme.bad : Theme.text)
                     }
                 }
-                .fixedSize().opacity(isLate ? 0.45 : 1)
+                .fixedSize(horizontal: false, vertical: true).opacity(isLate ? 0.45 : 1)
                 Spacer(minLength: 0)
                 Button("Done") { tool.stop() }.buttonStyle(WebButton()).fixedSize().help("Esc")
             }
-            .frame(minWidth: 440).fixedSize()
+            .frame(maxWidth: 440)
             .panel()
         }
-    }
-}
-
-struct MeasureButton: View {
-    @ObservedObject var tool: MeasureTool
-
-    var body: some View {
-        Button { tool.toggle() } label: { Label("Measure", systemImage: "ruler") }.buttonStyle(WebButton(primary: tool.isOn)).help("Measure (I)")
     }
 }

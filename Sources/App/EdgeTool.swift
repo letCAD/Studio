@@ -236,7 +236,7 @@ final class EdgeTool: ObservableObject, ModelTool {
     }
 }
 
-// what is selected, how large, and Apply: along the bottom of the model while the tool is on
+// what is selected, how large, and Apply: under the layers while the tool is on, as in the browser
 struct EdgeBar: View {
     @ObservedObject var tool: EdgeTool
 
@@ -244,49 +244,30 @@ struct EdgeBar: View {
         if let kind = tool.kind {
             VStack(alignment: .leading, spacing: 10) {
                 Text(tool.text).font(Theme.small).foregroundStyle(tool.isBad ? Theme.bad : Theme.text).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
-                    Button(kind.byFace ? "Closed inside" : "Whole part") { tool.whole() }.buttonStyle(WebButton()).fixedSize()
-                        .help(kind.byFace ? "No open side: the room inside can only be seen by cutting the view, and a printer may need to put supports in it" : "Or double-click the part")
+                Button(kind.byFace ? "Closed inside" : "Whole part") { tool.whole() }.buttonStyle(WebButton())
+                    .help(kind.byFace ? "No open side: the room inside can only be seen by cutting the view, and a printer may need to put supports in it" : "Or double-click the part")
+                HStack(spacing: 6) {
                     Text(kind.byFace ? "Wall" : "Size").font(Theme.small).foregroundStyle(Theme.label)
+                    Spacer()
                     TextField("", value: $tool.size, format: .number.precision(.fractionLength(0...3)))
-                        .textFieldStyle(.roundedBorder).frame(width: 58).onSubmit(apply)
+                        .textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).frame(width: 70).onSubmit(apply)
                         .accessibilityLabel(kind.byFace ? "Wall thickness in mm" : "Size in mm")
                     Text("mm").font(Theme.small).foregroundStyle(Theme.dim)
-                    Toggle("Variable", isOn: $tool.named).toggleStyle(.checkbox).font(Theme.small)
-                        .help("Gives the size a name and a slider, such as var chamfer = 1. Without it the number is written in the call")
-                    Spacer(minLength: 0)
-                    Button("Cancel") { tool.start(nil) }.buttonStyle(WebButton()).fixedSize().help("Esc")
-                    Button(kind.title, action: apply).buttonStyle(WebButton(primary: true)).fixedSize().help("Return")
-                        .disabled(tool.part == nil || tool.busy).opacity(tool.part == nil || tool.busy ? 0.5 : 1)
                 }
+                HStack {
+                    Text("Variable").font(Theme.small).foregroundStyle(Theme.label)
+                    Spacer()
+                    Toggle("Variable", isOn: $tool.named).toggleStyle(.checkbox).labelsHidden()
+                }
+                .help("Gives the size a name and a slider, such as var chamfer = 1. Without it the number is written in the call")
+                Button("Apply", action: apply).buttonStyle(WebButton(primary: true)).help("Return")
+                    .disabled(tool.part == nil || tool.busy).opacity(tool.part == nil || tool.busy ? 0.5 : 1)
+                Button("Cancel") { tool.start(nil) }.buttonStyle(WebButton()).help("Esc")
             }
-            .frame(width: 500)
+            .frame(width: 168)
             .panel()
         }
     }
 
     private func apply() { Task { await tool.apply() } }
-}
-
-// as the browser's: a square with a corner cut or rounded off, or its inside gone
-struct ShapeIcon: View {
-    let kind: EdgeTool.Kind
-
-    var body: some View {
-        GeometryReader { g in
-            Path { path in
-                switch kind {
-                case .chamfer: path.addLines([(2, 14), (2, 2), (8.5, 2), (14, 7.5), (14, 14)].map { CGPoint(x: $0.0, y: $0.1) })
-                case .fillet:
-                    path.addLines([CGPoint(x: 2, y: 14), CGPoint(x: 2, y: 2), CGPoint(x: 7, y: 2)])
-                    path.addArc(center: CGPoint(x: 7, y: 9), radius: 7, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
-                    path.addLine(to: CGPoint(x: 14, y: 14))
-                case .hollow: path.addLines([(2, 2), (2, 14), (14, 14), (14, 2), (11, 2), (11, 11), (5, 11), (5, 2)].map { CGPoint(x: $0.0, y: $0.1) })
-                }
-                path.closeSubpath()
-            }
-            .applying(CGAffineTransform(scaleX: g.size.width / 16, y: g.size.height / 16))
-            .stroke(lineWidth: 1.2)
-        }
-    }
 }
