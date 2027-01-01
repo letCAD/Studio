@@ -386,7 +386,7 @@ struct PushOverlay: View {
                 drawn.head.fill(orange)
             }
             .allowsHitTesting(false)
-            Color.clear
+            Rectangle().fill(.clear)
                 .contentShape(drawn.grip)
                 .onContinuousHover(coordinateSpace: .named(NamesOverlay.space)) { hover in
                     if case .active(let at) = hover, tool.chosen != nil, drawn.grip.contains(at) { NSCursor.resizeUpDown.set() } else { NSCursor.arrow.set() }

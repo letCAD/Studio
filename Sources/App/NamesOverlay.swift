@@ -64,7 +64,7 @@ struct NamesOverlay: View {
 
     private func grip(_ key: String, _ arrow: SizeNames.Arrow) -> some View {
         let reach = Path { $0.addLines([arrow.from, arrow.to]) }.strokedPath(StrokeStyle(lineWidth: 20, lineCap: .round))
-        return Color.clear
+        return Rectangle().fill(.clear)  // not Color.clear: that goes under the window's toolbar too, and is taken as far off as that is high
             .contentShape(reach)
             .onContinuousHover(coordinateSpace: .named(Self.space)) { hover in
                 if case .active(let at) = hover, reach.contains(at) {
