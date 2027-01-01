@@ -8,6 +8,13 @@ LAUNCHER = $(APPLICATIONS)/letCAD Studio.app
 # the Mac app has the same name: one that was dragged there isn't the launcher, and stays
 MAC_APP = $(LAUNCHER)/Contents/MacOS/code2CADApp
 
+# $(call same-swift,app): the app is told where this Swift is. With another one, such as Xcode's beside swift.org's, the first
+# project opened would build OpenCascade and the viewer again. Homebrew's is a stand-in for while it installs
+SWIFT = $(shell command -v swift)
+define same-swift
+	case "$(SWIFT)" in */Homebrew/shims/*) ;; *) plutil -insert StudioSwift -string "$(dir $(SWIFT))" "$(1)/Contents/Info.plist" ;; esac
+endef
+
 .PHONY: install publish-examples playground example-pictures uninstall launcher launcher-app app simulation-tools gmsh-tool calculix-tool
 
 install:
@@ -82,6 +89,7 @@ launcher-app:
 	rm -rf "$(LAUNCHER)"
 	mkdir -p "$(LAUNCHER)/Contents/MacOS" "$(LAUNCHER)/Contents/Resources"
 	cp Sources/Launcher/Info.plist "$(LAUNCHER)/Contents/Info.plist"
+	$(call same-swift,$(LAUNCHER))
 	cp Sources/Launcher/icon.icns "$(LAUNCHER)/Contents/Resources/"
 	cp .build/release/StudioLauncher "$(LAUNCHER)/Contents/MacOS/"
 	codesign --force --sign - "$(LAUNCHER)"
@@ -92,9 +100,11 @@ endif
 app:
 	swift build --configuration release --product c2c
 	swift build --configuration release --product code2CADApp
+	.build/release/c2c prepare
 	rm -rf "$(APP)" .build/code2CAD.app  # its first name
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	cp Sources/App/Info.plist "$(APP)/Contents/Info.plist"
+	$(call same-swift,$(APP))
 	cp Sources/Launcher/icon.icns "$(APP)/Contents/Resources/"
 	cp .build/release/code2CADApp "$(APP)/Contents/MacOS/"
 	codesign --force --sign - "$(APP)"

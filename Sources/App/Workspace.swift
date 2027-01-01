@@ -1036,10 +1036,7 @@ final class Workspace: ObservableObject {
         let process = Process()
         process.executableURL = command
         process.arguments = arguments
-        var environment = ProcessInfo.processInfo.environment
-        environment["CODE2CAD_HOME"] = environment["CODE2CAD_HOME"] ?? Paths.home.path
-        environment["PATH"] = (environment["PATH"].map { $0 + ":" } ?? "") + "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
-        process.environment = environment
+        process.environment = Paths.environment
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe

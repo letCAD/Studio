@@ -146,7 +146,7 @@ final class StepBuilder: @unchecked Sendable {
         return (made, code)
     }
 
-    private func compile(_ project: Project, _ code: SizeCode, _ turn: Int, _ move: StepMove.Asked?, _ noEyes: String?) {
+    private func compile(_ project: Project, _ code: SizeCode, _ turn: Int, _ move: StepMove.Asked?, _ noEyes: String?, again: Bool = false) {
         made = nil  // it is written over
         forget()
         let log = folder.appendingPathComponent("steps-compile.txt"), process = Process()
@@ -159,7 +159,9 @@ final class StepBuilder: @unchecked Sendable {
             let well = ended.terminationStatus == 0
             queue.async { [self] in
                 guard compiling?.turn == turn else { return }
-                let problem = well ? nil : Compiler.firstError((try? String(contentsOf: log, encoding: .utf8)) ?? "")
+                let said = well ? "" : (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+                if !again, StudioLibrary(code2cad).isOfAnotherSwift(said) { return compile(project, code, turn, move, noEyes, again: true) }
+                let problem = well ? nil : Compiler.firstError(said)
                 // the code itself may be fine
                 if let problem, noEyes == nil { return start(turn, move, noEyes: problem) }
                 if well { made = (code, project, noEyes) }
