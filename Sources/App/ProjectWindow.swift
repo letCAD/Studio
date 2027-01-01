@@ -22,7 +22,7 @@ struct ProjectWindow: View {
                 ProgressView("Reading the package…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(minWidth: 900, minHeight: 560)
+        .frame(minWidth: Theme.isGlass && workspace.showSide && workspace.showCode ? 1080 : 900, minHeight: 560)
         .navigationTitle(workspace.name)
         .navigationSubtitle(workspace.unsaved ? "Edited" : "")
         .focusedSceneValue(\.workspace, workspace)
@@ -66,20 +66,12 @@ private struct ChooseModel: View {
 private struct ModelScreen: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject var engine: Engine
+    @AppStorage("code2cad.side-width") private var width = 340.0
+    @AppStorage("code2cad.code-width") private var codeWidth = 0.0  // 0 is as the browser's, a third of the window
+    @State private var pulled: Double?  // how wide the panel was when its edge was taken
 
     var body: some View {
-        HSplitView {
-            if workspace.showSide {
-                Sidebar(workspace: workspace, engine: engine, ask: workspace.ask, tests: workspace.tests)
-                    .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
-            }
-            Viewport(workspace: workspace, engine: engine, edges: workspace.edges, steps: workspace.steps, ask: workspace.ask, tests: workspace.tests, move: workspace.move, repeater: workspace.repeater, measure: workspace.measure, flat: workspace.flat)
-                .frame(minWidth: 380)
-            if workspace.showCode {
-                CodePane(workspace: workspace, engine: engine, steps: workspace.steps, ask: workspace.ask)
-                    .frame(minWidth: 340, idealWidth: 460)
-            }
-        }
+        Group { if Theme.isGlass { over } else { beside } }
         .onChange(of: engine.report?.id) { _ in workspace.reportChanged() }
         .onChange(of: engine.files) { _ in workspace.reportChanged(); workspace.codeChanged() }
         .onChange(of: engine.state?.error != nil && engine.state?.building == nil) { failed in if failed { workspace.buildFailed() } }
@@ -96,6 +88,50 @@ private struct ModelScreen: View {
             }
         }
     }
+
+    private var side: Sidebar { Sidebar(workspace: workspace, engine: engine, ask: workspace.ask, tests: workspace.tests) }
+    private var code: CodePane { CodePane(workspace: workspace, engine: engine, steps: workspace.steps, ask: workspace.ask) }
+    private func model(_ aside: CGFloat = 0) -> Viewport {
+        Viewport(workspace: workspace, engine: engine, edges: workspace.edges, steps: workspace.steps, ask: workspace.ask, tests: workspace.tests, move: workspace.move, repeater: workspace.repeater, measure: workspace.measure, flat: workspace.flat, aside: aside)
+    }
+
+    // the left panel over the 3D view, which runs on behind it
+    private var over: some View {
+        GeometryReader { all in
+            let aside = workspace.showSide ? width + 10 : 0, most = max(all.size.width - aside - 380, 340)
+            let wide = min(max(codeWidth == 0 ? max(380, all.size.width * 0.34) : codeWidth, 340), most)
+            HStack(spacing: 0) {
+                model(aside)
+                if workspace.showCode { code.frame(width: wide).overlay(alignment: .leading) { edge(wide, -1, 340...most) { codeWidth = $0 } } }
+            }
+            .overlay(alignment: .leading) {
+                if workspace.showSide {
+                    let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    side.clipShape(shape).contentShape(shape).glass(shape)
+                        .overlay(alignment: .trailing) { edge(width, 1, 300...420) { width = $0 } }
+                        .frame(width: width).padding(.leading, 10).padding(.vertical, 10)
+                }
+            }
+        }
+    }
+
+    // before macOS 26
+    private var beside: some View {
+        HSplitView {
+            if workspace.showSide { side.background(Theme.bg).frame(minWidth: 300, idealWidth: 340, maxWidth: 420) }
+            model().frame(minWidth: 380)
+            if workspace.showCode { code.frame(minWidth: 340, idealWidth: 460) }
+        }
+    }
+
+    // pulls a panel wider
+    private func edge(_ now: Double, _ way: Double, _ range: ClosedRange<Double>, _ set: @escaping (Double) -> Void) -> some View {
+        Rectangle().fill(.clear).frame(width: 8).contentShape(Rectangle())
+            .onHover { $0 ? NSCursor.resizeLeftRight.push() : NSCursor.pop() }
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { pulled = pulled ?? now; set(min(max(pulled! + way * $0.translation.width, range.lowerBound), range.upperBound)) }
+                .onEnded { _ in pulled = nil })
+    }
 }
 
 // MARK: - the model
@@ -111,6 +147,7 @@ private struct Viewport: View {
     @ObservedObject var repeater: RepeatTool
     @ObservedObject var measure: MeasureTool
     @ObservedObject var flat: FlatTool
+    let aside: CGFloat  // how much of it the left panel covers
 
     var body: some View {
         let bent = tests.bent
@@ -120,11 +157,12 @@ private struct Viewport: View {
                 RadialGradient(colors: [Theme.color(0xffffff, 0x27272a), Theme.view], center: UnitPoint(x: 0.5, y: 0.4),
                                startRadius: 0, endRadius: max(geometry.size.width, geometry.size.height) * 0.6)
             }
+            .padding(.horizontal, -aside)
             ModelView(report: engine.report, meshes: engine.meshes.merging(steps.meshes) { $1 }, colors: partColors, hidden: workspace.hiddenParts, selected: workspace.selected,
                       resetToken: workspace.resetToken, look: workspace.look, spread: workspace.explode, offsets: workspace.offsets, clear: workspace.clearness, cut: workspace.cutAxis.map { Cut(axis: $0, at: workspace.cutAt, flipped: workspace.cutFlipped) },
                       overlays: overlays, fitMeshes: engine.fitMeshes,
                       changeMeshes: Dictionary(workspace.changes.filter { steps.meshes[$0.name] == nil }.map { ($0.name, $0.mesh) }, uniquingKeysWith: { a, _ in a }),
-                      changed: steps.drawn, leave: flat.isOpen ? { flat.leave() } : ask.suggested != nil ? { ask.hide() } : steps.shown == nil ? nil : { steps.leave() }, suggested: ask.suggested, bent: bent, pressed: ask.suggested == nil && steps.shown == nil ? tests.marks : [], copies: repeater.copies, sketch: workspace.instant && steps.shown == nil && bent == nil ? workspace.sketch : nil, names: workspace.names, tools: flat.isOpen ? [] : workspace.tools, marks: measure.isOn ? measure.marks : [edges.selected, edges.hovered]) { part, point, reach, option, shift in
+                      changed: steps.drawn, leave: flat.isOpen ? { flat.leave() } : ask.suggested != nil ? { ask.hide() } : steps.shown == nil ? nil : { steps.leave() }, suggested: ask.suggested, bent: bent, pressed: ask.suggested == nil && steps.shown == nil ? tests.marks : [], copies: repeater.copies, sketch: workspace.instant && steps.shown == nil && bent == nil ? workspace.sketch : nil, names: workspace.names, tools: flat.isOpen ? [] : workspace.tools, marks: measure.isOn ? measure.marks : [edges.selected, edges.hovered], aside: aside) { part, point, reach, option, shift in
                 if option, let part { workspace.pick(part: part, point: point, reach: reach, adding: shift) } else {
                     workspace.selected = part
                     guard let part else { return }
@@ -134,6 +172,7 @@ private struct Viewport: View {
             } keys: { workspace.pressed($0) } released: { workspace.exploder.release() } menu: { name in
                 (engine.report.map { $0.parts + $0.references } ?? []).first { $0.name == name }.map(workspace.actions) ?? []
             }
+            .padding(.horizontal, -aside)  // as far on both sides, so that its middle is that of what is seen
             .opacity(engine.report == nil ? 0.35 : 1)
             if ask.suggested == nil, bent == nil { NamesOverlay(names: workspace.names) }
             HoleOverlay(tool: workspace.hole, offsets: workspace.offsets)
@@ -141,7 +180,7 @@ private struct Viewport: View {
             MoveOverlay(tool: move, offsets: workspace.offsets)
             SketchOverlay(tool: workspace.draw, offsets: workspace.offsets)
             MeasureOverlay(tool: measure, offsets: workspace.offsets, isLate: measure.isLate)
-            FlatView(flat: flat, below: workspace.showSide ? 0 : 36)
+            FlatView(flat: flat, below: workspace.showSide ? 0 : 36).background { if flat.isOpen { Theme.bg.padding(.leading, -aside) } }
             if let report = engine.report {
                 VStack {
                     HStack(alignment: .top) {
@@ -182,6 +221,8 @@ private struct Viewport: View {
         }
         .coordinateSpace(name: NamesOverlay.space)
         .onPreferenceChange(PanelFrames.self) { workspace.names.panels = $0 }
+        .padding(.leading, aside)
+        .clipped()
     }
 
     // down the right side, and the view cube under them
@@ -546,7 +587,6 @@ private struct Sidebar: View {
             }
             Footer(workspace: workspace)
         }
-        .background(Theme.bg)
         .onAppear { tests.isShown = side == .tests; if workspace.folders == nil { workspace.loadFolders() } }
         .onDisappear { tests.isShown = false }
         .onChange(of: side) { tests.isShown = $0 == .tests }
@@ -950,7 +990,7 @@ private struct Footer: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
-        .background(Theme.footer)
+        .background(Theme.isGlass ? .clear : Theme.footer)
         .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 }
