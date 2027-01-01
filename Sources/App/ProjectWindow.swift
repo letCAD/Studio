@@ -558,17 +558,17 @@ private struct Sidebar: View {
     }
 
     // the others once the server has answered
-    private var side: Side { chosen == .ask && ask.page == nil || chosen == .tests && tests.page == nil || chosen == .files && workspace.folders?.top == nil ? .sizes : chosen }
+    private var side: Side { chosen == .ask && ask.page == nil || chosen == .tests && tests.page == nil || chosen == .files && workspace.folders?.top == nil || chosen == .checks && !workspace.checks ? .sizes : chosen }
 
     // one thing at a time; only the chosen icon has its name, and tests sit apart
     private var sides: some View {
-        let fits = workspace.fitSummary?.items.map(\.kind) ?? [], failed = (engine.report?.requirements ?? []).contains { $0.status == "failed" }
+        let fits = workspace.fitSummary?.items.map(\.kind) ?? [], failed = workspace.requirements.contains { $0.status == "failed" }
         return HStack(spacing: 2) {
             button(.sizes, "Sizes", #"<path d="M2 4.5h6.5M12 4.5h2M2 11.5h2M7.5 11.5H14M10.2 6.3a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6zM5.8 13.3a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z"/>"#, "Sizes and constants",
                    mark: failed ? Self.red : nil, failed ? "a requirement is not met" : nil)
             if workspace.folders?.top != nil { button(.files, "Files", WebIcon.folder, "Files and other models") }
-            button(.checks, "Fit", #"<path d="M8 14.2A6.2 6.2 0 1 0 8 1.8a6.2 6.2 0 0 0 0 12.4zM5.3 8.2l1.9 1.9 3.6-4"/>"#, "Fit between parts",
-                   mark: fits.contains("overlap") ? Self.red : fits.contains("close") ? Self.orange : nil, fits.contains("overlap") ? "parts overlap" : fits.contains("close") ? "parts are too close" : nil)
+            if workspace.checks { button(.checks, "Fit", #"<path d="M8 14.2A6.2 6.2 0 1 0 8 1.8a6.2 6.2 0 0 0 0 12.4zM5.3 8.2l1.9 1.9 3.6-4"/>"#, "Fit between parts",
+                   mark: fits.contains("overlap") ? Self.red : fits.contains("close") ? Self.orange : nil, fits.contains("overlap") ? "parts overlap" : fits.contains("close") ? "parts are too close" : nil) }
             if ask.page != nil { button(.ask, "Ask", #"<path d="M7 2.2l1.4 3.9 3.9 1.4-3.9 1.4L7 12.8 5.6 8.9 1.7 7.5l3.9-1.4zM12.6 10.6l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z"/>"#, "Describe a part or a change in words") }
             Spacer(minLength: 0)
             if tests.page != nil { button(.tests, tests.tests.isEmpty ? "Tests" : "Tests \(tests.tests.count)", #"<path d="M6 1.8h4M6.8 1.8v4.4L2.9 12.6a1.1 1.1 0 0 0 1 1.6h8.2a1.1 1.1 0 0 0 1-1.6L9.2 6.2V1.8M4.7 10h6.6"/>"#, "How far a part bends when it is pressed or pinched") }
@@ -612,7 +612,7 @@ private struct Sidebar: View {
                 let menus = workspace.templateMenus
                 ForEach(menus, id: \.owner) { templates($0, several: menus.count > 1) }
                 ForEach(groups((report?.values ?? []).filter { workspace.listed($0.key) }), id: \.name) { group($0) }
-                constants(report?.requirements ?? [], report?.constants ?? [])
+                constants(workspace.requirements, report?.constants ?? [])
             }
             .padding(.horizontal, 18)
             .padding(.top, 4)
@@ -777,7 +777,7 @@ private struct Header: View {
             }
             .padding(.bottom, 6)
             status
-            let messages = RequirementText.unlisted(report?.problems ?? [], hasFits: report?.clearance != nil).map { Note(text: $0, bad: true) } + (report?.notes ?? []).map { Note(text: $0, bad: false) }
+            let messages = RequirementText.unlisted(workspace.problems, hasFits: report?.clearance != nil).map { Note(text: $0, bad: true) } + (report?.notes ?? []).map { Note(text: $0, bad: false) }
             if !messages.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(messages, id: \.self) { note in
@@ -799,7 +799,7 @@ private struct Header: View {
     private var status: some View {
         let state = engine.state
         let busy = state?.building != nil || workspace.exporting
-        let bad = state?.error != nil || !(engine.report?.problems.isEmpty ?? true)
+        let bad = state?.error != nil || !workspace.problems.isEmpty
         let color = bad ? Theme.bad : busy ? Theme.tint : Theme.good
         return HStack(spacing: 7) {
             Circle().fill(color).frame(width: 7, height: 7)
@@ -823,6 +823,7 @@ private struct Header: View {
         guard let report = engine.report else { return state?.error == nil ? "No model yet" : "Build failed" }
         if state?.error != nil { return "Build failed, showing the last good model" }
         if report.draft { return "Draft, not checked" }
+        if workspace.problems.isEmpty, !workspace.checks { return "Built (\(Int(report.seconds.rounded())) s)" }
         if report.problems.isEmpty, report.requirements?.contains(where: { $0.status == "unsure" }) == true { return "Quick checks done, a requirement is too close to tell" }
         return report.problems.isEmpty ? "\(report.clearance?.quick == true ? "Quick" : "All") checks passed (\(Int(report.seconds.rounded())) s)" : "Built, but checks failed"
     }
@@ -973,6 +974,7 @@ private struct Settings: View {
             Toggle("Advanced sizes on the model", isOn: $names.advanced)
                 .help("Names the sizes marked `advanced` in the code on the model too, when Variables is on. They are always in the Sizes panel, under Advanced")
             Toggle("Build timing", isOn: $timing).help("How long each step of a build takes, after each change")
+            Toggle("Show checks", isOn: $workspace.checks).help("Requirements that aren’t met, and parts that overlap or come too close. Off, they are still checked but not shown")
             HStack {
                 Text("Theme").font(Theme.small).foregroundStyle(Theme.label)
                 Spacer()

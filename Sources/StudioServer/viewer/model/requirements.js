@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { page } from '../page.js';
 import { $, mmText } from '../helpers.js';
+import { requirements } from '../building/checks.js';
 import { steppedBack } from '../code/step-back.js';
 import { showCode } from '../code/code-pane.js';
 import { sizeLabels, tester } from '../tools.js';
@@ -30,7 +31,7 @@ export function drawRequirements() {
     o.renderOrder = 103;
     requirementRoot.add(o);
   };
-  for (const r of page.requirements) {
+  for (const r of requirements()) {
     if (r.status !== 'failed') continue;
     const big = r.key === page.pickedRequirement ? 1.8 : 1,
       color = r.key === page.pickedRequirement ? 0xdb2777 : 0xe11d1d;
@@ -57,7 +58,7 @@ export function drawRequirements() {
     ofSelected = s => !only || s.part === only || s.other === only;
   // named on the model where they were measured: the failing ones always, the others with the constants, of the selected part if there is one
   sizeLabels.needs(
-    page.requirements
+    requirements()
       .filter(
         r =>
           r.check &&
@@ -76,7 +77,7 @@ export function drawRequirements() {
       })),
   );
   $('requirements').replaceChildren(
-    ...page.requirements.map(r => {
+    ...requirements().map(r => {
       const li = Object.assign(document.createElement('li'), {
         className: r.status + (r.key === page.pickedRequirement ? ' picked' : ''),
       });

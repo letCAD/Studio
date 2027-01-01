@@ -1,6 +1,7 @@
 // Exporting a part, or the whole model: the printed parts laid out for a slicer, or everything where it belongs for CAD
 import { page } from '../page.js';
 import { $, inURL } from '../helpers.js';
+import { problems } from './checks.js';
 import { edgeRule } from '../tools.js';
 
 // The whole model: the printed parts laid out for a slicer, or everything where it belongs for CAD
@@ -10,7 +11,7 @@ export function drawExport() {
   for (const b of $('export-menu').querySelectorAll('button'))
     b.disabled = !ready || (b.dataset.file !== 'assembly.step' && !report.parts.length);
   $('export-menu').lastChild.textContent = ready
-    ? report.problems.length
+    ? problems(report).length
       ? 'Some checks failed, see the list on the left'
       : ''
     : report?.focus && !building

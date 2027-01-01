@@ -32,6 +32,9 @@ public enum RequirementText {
         problems.filter { $0.range(of: "^requirement ", options: .regularExpression) == nil && (!hasFits || $0.range(of: "^(overlap|gap) .*: |touch, keep ", options: .regularExpression) == nil) }
     }
 
+    // a build's problems with the checks hidden: something else is always said
+    public static func unchecked(_ problems: [String]) -> [String] { unlisted(problems, hasFits: true) }
+
     // the panel's title line: "2 not met", "1 too close to tell", "all 3 met"
     public static func summary(_ requirements: [(status: String, check: String?)]) -> String {
         let failed = requirements.filter { $0.status == "failed" }.count
