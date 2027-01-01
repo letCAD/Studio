@@ -175,9 +175,7 @@ struct ToolBars: View {
     private func bar(@ViewBuilder _ buttons: () -> some View) -> some View {
         VStack(spacing: 2, content: buttons)
             .padding(4)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
-            .shadow(color: .black.opacity(0.10), radius: 12, y: 6)
+            .glass(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .besideNames()
     }
 
@@ -228,9 +226,7 @@ struct ToolBars: View {
             content
                 .frame(width: 176)
                 .padding(.horizontal, 12).padding(.vertical, 10)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
-                .shadow(color: .black.opacity(0.10), radius: 12, y: 6)
+                .glass(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .besideNames()
         }
     }
@@ -302,8 +298,7 @@ struct ViewCube: View {
                 }
                 Button { workspace.resetCamera() } label: {
                     Image(systemName: "house").font(.system(size: 12)).frame(width: 30, height: 30)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.line))
+                        .glass(RoundedRectangle(cornerRadius: 7), isFlat: true)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

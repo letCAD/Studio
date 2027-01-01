@@ -193,8 +193,7 @@ private struct Viewport: View {
                 Button { flat.toggle() } label: {
                     HStack(spacing: 7) { WebIcon.flat.scaleEffect(16 / 18); Text("Sketch").font(Theme.font) }
                         .padding(.horizontal, 12).frame(height: 32)
-                        .background(.regularMaterial, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Theme.line))
+                        .glass(Capsule(), isFlat: true)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -212,8 +211,7 @@ private struct Viewport: View {
             if ask.used == nil { Button("Show mine") { ask.hide() }.buttonStyle(WebButton(height: 26)).fixedSize().help("Esc") }
         }
         .padding(.leading, 14).padding(.trailing, ask.used == nil ? 5 : 14).padding(.vertical, 5)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.tint))
+        .glass(Capsule(), line: Theme.tint, isFlat: true)
     }
 
     private var partColors: [String: Int] {
@@ -458,8 +456,7 @@ private struct Notes: View {
                 .font(Theme.small)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
-                .background(.regularMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.warn, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                .glass(Capsule(), line: Theme.warn, dash: [4, 3], isFlat: true)
                 .help((["Drawn on the GPU from the LetCAD code, before OpenCascade builds it. Rounding, hollowing and cuts are close."] + issues).joined(separator: "\n"))
             }
             if let isolated = workspace.isolatedPart?.replacingOccurrences(of: "_", with: " ") ?? workspace.isolated {
@@ -469,8 +466,7 @@ private struct Notes: View {
                     Button("Show all") { workspace.isolate() }.buttonStyle(WebButton(height: 26)).fixedSize()
                 }
                 .padding(.leading, 14).padding(.trailing, 5).padding(.vertical, 5)
-                .background(.regularMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.line))
+                .glass(Capsule(), isFlat: true)
             }
         }
         .frame(maxWidth: 560)
@@ -479,8 +475,7 @@ private struct Notes: View {
     private func pill(_ text: some View) -> some View {
         text.font(Theme.small).textSelection(.enabled).lineLimit(3)
             .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
+            .glass(RoundedRectangle(cornerRadius: 8), isFlat: true)
     }
 }
 
