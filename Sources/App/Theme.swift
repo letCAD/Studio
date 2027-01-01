@@ -82,14 +82,24 @@ struct Panel: ViewModifier {
         content
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line))
-            .shadow(color: .black.opacity(0.10), radius: 12, y: 6)
+            .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
 extension View {
     func panel() -> some View { modifier(Panel()) }
+
+    // what floats over the model is of Apple's glass, and of a blurred material before macOS 26. line: a colour that says something
+    @ViewBuilder func glass(_ shape: some InsettableShape, line: Color? = nil, dash: [CGFloat] = [], isFlat: Bool = false) -> some View {
+        if #available(macOS 26, *) {
+            // a little colour on it, so that grey words can be read over any part
+            background(Theme.color(0xffffff, 0x232327, alpha: 0.65), in: shape).glassEffect(.regular, in: shape)
+                .overlay { if let line { shape.strokeBorder(line, style: StrokeStyle(lineWidth: 1, dash: dash)) } }
+        } else {
+            background(.regularMaterial, in: shape).overlay(shape.strokeBorder(line ?? Theme.line, style: StrokeStyle(lineWidth: 1, dash: dash)))
+                .shadow(color: .black.opacity(isFlat ? 0 : 0.10), radius: 12, y: 6)
+        }
+    }
 }
 
 // the browser's buttons: bordered and white, or black for the main one

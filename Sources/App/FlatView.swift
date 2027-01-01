@@ -79,7 +79,7 @@ struct FlatView: View {
                 if let typing = flat.typing { SizeField(flat: flat, name: typing.name).position(spot(typing.side, made, size)) }
             }
             .overlay(alignment: .top) {
-                if let late = flat.late { Text(late).font(Theme.small).padding(.horizontal, 12).padding(.vertical, 6).background(.regularMaterial, in: Capsule()).padding(.top, 8) }
+                if let late = flat.late { Text(late).font(Theme.small).padding(.horizontal, 12).padding(.vertical, 6).glass(Capsule(), isFlat: true).padding(.top, 8) }
             }
             .overlay(alignment: .bottom) { Group { if let n = flat.point { PointFields(flat: flat, n: n).id(n) } else { offer } }.padding(12) }
         } else if let late = flat.late {

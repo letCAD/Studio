@@ -440,8 +440,7 @@ struct TestBar: View {
                 Button("Cancel") { tool.stop() }.buttonStyle(WebButton(height: 26)).fixedSize()
             }
             .padding(.leading, 14).padding(.trailing, 5).padding(.vertical, 5)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.tint))
+            .glass(RoundedRectangle(cornerRadius: 18), line: Theme.tint, isFlat: true)
             .frame(maxWidth: 560)
         }
     }
