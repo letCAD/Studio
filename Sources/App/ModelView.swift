@@ -672,7 +672,8 @@ struct ModelView: NSViewRepresentable {
         }
 
         func gestureRecognizer(_ gesture: NSGestureRecognizer, shouldAttemptToRecognizeWith event: NSEvent) -> Bool {
-            guard let view, let tool = tool as? any HoldTool, !event.modifierFlags.contains(.control) else { return true }
+            if event.modifierFlags.contains(.control) { return false }  // that is a right-click
+            guard let view, let tool = tool as? any HoldTool else { return true }
             let point = view.convert(event.locationInWindow, from: nil)
             return !tool.holds(CGPoint(x: point.x, y: view.bounds.height - point.y))
         }
@@ -717,7 +718,7 @@ struct ModelView: NSViewRepresentable {
     }
 }
 
-// a right-click opens the part's menu; a drag with that button still moves the camera
+// a right-click opens the part's menu; a drag with that button moves the camera
 final class ModelSceneView: SCNView {
     var partMenu: (CGPoint) -> NSMenu? = { _ in nil }
     var take: (CGPoint, Bool) -> (any HoldTool)? = { _, _ in nil }  // before the camera does
@@ -726,7 +727,6 @@ final class ModelSceneView: SCNView {
     var pressed: (NSEvent) -> Bool = { _ in false }  // a key or scrolling, true when it is used
     var released: () -> Void = {}  // the window isn't in front any more
     private var left: Any?
-    private var rightPressed: NSPoint?
     private var keys: Any?
 
     // keys work wherever the focus is in the window, but not while something is typed
@@ -756,34 +756,67 @@ final class ModelSceneView: SCNView {
         moved(nil)
     }
 
-    override func rightMouseDown(with event: NSEvent) {
-        rightPressed = event.locationInWindow
-        super.rightMouseDown(with: event)
+    // the camera moves as the browser page's: the right button slides the model along the view, as the left one does with ⌃, ⌘ or ⇧,
+    // and the wheel or two fingers zoom. SceneKit only turns it, as its own sliding leaves the point it turns around behind
+    private var held: (from: NSPoint, last: NSPoint)?
+
+    override func rightMouseDown(with event: NSEvent) { held = (event.locationInWindow, event.locationInWindow) }
+
+    override func rightMouseDragged(with event: NSEvent) {
+        guard let was = held?.last else { return }
+        held!.last = event.locationInWindow
+        let (x, y) = (event.locationInWindow.x - was.x, event.locationInWindow.y - was.y)
+        if event.type == .rightMouseDragged, !event.modifierFlags.isDisjoint(with: [.control, .command, .shift]) {
+            let turn = Float(360 / max(bounds.height, 1))
+            defaultCameraController.rotateBy(x: -Float(x) * turn, y: Float(y) * turn)
+        } else { slide(x, y) }
     }
 
     override func rightMouseUp(with event: NSEvent) {
-        super.rightMouseUp(with: event)
-        guard let from = rightPressed, hypot(event.locationInWindow.x - from.x, event.locationInWindow.y - from.y) < 4,
+        guard let from = held?.from else { return }
+        held = nil
+        guard event.type == .rightMouseUp || event.modifierFlags.contains(.control), hypot(event.locationInWindow.x - from.x, event.locationInWindow.y - from.y) < 4,
               let menu = partMenu(convert(event.locationInWindow, from: nil)) else { return }
         NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 
+    override func otherMouseDragged(with event: NSEvent) { zoom(by: pow(0.95, event.deltaY / 100)) }
+    // a mouse's wheel counts in lines
+    override func scrollWheel(with event: NSEvent) { zoom(by: pow(0.95, -event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 40) / 100)) }
+    override func magnify(with event: NSEvent) { zoom(by: max(1 + event.magnification, 0.1)) }
+
+    // in points: what is as far as the camera's target stays under the pointer
+    private func slide(_ x: Double, _ y: Double) {
+        guard let camera = pointOfView else { return }
+        defaultCameraController.stopInertia()
+        let target = SIMD3<Float>(defaultCameraController.target), far = simd_distance(camera.simdWorldPosition, target)
+        let point = 2 * far * tan(Float(camera.camera?.fieldOfView ?? 35) * .pi / 360) / Float(max(bounds.height, 1))
+        let by = -(camera.simdWorldRight * Float(x) + camera.simdWorldUp * Float(y)) * point
+        camera.simdWorldPosition += by
+        defaultCameraController.target = SCNVector3(target + by)
+    }
+
+    // 2 is twice as near
+    private func zoom(by times: Double) {
+        guard let camera = pointOfView, times != 1 else { return }
+        defaultCameraController.stopInertia()
+        let target = SIMD3<Float>(defaultCameraController.target)
+        camera.simdWorldPosition = target + (camera.simdWorldPosition - target) / Float(times)
+    }
+
     override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control), let menu = partMenu(convert(event.locationInWindow, from: nil)) {
-            return NSMenu.popUpContextMenu(menu, with: event, for: self)
-        }
         taken = event.modifierFlags.contains(.control) ? nil : take(convert(event.locationInWindow, from: nil), event.modifierFlags.contains(.option))
-        if taken == nil { super.mouseDown(with: event) } else { window?.makeFirstResponder(nil) }
+        if taken != nil { window?.makeFirstResponder(nil) } else if !event.modifierFlags.isDisjoint(with: [.control, .command, .shift]) { rightMouseDown(with: event) } else { super.mouseDown(with: event) }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let taken else { return super.mouseDragged(with: event) }
+        guard let taken else { return held == nil ? super.mouseDragged(with: event) : rightMouseDragged(with: event) }
         let at = convert(event.locationInWindow, from: nil)
         taken.pull(to: CGPoint(x: at.x, y: bounds.height - at.y), freely: event.modifierFlags.contains(.option))
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let taken else { return super.mouseUp(with: event) }
+        guard let taken else { return held == nil ? super.mouseUp(with: event) : rightMouseUp(with: event) }
         self.taken = nil
         taken.letGo()
     }
