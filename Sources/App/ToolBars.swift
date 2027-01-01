@@ -33,6 +33,8 @@ struct WebIcon: View {
 }
 
 extension WebIcon {
+    static let model = WebIcon(shapes: #"<path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5zM2.5 5 8 8.2 13.5 5M8 8.2v6"/>"#, width: 1.3)
+    static let plus = WebIcon(shapes: #"<path d="M8 3v10M3 8h10"/>"#, width: 1.4)
     static let folder = #"<path d="M1.8 12V4a1 1 0 0 1 1-1h3.4l1.6 1.8h5.4a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z"/>"#
     static let explode = WebIcon(shapes: #"<path d="M2.5 6.2V2.5h11v3.7zM2.5 13.5V9.8h11v3.7z"/><path class="slice" d="M2.5 9.8h11v3.7h-11z"/>"#)
     static let cut = WebIcon(shapes: #"<path d="M1.5 4.2 7.2 1 14.5 3.5 14.5 11.8 8.8 15 1.5 12.5z"/><path class="slice" d="M5.2 13.7 10.8 10.5 10.8 2.3 5.2 5.5z"/>"#)

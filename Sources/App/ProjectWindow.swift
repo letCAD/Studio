@@ -51,7 +51,7 @@ private struct ChooseModel: View {
                 Button {
                     workspace.open(URL(fileURLWithPath: model.path))
                 } label: {
-                    Label(model.name, systemImage: "cube").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    HStack(spacing: 10) { ModelPicture(folder: URL(fileURLWithPath: model.path)); Text(model.name) }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .padding(.vertical, 3)
@@ -530,7 +530,7 @@ private struct Sidebar: View {
             VStack(spacing: 0) {
                 switch side {
                 case .sizes: sizes(engine.report)
-                case .files: ScrollView { FileTree(workspace: workspace).padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 18) }
+                case .files: ScrollView { FileTree(workspace: workspace, engine: engine).padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 18) }
                 case .checks: ScrollView { FitPanel(workspace: workspace, engine: engine).padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 18) }
                 case .ask: ScrollView { AskPanel(ask: ask, engine: engine).padding(.horizontal, 18) }
                 case .tests: ScrollView { TestPanel(tool: tests, engine: engine).padding(.horizontal, 18) }
@@ -751,7 +751,7 @@ private struct Header: View {
 
     @ObservedObject var workspace: Workspace
     @ObservedObject var engine: Engine
-    @Environment(\.openWindow) private var openWindow
+    @State private var opening = false
 
     var body: some View {
         let report = engine.report
@@ -759,19 +759,16 @@ private struct Header: View {
             HStack(alignment: .top, spacing: 10) {
                 Text(report.map { $0.title.isEmpty ? workspace.name : $0.title } ?? workspace.name)
                     .font(.system(size: 15, weight: .semibold)).padding(.top, 3).frame(maxWidth: .infinity, alignment: .leading)
-                Menu {
-                    Button("New or Example…") { openWindow(id: "welcome") }
-                    Button("Open Folder…") { if let url = Panels.chooseModel() { openWindow(value: url) } }
-                    Section("Recent") { ForEach(Recent.list(), id: \.self) { url in Button(url.lastPathComponent) { openWindow(value: url) } } }
-                } label: {
+                Button { opening.toggle() } label: {
                     HStack(spacing: 6) { WebIcon(shapes: WebIcon.folder, width: 1.4).scaleEffect(14 / 18).frame(width: 14); Text("Open") }
                         .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.text)
                         .padding(.horizontal, 9).frame(height: 28)
                         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.input))
                         .contentShape(Rectangle())
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().padding(.top, -2)
+                .buttonStyle(.plain).fixedSize().padding(.top, -2)
                 .help("Open another folder or a recent project")
+                .popover(isPresented: $opening, arrowEdge: .bottom) { OpenMenu(current: workspace.folder) { opening = false } }
                 SideButton(workspace: workspace, engine: engine).padding(.top, -4).padding(.leading, -6).padding(.trailing, -8)
             }
             .padding(.bottom, 6)
@@ -824,6 +821,35 @@ private struct Header: View {
         if report.draft { return "Draft, not checked" }
         if report.problems.isEmpty, report.requirements?.contains(where: { $0.status == "unsure" }) == true { return "Quick checks done, a requirement is too close to tell" }
         return report.problems.isEmpty ? "\(report.clearance?.quick == true ? "Quick" : "All") checks passed (\(Int(report.seconds.rounded())) s)" : "Built, but checks failed"
+    }
+}
+
+// a new project, another folder, or one opened before, with its picture
+struct OpenMenu: View {
+    let current: URL
+    let done: () -> Void
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let recent = Recent.list().filter { $0.standardizedFileURL.path != current.standardizedFileURL.path }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                row { openWindow(id: "welcome") } label: { HStack(spacing: 8) { WebIcon.plus.foregroundStyle(Theme.dim); Text("New or example…"); Spacer() } }
+                row { if let url = Panels.chooseModel() { openWindow(value: url) } } label: {
+                    HStack(spacing: 8) { WebIcon(shapes: WebIcon.folder, width: 1.4).foregroundStyle(Theme.dim); Text("Open folder…"); Spacer(); Text("⌘O").foregroundStyle(Theme.dim) }
+                }
+                if !recent.isEmpty { Text("Recent").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim).padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 2) }
+                ForEach(recent, id: \.self) { url in row { openWindow(value: url) } label: { ProjectRow(folder: url) }.help(url.path) }
+            }
+            .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+            .padding(6)
+        }
+        .frame(width: 300).frame(maxHeight: 560).fixedSize(horizontal: false, vertical: true)
+        .background(Theme.bg)
+    }
+
+    private func row(_ action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+        Button { done(); action() } label: { label().padding(.horizontal, 8).padding(.vertical, 5).frame(minHeight: 32).contentShape(Rectangle()) }.buttonStyle(.plain)
     }
 }
 
@@ -1210,21 +1236,26 @@ private struct CodeButton: ButtonStyle {
 // the editor, any other file read-only beside them; uncommitted files are marked as git sees them
 private struct FileTree: View {
     @ObservedObject var workspace: Workspace
+    @ObservedObject var engine: Engine
     @State private var folded: Set<String> = []
 
     var body: some View {
-        if let tree = workspace.folders, let top = tree.top { VStack(alignment: .leading, spacing: 0) { folder(top, tree, depth: 0) } }
+        if let tree = workspace.folders, let top = tree.top { VStack(alignment: .leading, spacing: 0) { folder(top, tree, depth: 0, pictures: count(top) > 1) } }
     }
 
-    private func folder(_ f: Folder, _ tree: FolderTree, depth: Int) -> AnyView {
+    private func count(_ f: Folder) -> Int { (f.model ? 1 : 0) + f.children.reduce(0) { $0 + count($1) } }
+
+    // pictures: when there are several models to tell apart
+    private func folder(_ f: Folder, _ tree: FolderTree, depth: Int, pictures: Bool) -> AnyView {
         let current = f.path == tree.current
         let closed = folded.contains(f.path) || (!current && !tree.current.hasPrefix(f.path + "/") && depth > 0 && !folded.contains("+" + f.path))
         return AnyView(VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 5) {
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.dim)
                     .rotationEffect(.degrees(closed ? 0 : 90))
-                Image(systemName: f.model ? "cube" : "folder").font(.system(size: 11)).foregroundStyle(f.model ? Theme.accent : Theme.dim)
-                Text(f.name).font(Theme.small).fontWeight(current ? .semibold : .regular).lineLimit(1)
+                if f.model, pictures { ModelPicture(folder: URL(fileURLWithPath: f.path), built: current ? engine.builds : 0).padding(.vertical, 2).padding(.trailing, 5) }
+                else { Image(systemName: f.model ? "cube" : "folder").font(.system(size: 11)).foregroundStyle(f.model ? Theme.accent : Theme.dim) }
+                Text(f.name).font(Theme.small).fontWeight(f.model ? .semibold : .regular).foregroundStyle(current ? Theme.accent : f.model ? Theme.text : Theme.dim).lineLimit(1)
                 Spacer()
                 gitMark(tree, f.path, folder: true)
             }
@@ -1241,7 +1272,7 @@ private struct FileTree: View {
                 Button("Copy Path") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(f.path, forType: .string) }
             }
             if !closed {
-                ForEach(f.children, id: \.path) { folder($0, tree, depth: depth + 1) }
+                ForEach(f.children, id: \.path) { folder($0, tree, depth: depth + 1, pictures: pictures) }
                 ForEach(f.files, id: \.self) { name in file(name, in: f, tree, depth: depth + 1) }
             }
         })
@@ -1252,7 +1283,7 @@ private struct FileTree: View {
         let shown = workspace.otherFile?.path == path || (f.path == tree.current || path.hasPrefix(tree.current + "/")) && workspace.otherFile == nil && workspace.file == name
         return HStack(spacing: 5) {
             Image(systemName: name.hasSuffix(".swift") ? "swift" : "doc.text").font(.system(size: 10)).foregroundStyle(name.hasSuffix(".swift") ? Color.orange : Theme.dim)
-            Text(name).font(Theme.small).lineLimit(1)
+            Text(name).font(Theme.small).foregroundStyle(shown ? Theme.accent : Theme.dim).lineLimit(1)
             Spacer()
             gitMark(tree, path, folder: false)
         }

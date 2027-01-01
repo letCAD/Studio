@@ -21,7 +21,7 @@ let network: [Target.Dependency] = []
 let zip: [Target.Dependency] = []
 let platformTargets: [Target] = [
     // a native SwiftUI viewer: it runs c2c's viewer server for each window and draws with SceneKit, without OpenCascade of its own
-    .executableTarget(name: "App", dependencies: ["StudioCore"], exclude: ["Info.plist"], swiftSettings: [.swiftLanguageMode(.v5)]),
+    .executableTarget(name: "App", dependencies: ["StudioCore", "Thumbnails"], exclude: ["Info.plist"], swiftSettings: [.swiftLanguageMode(.v5)]),
 ] + (isHarness ? [] : [
     // the letCAD Studio icon, which runs c2c and opens the browser: `make launcher`
     .executableTarget(name: "Launcher", exclude: ["Info.plist", "icon.icns"]),

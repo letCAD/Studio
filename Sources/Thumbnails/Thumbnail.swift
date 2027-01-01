@@ -22,6 +22,11 @@ public enum Thumbnail {
         }
     }
 
+    // for the Mac app, which needs no server for it
+    public static func picture(of folder: URL) async -> Data? {
+        await withCheckedContinuation { done in queue.async { done.resume(returning: png(of: folder)) } }
+    }
+
     // of the model in this folder
     static func png(of folder: URL) -> Data? {
         guard let project = try? Project.locate(folder), project.folder.path == folder.standardizedFileURL.path else { return nil }

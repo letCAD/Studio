@@ -119,7 +119,7 @@ The app that `make launcher` puts in `~/Applications`, which opens the browser, 
 
 - Open a project with ⌘O, from Open Recent (shared with `letcad`'s start page), or by dropping its folder on a window. A folder that holds several models offers a list.
 - File → New from Template (⌘N) copies one of the examples as a new project.
-- The left panel is the browser's: **Sizes**, **Files**, **Fit**, **Ask** and **Tests**, one at a time, with a dot on an icon when something in it is wrong. ⌥⌘L hides it. The gear under it has the settings: rebuild after each change, instant preview, and light or dark.
+- The left panel is the browser's: **Sizes**, **Files**, **Fit**, **Ask** and **Tests**, one at a time, with a dot on an icon when something in it is wrong. ⌥⌘L hides it. As in the browser, a model in Files and a project in the **Open** menu has a small picture of how it was last built. The gear under it has the settings: rebuild after each change, instant preview, and light or dark.
 - Sizes as sliders, menus and switches, with a draft while you drag and the exact model after, the requirements under them with ✓ or ✗, and advanced sizes folded away. Parts with their colours, to hide, show alone, or export one as 3MF, STL or STEP.
 - Right-click a part, on the model or in the list, to rename, duplicate, mirror or delete it, or to use it as reference only. ⌫ deletes the selected one. **+** in the list adds a cube or a cylinder.
 - The tools are the browser's icons, down the right side: point at one for its name. Under them the view cube turns with the model: click a face, an edge or a corner to look from there, and the house to go back.
