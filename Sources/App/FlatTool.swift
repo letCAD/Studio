@@ -2,8 +2,8 @@ import Foundation
 import StudioCore
 import SwiftUI
 
-// The 2D sketches of the model flat in place of it, as in the browser: those drawn by rules, `Outline { … }`, from the Sketch button,
-// and any flat step from the list of parts. StudioCore's FlatSketch says what is in one, and FlatSketchLayout where it is drawn
+// The 2D sketches of the model flat in place of it, as in the browser: those drawn by rules, `Outline { … }`, and
+// its other flat shapes from the Sketch button, and any flat step from the list of parts. StudioCore's FlatSketch says what is in one, and FlatSketchLayout where it is drawn
 @MainActor
 final class FlatTool: ObservableObject {
     typealias Edit = FlatSketchLayout.Edit
@@ -18,13 +18,14 @@ final class FlatTool: ObservableObject {
     @Published private(set) var read: OutlineAnswer.Read?  // what the code has for it
     @Published private(set) var picked: [Int] = []  // one or two, for a rule to add
     @Published private(set) var isAdding = false
+    @Published private(set) var point: Int?  // the one of the code whose numbers are open
     @Published private(set) var typing: Edit?  // the size that is typed over the drawing
     @Published var lit = FlatSketchLayout.Lit()
     var window: FlatSketchLayout.Window?  // what is seen of it, kept while a size changes
 
     private weak var workspace: Workspace?
     private var source: Source?  // while the sketch of a step without rules is shown
-    private var asking = false, again = false, readOf = "", unread: String?, refused: String?
+    private var asking = false, again = false, tries = 0, readOf = "", unread: String?, refused: String?
 
     func follow(_ workspace: Workspace) { self.workspace = workspace }
 
@@ -33,7 +34,38 @@ final class FlatTool: ObservableObject {
 
     // MARK: - open and closed
 
-    func toggle() { isOpen ? close() : open(ruled, 0, beside: false) }
+    // the flat shapes of the code that no sketch with rules is of
+    var shapes: [CodeSteps.Step] { (workspace?.steps.parts ?? []).shapes.filter { ruled($0) == nil } }
+    var isThere: Bool { !ruled.isEmpty || !shapes.isEmpty }
+
+    private func ruled(_ step: CodeSteps.Step) -> Int? {
+        guard let workspace, !ruled.isEmpty, let rules = step.rules(in: workspace.text(step.file)) else { return nil }
+        return ruled.firstIndex { $0.sides.contains { $0.file == step.file && rules.contains($0.line ?? 0) } }
+    }
+
+    func toggle() {
+        if isOpen { return close() }
+        if !ruled.isEmpty { open(ruled, 0, beside: false) } else if let first = shapes.first { open(first, beside: false) }
+    }
+
+    // MARK: - the menu of them
+
+    enum Choice: Hashable { case ruled(Int), shown(Int), shape(String) }
+    var choice: Choice { source == nil ? .ruled(chosen) : .shown(chosen) }
+    var choices: [(id: Choice, label: String)] {
+        let shown = source.map { s in
+            sketches.isEmpty ? [(Choice.shown(0), s.step.label)] : sketches.indices.map { (Choice.shown($0), FlatSketch.label($0, of: sketches)) }
+        } ?? [], shapes = shapes
+        return (shapes.contains { $0.sketch == source?.place } ? [] : shown) + ruled.indices.map { (.ruled($0), FlatSketch.label($0, of: ruled)) }
+            + shapes.flatMap { s in s.sketch == source?.place ? shown : [(.shape(StepSketch.asked(s.sketch!)), s.label)] }
+    }
+    func choose(_ choice: Choice) {
+        switch choice {
+        case .shown(let n): choose(n)
+        case .ruled(let n): source = nil; open(ruled, n, beside: isBeside)
+        case .shape(let id): if let step = shapes.first(where: { $0.sketch.map(StepSketch.asked) == id }) { open(step, beside: isBeside) }
+        }
+    }
 
     private func open(_ all: [FlatSketch], _ n: Int, beside: Bool) {
         guard let workspace else { return }
@@ -48,36 +80,32 @@ final class FlatTool: ObservableObject {
     func close() {
         guard isOpen else { return }
         (isOpen, source, sketches, late, window, read, readOf) = (false, nil, [], nil, nil, nil, "")
-        (picked, typing, lit) = ([], nil, .init())
+        (picked, point, typing, lit) = ([], nil, nil, .init())
     }
 
     func reset() { close(); ruled = [] }
 
     // Escape: one thing at a time
-    func leave() { typing != nil ? typing = nil : picked.isEmpty ? close() : pick(nil) }
+    func leave() { typing != nil ? typing = nil : point != nil ? point = nil : picked.isEmpty ? close() : pick(nil) }
 
     func choose(_ n: Int) {
-        (chosen, window, lit, picked, typing, refused) = (n, nil, .init(), [], nil, nil)
+        (chosen, window, lit, picked, point, typing, refused) = (n, nil, .init(), [], nil, nil, nil)
         readCode()
     }
 
     // a flat step in the list was clicked
-    func open(_ step: CodeSteps.Step) {
+    func open(_ step: CodeSteps.Step, beside: Bool = true) {
         guard let place = step.sketch, let workspace else { return }
         let rules = step.rules(in: workspace.text(step.file))
         Task {
-            @MainActor func here() -> Int? {
-                guard let rules else { return nil }
-                return ruled.firstIndex { $0.sides.contains { $0.file == step.file && rules.contains($0.line ?? 0) } }
-            }
-            if rules != nil, here() == nil { await loadRuled() }
-            if let n = here() {
+            if rules != nil, ruled(step) == nil { await loadRuled() }
+            if let n = ruled(step) {
                 let same = ruled[n].isWritten(with: sketch) && source == nil  // the one chosen of several there stays
                 source = nil
-                return open(ruled, same ? chosen : n, beside: true)
+                return open(ruled, same ? chosen : n, beside: beside)
             }
             source = Source(step: step, place: place, isRuled: rules != nil)
-            open([], 0, beside: true)
+            open([], 0, beside: beside)
         }
     }
 
@@ -89,6 +117,7 @@ final class FlatTool: ObservableObject {
         guard !asking else { return }
         asking = true
         Task {
+            tries = 0
             while again {
                 again = false
                 source == nil ? await loadRuled() : await loadStep()
@@ -111,7 +140,7 @@ final class FlatTool: ObservableObject {
         readCode()
     }
 
-    private struct Drawing: Decodable { let sketches: [[FlatSketch.Side]]; let isMore, isOlder: Bool }
+    private struct Drawing: Decodable { let sketches: [[FlatSketch.Side]]; let points: [[OutlinePoint]]; let isMore, isOlder: Bool }
     private struct Asked: Encodable { let at: StepSketch.Place; let values: [String: Double]; let typed: [String: String] }
 
     private func loadStep() async {
@@ -128,12 +157,19 @@ final class FlatTool: ObservableObject {
             if again { break }
             if sketches.isEmpty { close(); workspace.say(text, good: false) } else { late = text }
         case .done(let made):
+            // a number was written since: its points aren't where they were
+            if tries < 20, made.points.joined().contains(where: { $0.isMoved(in: workspace.text($0.file)) }) {
+                (again, tries) = (true, tries + 1)
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                return
+            }
             let step = workspace.steps.sketched(source.place) ?? source.step  // its line can be another now
             self.source?.step = step
             sketches = made.sketches.enumerated().map {
-                FlatSketch(sides: $1, of: "\(step.starts ? "" : "after ")\(step.title)", file: step.file, line: step.line, isRuled: source.isRuled, n: $0, count: made.sketches.count, isMore: made.isMore)
+                FlatSketch(sides: $1, points: made.points[$0], of: "\(step.starts ? "" : "after ")\(step.title)", file: step.file, line: step.line, isRuled: source.isRuled, n: $0, count: made.sketches.count, isMore: made.isMore)
             }
             if !sketches.indices.contains(chosen) { chosen = 0 }
+            if let point, sketch?.points.indices.contains(point) != true { self.point = nil }
             late = made.isOlder ? "Save the code to see its new shape" : nil
         }
     }
@@ -163,6 +199,7 @@ final class FlatTool: ObservableObject {
         switch hit {
         case .edit(let edit): type(edit)
         case .look(let rule, _): look(atRule: rule)
+        case .point(let n): open(point: n)
         case .side(let i):
             pick(i)
             if let side = sketch?.sides[i] { look(side.file, side.line) }
@@ -175,6 +212,7 @@ final class FlatTool: ObservableObject {
         switch hit {
         case .look(_, let rule?): now = .init(sides: Set(sketch?.rules[rule].sides ?? []), rule: rule)
         case .side(let i): now.sides = [i]
+        case .point(let n): now.point = n
         case .edit(let edit): now.sides = [edit.side]
         default: break
         }
@@ -191,6 +229,7 @@ final class FlatTool: ObservableObject {
     }
 
     func pick(_ i: Int?) {
+        point = nil
         guard sketch?.isPlain == false else { return }  // it has no rules to add to
         (typing, refused) = (nil, nil)
         picked = i.map { i in picked.contains(i) ? picked.filter { $0 != i } : (picked + [i]).suffix(2) } ?? []
@@ -225,6 +264,28 @@ final class FlatTool: ObservableObject {
         if let key = key(at) { return workspace.set(key, value, done: true) }
         guard let old = at.old, let column = at.column else { return }
         workspace.writeNumber { workspace.number(old, value, file: at.file, line: at.line, column: column) }
+    }
+
+    // MARK: - a point of the code
+
+    func open(point n: Int) {
+        guard let p = sketch?.points[n] else { return }
+        point = n
+        look(p.file, p.parts[0].line + 1)
+    }
+
+    func typed(_ text: String, part: Int) {
+        guard let point, let workspace, let old = sketch?.points[point].parts[part] else { return }
+        let typed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard typed != old.text, let value = Double(typed), value.isFinite, old.name != "r" || value >= 0 else { return }
+        guard !workspace.unsaved else { return workspace.say("Save the code you are typing first", good: false) }
+        // made when it is its turn: a number written before it on the same line moves it
+        workspace.writeNumber { [self] in
+            guard let p = sketch?.points.indices.contains(point) == true ? sketch?.points[point] : nil, p.parts.indices.contains(part), let column = p.parts[part].column,
+                  let edit = workspace.number(p.parts[part].text, value, file: p.file, line: p.parts[part].line, column: column) else { return nil }
+            sketches[chosen].points.write(edit.new, point: point, part: part)
+            return edit
+        }
     }
 
     // MARK: - a rule for the sides picked

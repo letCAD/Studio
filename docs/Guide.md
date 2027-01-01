@@ -133,7 +133,7 @@ The app that `make launcher` puts in `~/Applications`, which opens the browser, 
 - **Push or pull a face**, beside it, or the key P: click a face, then drag it or its arrow out or in (⇧ for steps of 0.1), or type the size and press Return. As in the browser, the list says which number of your code moves the face, and has the others and **Only this face**.
 - **Move**, beside it, or the key M: drag a part along the side you take it by, or click it for arrows that move it one way. As in the browser, it stops against, in line with or in the middle of other parts, and at round numbers; hold ⌥ to move it freely. **Repeat…** in the right-click menu draws copies in four corners, a row or around the middle before it writes them.
 - **Measure**, among the tools, or the key I: click a corner, an edge or a face for its length, diameter or area, and a second one for how far the two are apart; hold ⌥ for any point on a surface. As in the browser, the numbers follow the sliders, and are those of the parts put together while they are shown apart.
-- The **Sketch** button above the view cube, when a model has sketches drawn by rules, or a click on a flat step, shows the sketch in place of the model, with its rules, and takes sizes and new rules as in the browser, see [2D sketches](#2d-sketches).
+- The **Sketch** button above the view cube, when a model has a flat shape, or a click on a flat step, shows the sketch in place of the model, with its rules, and takes sizes, points and new rules as in the browser, see [2D sketches](#2d-sketches).
 - **Tests**, in the left panel, says how far a part bends when it is pressed or pinched, and draws it bent, see [Tests](#tests). What a part is made of is in its right-click menu.
 - **Ask**, in the left panel, makes a part or a change you describe in words, and shows it before it's in your code, see [Ask](#ask).
 - ⌘Z takes back any of these, a slider, a template or a colour, and ⇧⌘Z does it again. While you type in the code it undoes the typing first.
@@ -495,13 +495,15 @@ The edges are found where the call is, before the steps after it, and the rule i
 
 ### 2D sketches
 
-When a model uses an `Outline { … }` drawn by rules, a **Sketch** button appears above the view cube in the browser. It shows the sketch flat in place of the model, beside the code: every line and arc with its name and size, and the list of rules. It follows sliders and numbers in the code as you type; a new line or rule shows once you save and it has compiled.
+When a model has a flat shape, a **Sketch** button appears above the view cube. It shows the sketch flat in place of the model, beside the code. An `Outline { … }` drawn by rules has every line and arc with its name and size, and the list of rules. It follows sliders and numbers in the code as you type; a new line or rule shows once you save and it has compiled.
 
 - **Blue** sides are fully decided. **Orange** ones are still free, and the list says what: a length, a radius, a direction.
 - A rule that can't hold with the others is **red**, with the sides it is about. The sketch is still drawn as far as the solver got, also when no model can be made from it.
 - The mirrored half of an `Outline(mirroredAcross:)` is dashed.
 
-Point at a side or a rule to find it in the drawing, and click a side to see where it is made in the code. A model with several sketches has a menu to choose one. It is the sketch as written, before a `fillet`, a cut or a move changes it. An outline drawn from point to point has no rules, so the **Sketch** button doesn't list it: open it from the list of parts, as below. In the Mac app the button is **2D sketch**, among the tools.
+Point at a side or a rule to find it in the drawing, and click a side to see where it is made in the code. A model with several sketches has a menu to choose one: those with rules first, then the other outlines, rectangles, circles, slots and arches in its code. It is the sketch as written, before a `fillet`, a cut or a move changes it.
+
+**Drawn from point to point.** An `Outline(corners: […])`, `Outline([…])` or `Outline(from: …)` lists its points as the code has them. Click one, there or in the drawing, and change its x, y or radius where the code has a plain number, in blue: Enter or Tab writes it, and ⌘Z takes it back. What is worked out, such as `-94.5 + round` or `at(0, 0)`, is shown in grey and is changed in the code.
 
 **From the list of parts.** Click a step that is still flat to see it as a 2D sketch, with its code marked: an `Outline`, a `Rectangle`, `Circle`, `Slot`, `Arch` or `Text`, also inside the braces of a cut, or a name that stands for one, such as `halfSection`. After a `.fillet(3)`, `.subtracting { … }`, `.offset(by: 1)` or `.at(x: 5)` it is the sketch as it is then, with its holes. The list stays beside it, so you can go from one step to the next. **3D model** or Escape goes back to the model as it was, and a click on a step that makes a solid shows that one.
 

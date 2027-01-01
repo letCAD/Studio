@@ -1679,6 +1679,7 @@ main > .drawn-edit {
   list-style: none;
 }
 .drawn-list .side-row,
+.drawn-list .point-row,
 .drawn-list .rule {
   width: 100%;
   height: auto;
@@ -1697,6 +1698,7 @@ main > .drawn-edit {
   overflow-wrap: anywhere;
 }
 .drawn-list .side-row:hover,
+.drawn-list .point-row:hover,
 .drawn-list .rule:hover,
 .drawn-list .lit {
   background: var(--hover);
@@ -1707,6 +1709,15 @@ main > .drawn-edit {
 }
 .drawn-list .rule {
   grid-template-columns: 12px 1fr auto;
+}
+.drawn-list .point-row {
+  grid-template-columns: 16px 1fr;
+  white-space: pre-wrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+.drawn-list .point-row small {
+  grid-column: auto;
 }
 .drawn-list i {
   font-style: normal;
@@ -1933,6 +1944,27 @@ main > .drawn-edit {
   stroke-width: 1.5;
   pointer-events: none;
 }
+.drawn-picture .point {
+  cursor: pointer;
+}
+.drawn-picture .point circle {
+  stroke: var(--dim);
+  stroke-width: 1.8;
+}
+.drawn-picture .point.plain circle {
+  stroke: var(--side);
+}
+.drawn-picture .point.lit circle {
+  fill: var(--dim);
+}
+.drawn-picture .point.plain.lit circle {
+  fill: var(--side);
+}
+.drawn-picture .point .around {
+  fill: transparent !important;
+  stroke: none !important;
+  pointer-events: all;
+}
 .drawn-late {
   position: absolute;
   left: 50%;
@@ -2003,6 +2035,20 @@ main > .drawn-edit {
 }
 .drawn-offer .bad {
   color: var(--bad);
+}
+.drawn-offer > :is(label, span) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+}
+.drawn-offer i {
+  color: var(--dim);
+  font-style: normal;
+}
+.drawn-offer input {
+  width: 62px;
+  height: 26px;
 }
 .drawn-picture .side.picked .stroke {
   stroke-width: 5;

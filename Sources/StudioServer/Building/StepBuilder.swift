@@ -257,6 +257,7 @@ final class StepBuilder: @unchecked Sendable {
 
     struct Drawing: Encodable {
         let sketches: [[StepSketch.Side]]  // more than one when it is another each time it is made
+        let points: [[OutlinePoint]]  // of each, as the code has them, when it is drawn from point to point
         let isMore: Bool  // and there are others
         let isOlder: Bool  // of the saved code: what is typed needs a compile
     }
@@ -275,7 +276,8 @@ final class StepBuilder: @unchecked Sendable {
         let saved = builder.code.texts()
         func code(_ texts: [String: String]) -> SizeCode { SizeCode(texts.merging(StepOff.uncovered(texts.filter { $0.key.hasSuffix(".swift") })) { $1 }) }
         let typed = code(saved.merging(asked.typed.filter { saved[$0.key] != nil }) { $1 }), isOlder = !typed.differsOnlyInSizes(from: made.code)
-        guard StepSketch.has(asked.at, in: StepOff.uncovered(builder.code.swiftTexts)) else { throw Refusal(.notNow, "The code has other shapes now, click the step again") }
+        let texts = StepOff.uncovered(builder.code.swiftTexts)
+        guard StepSketch.has(asked.at, in: texts) else { throw Refusal(.notNow, "The code has other shapes now, click the step again") }
 
         stopDrawing()
         turns += 1
@@ -298,7 +300,8 @@ final class StepBuilder: @unchecked Sendable {
                 guard !drawn.isEmpty else {
                     return done(.failure(.init(.impossible, !well ? "The sketch can't be drawn, the model stopped" : sketches.isEmpty ? "The model doesn't use this sketch with these sizes" : "This sketch can't be made with these sizes")))
                 }
-                done(.success(Drawing(sketches: drawn, isMore: drawn.count >= StepSketch.most, isOlder: isOlder)))
+                let points = OutlinePoint.all(asked.at, in: texts)
+                done(.success(Drawing(sketches: drawn, points: drawn.map { OutlinePoint.placed(points, on: $0) }, isMore: drawn.count >= StepSketch.most, isOlder: isOlder)))
             }
         }
         struct Line: Encodable { let values, defaults: [String: Double] }
