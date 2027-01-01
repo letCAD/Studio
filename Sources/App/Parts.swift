@@ -9,6 +9,7 @@ import SwiftUI
 // an entry of a part's menu, for the list of parts and the model
 struct PartAction: Identifiable {
     let title: String
+    var icon: String?  // shapes of a WebIcon
     var enabled = true
     var inside: [PartAction] = []  // a menu of its own
     var isDivider = false
@@ -49,22 +50,22 @@ extension Workspace {
         let name = part.name, isReference = report.references.contains { $0.name == name }, whole = isolated == nil
         let mirrors = [("Left or Right", CopyRequest.Axis.x, 0), ("Front or Back", .y, 1), ("Above or Below", .z, 2)]
         return [
-            PartAction(title: isolatedPart == name ? "Show All" : "Isolate") { self.isolate(part: name) },
-            PartAction(title: "Show Its Code") { self.revealCode(of: name) },
+            PartAction(title: isolatedPart == name ? "Show All" : "Isolate", icon: WebIcon.isolate) { self.isolate(part: name) },
+            PartAction(title: "Show Its Code", icon: WebIcon.code) { self.revealCode(of: name) },
             .divider(1),
-            PartAction(title: "Rename…") { self.askName(of: name) },
-            PartAction(title: "Duplicate", enabled: whole) { self.duplicate(name) },
+            PartAction(title: "Rename…", icon: WebIcon.rename) { self.askName(of: name) },
+            PartAction(title: "Duplicate", icon: WebIcon.duplicate, enabled: whole) { self.duplicate(name) },
             // in the middle, the mirrored one would be in it
-            PartAction(title: "Mirror", enabled: whole, inside: mirrors.map { title, axis, n in
+            PartAction(title: "Mirror", icon: WebIcon.mirror, enabled: whole, inside: mirrors.map { title, axis, n in
                 PartAction(title: title, enabled: !self.isAcrossMiddle(name, axis: n)) { self.copy(name, .mirror(axis: axis)) }
             }),
-            PartAction(title: "Repeat…", enabled: whole && steps.allows(whole: true)) { self.repeater.open(name) },
-            PartAction(title: isReference ? "Make This Part" : "Use as Reference Only", enabled: whole) { self.refer(name) },
-            PartAction(title: "Delete", enabled: whole) { self.delete(name) },
+            PartAction(title: "Repeat…", icon: WebIcon.repeated, enabled: whole && steps.allows(whole: true)) { self.repeater.open(name) },
+            PartAction(title: isReference ? "Make This Part" : "Use as Reference Only", icon: WebIcon.cube, enabled: whole) { self.refer(name) },
+            PartAction(title: "Delete", icon: WebIcon.bin, enabled: whole) { self.delete(name) },
             .divider(2),
-        ] + tests.actions(for: name) + (isReference ? [] : [PartAction(title: "Export 3MF…", enabled: !report.draft) { self.export(part, as: "3mf") }]) + [  // for slicers, so only what is printed
-            PartAction(title: "Export STL…", enabled: !report.draft) { self.export(part, as: "stl") },
-            PartAction(title: "Export STEP…", enabled: !report.draft) { self.export(part, as: "step") },
+        ] + tests.actions(for: name) + (isReference ? [] : [PartAction(title: "Export 3MF…", icon: WebIcon.save, enabled: !report.draft) { self.export(part, as: "3mf") }]) + [  // for slicers, so only what is printed
+            PartAction(title: "Export STL…", icon: WebIcon.save, enabled: !report.draft) { self.export(part, as: "stl") },
+            PartAction(title: "Export STEP…", icon: WebIcon.save, enabled: !report.draft) { self.export(part, as: "step") },
         ]
     }
 
@@ -306,14 +307,19 @@ struct PartMenu: View {
             if action.isDivider {
                 Divider()
             } else if action.inside.isEmpty {
-                Button(action.title, action: action.run).disabled(!action.enabled)
+                row(action)
             } else {
-                Menu(action.title) {
-                    ForEach(action.inside) { Button($0.title, action: $0.run).disabled(!$0.enabled) }
-                }
+                Menu { ForEach(action.inside) { row($0) } } label: { label(action) }
                 .disabled(!action.enabled)
             }
         }
+        .labelStyle(.titleAndIcon)
+    }
+
+    private func row(_ action: PartAction) -> some View { Button(action: action.run) { label(action) }.disabled(!action.enabled) }
+
+    @ViewBuilder private func label(_ action: PartAction) -> some View {
+        if let icon = action.icon { Label { Text(action.title) } icon: { Image(nsImage: WebIcon.menu(icon)) } } else { Text(action.title) }
     }
 }
 
@@ -332,6 +338,7 @@ final class ActionMenu: NSMenu {
             item.target = item
             item.run = action.run
             item.isEnabled = action.enabled
+            item.image = action.icon.map(WebIcon.menu)
             if !action.inside.isEmpty { item.submenu = ActionMenu(action.inside) }
             addItem(item)
         }

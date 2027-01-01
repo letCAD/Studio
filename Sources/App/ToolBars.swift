@@ -32,6 +32,44 @@ struct WebIcon: View {
     }
 }
 
+// those of the menus, as in the browser's
+extension WebIcon {
+    static let isolate = #"<circle cx="8" cy="8" r="4.7"/><circle cx="8" cy="8" r="0.5"/><path d="M8 1.3v3.4M8 11.3v3.4M1.3 8h3.4M11.3 8h3.4"/>"#
+    static let code = #"<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/>"#
+    static let rename = #"<path d="M2.5 13.5 3.3 10.4 10.9 2.8a1.4 1.4 0 0 1 2 0l.3.3a1.4 1.4 0 0 1 0 2L5.6 12.7zM9.6 4.1l2.3 2.3"/>"#
+    static let material = #"<path d="M8 2 14 5 8 8 2 5zM2 8l6 3 6-3M2 11l6 3 6-3"/>"#
+    static let cube = #"<path d="M8 1.8 13.6 5v6L8 14.2 2.4 11V5zM2.4 5 8 8.2 13.6 5M8 8.2v6"/>"#
+    static let cylinder = #"<ellipse cx="8" cy="3.9" rx="4.8" ry="2.1"/><path d="M3.2 3.9v8.2c0 1.2 2.1 2.1 4.8 2.1s4.8-.9 4.8-2.1V3.9"/>"#
+    static let duplicate = #"<path d="M5.5 5.5h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM2.5 10.5v-8a1 1 0 0 1 1-1h7M9 7.8v4.4M6.8 10h4.4"/>"#
+    static let mirror = #"<path d="M8 1.5v13M5.8 4v8H1.8zM10.2 4v8h4z"/>"#
+    static let repeated = #"<rect x="2" y="2" width="4.5" height="4.5" rx="1"/><rect x="9.5" y="2" width="4.5" height="4.5" rx="1"/><rect x="2" y="9.5" width="4.5" height="4.5" rx="1"/><rect x="9.5" y="9.5" width="4.5" height="4.5" rx="1"/>"#
+    static let flask = #"<path d="M6 1.8h4M6.8 1.8v4.4L2.9 12.6a1.1 1.1 0 0 0 1 1.6h8.2a1.1 1.1 0 0 0 1-1.6L9.2 6.2V1.8M4.7 10h6.6"/>"#
+    static let save = #"<path d="M8 10V2M5 4.8 8 1.8l3 3M2.5 9.5v3a1.2 1.2 0 0 0 1.2 1.2h8.6a1.2 1.2 0 0 0 1.2-1.2v-3"/>"#
+    static let bin = #"<path d="M2.5 4.2h11M6 4.2V2.8a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8v1.4M4 4.2l.6 8.7a1.1 1.1 0 0 0 1.1 1h4.6a1.1 1.1 0 0 0 1.1-1l.6-8.7M6.7 7v4M9.3 7v4"/>"#
+    static let copy = #"<path d="M5.5 5.5h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM2.5 10.5v-8a1 1 0 0 1 1-1h7"/>"#
+    static let up = #"<path d="M8 13.5v-11M3.8 6.7 8 2.5l4.2 4.2"/>"#
+    static let down = #"<path d="M8 2.5v11M3.8 9.3 8 13.5l4.2-4.2"/>"#
+    static let eye = #"<path d="M1.5 8S4 3.6 8 3.6 14.5 8 14.5 8 12 12.4 8 12.4 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/>"#
+
+    // for a menu, which takes its colour and only draws a whole picture
+    static func menu(_ shapes: String) -> NSImage {
+        let image = NSImage(data: Data("<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'><g fill='none' stroke='#000' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'>\(shapes)</g></svg>".utf8)) ?? NSImage()
+        image.isTemplate = true
+        return image
+    }
+}
+
+// a row of a menu with its icon
+struct MenuButton: View {
+    let title, icon: String
+    let action: () -> Void
+    init(_ title: String, _ icon: String, action: @escaping () -> Void) { (self.title, self.icon, self.action) = (title, icon, action) }
+
+    var body: some View {
+        Button(action: action) { Label { Text(title) } icon: { Image(nsImage: WebIcon.menu(icon)) } }.labelStyle(.titleAndIcon)
+    }
+}
+
 extension WebIcon {
     static let model = WebIcon(shapes: #"<path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5zM2.5 5 8 8.2 13.5 5M8 8.2v6"/>"#, width: 1.3)
     static let plus = WebIcon(shapes: #"<path d="M8 3v10M3 8h10"/>"#, width: 1.4)
