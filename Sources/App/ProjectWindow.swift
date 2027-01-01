@@ -14,18 +14,22 @@ struct ProjectWindow: View {
         Group {
             if let engine = workspace.engine {
                 ModelScreen(workspace: workspace, engine: engine)
-            } else if !workspace.choices.isEmpty {
-                ChooseModel(workspace: workspace)
-            } else if let problem = workspace.problem {
-                Message(title: "Nothing to open", text: problem, symbol: "questionmark.folder")
             } else {
-                ProgressView("Reading the package…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                Group {
+                    if !workspace.choices.isEmpty {
+                        ChooseModel(workspace: workspace)
+                    } else if let problem = workspace.problem {
+                        Message(title: "Nothing to open", text: problem, symbol: "questionmark.folder")
+                    } else {
+                        ProgressView("Reading the package…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .background(InFront(workspace: workspace, shown: MenuState()))
             }
         }
         .frame(minWidth: Theme.isGlass && workspace.showSide && workspace.showCode ? 1080 : 900, minHeight: 560)
         .navigationTitle(workspace.name)
         .navigationSubtitle(workspace.unsaved ? "Edited" : "")
-        .focusedSceneValue(\.workspace, workspace)
         .onAppear { workspace.locate() }
         .onDisappear { workspace.stop() }
         // another folder dropped here opens in its own window
@@ -78,6 +82,7 @@ private struct ModelScreen: View {
         .onChange(of: engine.state?.colors ?? []) { _ in workspace.refreshShared() }
         .onExitCommand { workspace.showSettings ? workspace.showSettings = false : workspace.flat.isOpen ? workspace.flat.leave() : workspace.ask.suggested != nil ? workspace.ask.hide() : workspace.tests.drawing != nil ? workspace.tests.hideResult() : workspace.steps.shown == nil ? workspace.clearPick() : workspace.steps.leave() }
         .sheet(item: $workspace.naming) { NameSheet(asked: $0) }
+        .background(InFront(workspace: workspace, shown: MenuState(unsaved: workspace.unsaved, canExport: engine.report != nil, showCode: workspace.showCode, showSide: workspace.showSide)))
         .toolbar {
             ToolbarItemGroup {
                 Button { workspace.openInBrowser() } label: { Label("Browser", systemImage: "safari") }
