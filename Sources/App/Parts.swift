@@ -51,7 +51,7 @@ extension Workspace {
         let mirrors = [("Left or Right", CopyRequest.Axis.x, 0), ("Front or Back", .y, 1), ("Above or Below", .z, 2)]
         return [
             PartAction(title: isolatedPart == name ? "Show All" : "Isolate", icon: WebIcon.isolate) { self.isolate(part: name) },
-            PartAction(title: "Show Its Code", icon: WebIcon.code) { self.revealCode(of: name) },
+            PartAction(title: "Show Its Code", icon: WebIcon.code) { self.revealCode(of: name, opening: true) },
             .divider(1),
             PartAction(title: "Rename…", icon: WebIcon.rename) { self.askName(of: name) },
             PartAction(title: "Duplicate", icon: WebIcon.duplicate, enabled: whole) { self.duplicate(name) },
@@ -285,7 +285,7 @@ extension Workspace {
         let parts = turned(step.parts), labels = turned(step.labels)
         selected = selected.map { parts[$0] ?? $0 }
         hidden = Set(hidden.map { parts[$0] ?? $0 })
-        layersOff = Set(layersOff.map { labels[$0] ?? $0 })
+        layersSet = Dictionary(layersSet.map { (labels[$0] ?? $0, $1) }, uniquingKeysWith: { a, _ in a })
         layerClear = Dictionary(layerClear.map { (labels[$0] ?? $0, $1) }, uniquingKeysWith: { a, _ in a })
         keepIsolated(parts: parts, labels: labels)
     }

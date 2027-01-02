@@ -39,7 +39,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var reads: [String: [String]] = [:]  // layer: the sizes its code reads
     @Published private(set) var isolated: String?  // the layer shown alone, or the one of the part shown alone: only its sizes are listed
     @Published private(set) var isolatedPart: String?  // the part shown alone
-    @Published var layersOff: Set<String> = []  // layers switched off with their eye
+    @Published var layersSet: [String: Bool] = [:]  // layers switched on or off with their eye, else as code2cad.json says
     @Published var layerClear: [String: Double] = [:]  // how see-through each layer is, 0 to 1
     @Published var seeThrough = 0.0  // every part, the Opacity slider
     @Published var explode = 0.0  // 0 together, 1 at full spread
@@ -170,7 +170,7 @@ final class Workspace: ObservableObject {
         hidden = []
         isolated = nil
         isolatedPart = nil
-        layersOff = []
+        layersSet = [:]
         folders = nil
         otherFile = nil
         exploder.reset()
@@ -703,8 +703,10 @@ final class Workspace: ObservableObject {
     func seen(_ part: Report.Part) -> Bool {
         if let isolatedPart { return part.name == isolatedPart }
         if let isolated { return part.layer == isolated }
-        return !layersOff.contains(part.layer) && !hidden.contains(part.name)
+        return isOn(part.layer) && !hidden.contains(part.name)
     }
+
+    func isOn(_ layer: String) -> Bool { layersSet[layer] ?? engine?.report?.layers.first { $0.label == layer }?.visible ?? true }
 
     var hiddenParts: Set<String> {
         guard let report = engine?.report else { return [] }
@@ -821,10 +823,11 @@ final class Workspace: ObservableObject {
     // MARK: - code
 
     // a file of the model in the editor, at a line or at some text in it
-    // quiet: only scrolled to, the keys stay where they are
-    func revealCode(_ name: String, line: Int? = nil, find: String? = nil, quiet: Bool = false) {
+    // quiet: only scrolled to, the keys stay where they are. opening: also when the code is hidden, for what asks for it. Else
+    // it's there once the code is shown again, as in the browser
+    func revealCode(_ name: String, line: Int? = nil, find: String? = nil, quiet: Bool = false, opening: Bool = false) {
         guard engine?.files.contains(where: { $0.name == name }) == true else { return }
-        showCode = true
+        if opening { showCode = true }
         otherFile = nil
         ask.closeFile()
         file = name
@@ -833,10 +836,10 @@ final class Workspace: ObservableObject {
     }
 
     // a part's code: its layer's struct, as the browser shows it when a part is clicked
-    func revealCode(of part: String) {
+    func revealCode(of part: String, opening: Bool = false) {
         guard let report = engine?.report, let layerName = (report.parts + report.references).first(where: { $0.name == part })?.layer,
               let layer = report.layers.first(where: { $0.label == layerName }), let file = layer.file else { return }
-        revealCode(file, find: layer.find)
+        revealCode(file, find: layer.find, opening: opening)
     }
 
     // a size's number in the code
@@ -856,7 +859,7 @@ final class Workspace: ObservableObject {
         let url = URL(fileURLWithPath: path)
         let name = url.lastPathComponent
         if url.deletingLastPathComponent().standardizedFileURL.path == sources?.standardizedFileURL.path, engine?.files.contains(where: { $0.name == name }) == true {
-            return revealCode(name)
+            return revealCode(name, opening: true)
         }
         if folder.model, folder.path != engine?.project.standardizedFileURL.path {
             guard !unsaved || confirmDiscard() else { return }

@@ -359,7 +359,7 @@ private struct LayersPanel: View {
     }
 
     private func row(_ layer: Report.Layer) -> some View {
-        let off = workspace.layersOff.contains(layer.label)
+        let off = !workspace.isOn(layer.label)
         let aside = workspace.isolated != nil && workspace.isolated != layer.label
         let alone = workspace.isolated == layer.label && workspace.isolatedPart == nil
         let parts = (report.parts + report.references).filter { $0.layer == layer.label }
@@ -372,7 +372,7 @@ private struct LayersPanel: View {
             .disabled(!steps.has(layer.label)).opacity(steps.has(layer.label) ? 1 : 0)  // its place stays, so the names are level
             .help("\(steps.open == layer.label ? "Hide" : "Show") the steps of \(layer.label)")
             Button {
-                if off { workspace.layersOff.remove(layer.label) } else { workspace.layersOff.insert(layer.label) }
+                workspace.layersSet[layer.label] = off
             } label: {
                 Image(systemName: off ? "eye.slash" : "eye").font(.system(size: 12)).frame(width: 26, height: 24)
                     .foregroundStyle(off ? Theme.dim : Theme.text)
