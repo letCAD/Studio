@@ -7,7 +7,7 @@ import SwiftUI
 // is dragged. What moves it is a number: a size, changed as its slider would, or one written in the code. Or the face goes alone,
 // and letting go writes an `.extrude` or a `.cut` with its outline (StudioCore's PushPullEdit)
 @MainActor
-final class PushTool: ObservableObject, ModelTool {
+final class PushTool: ObservableObject, ModelTool, Gripped {
     typealias P = SIMD3<Double>
     typealias Alone = PushPullEdit.Face
 
@@ -303,6 +303,10 @@ final class PushTool: ObservableObject, ModelTool {
     }
 
     // held at one point of the view, and pulled to another
+    var cursor: NSCursor { .resizeUpDown }
+    func grips(_ at: CGPoint) -> Bool { chosen != nil && drawn?.grip.contains(at) == true }
+    func drag(from: CGPoint, to: CGPoint, isNew: Bool, _ keys: NSEvent.ModifierFlags) { drag(from: from, to: to, fine: keys.contains(.shift)) }
+
     func drag(from start: CGPoint, to end: CGPoint, fine: Bool) {
         guard drag != nil || begin(at: start), let drag else { return }
         // steps that suit how near the model is: about a point or two each
@@ -328,7 +332,8 @@ final class PushTool: ObservableObject, ModelTool {
     }
     private var far: String { "\(numberText((abs(shift) * 1000).rounded() / 1000)) mm \(shift < 0 ? "in" : "out")" }
 
-    func letGo(keep: Bool = true) {
+    func letGo() { letGo(keep: true) }
+    func letGo(keep: Bool) {
         guard let was = drag, let face, let workspace else { return }
         let choice = choice, keep = keep && was.value != was.from
         drag = nil
@@ -371,7 +376,7 @@ final class PushTool: ObservableObject, ModelTool {
     }
 }
 
-// the face and its arrow over the model, to drag. Anywhere else the mouse goes through to the model
+// the face and its arrow over the model, which the model's view takes, see Gripped
 struct PushOverlay: View {
     @ObservedObject var tool: PushTool
     let offsets: [String: SIMD3<Float>]  // it is drawn again when the model is exploded
@@ -386,14 +391,6 @@ struct PushOverlay: View {
                 drawn.head.fill(orange)
             }
             .allowsHitTesting(false)
-            Rectangle().fill(.clear)
-                .contentShape(drawn.grip)
-                .onContinuousHover(coordinateSpace: .named(NamesOverlay.space)) { hover in
-                    if case .active(let at) = hover, tool.chosen != nil, drawn.grip.contains(at) { NSCursor.resizeUpDown.set() } else { NSCursor.arrow.set() }
-                }
-                .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(NamesOverlay.space))
-                    .onChanged { if $0.translation != .zero { tool.drag(from: $0.startLocation, to: $0.location, fine: NSEvent.modifierFlags.contains(.shift)) } }
-                    .onEnded { _ in tool.letGo() })
         }
     }
 }

@@ -2,12 +2,11 @@ import AppKit
 import StudioCore
 import SwiftUI
 
-// The names of the sizes over the model, see SizeNames: a line to a surface each changes, and an arrow to pull. Anywhere else
-// the mouse goes through to the model
+// The names of the sizes over the model, see SizeNames: a line to a surface each changes, and an arrow to pull, which the
+// model's view takes, see Gripped
 struct NamesOverlay: View {
     @ObservedObject var names: SizeNames
     @State private var opened: (name: SizeNames.Drawn, choice: SizeNames.Choice)?  // as it was then: the name moves with its surface while the slider is dragged
-    @State private var taken = false  // in this drag, so that it isn't again after Escape
 
     static let space = "model"
 
@@ -17,9 +16,6 @@ struct NamesOverlay: View {
                 for name in names.drawn { draw(name, in: context) }
             }
             .allowsHitTesting(false)
-            ForEach(names.drawn) { name in
-                if let arrow = name.arrow { grip(name.key, arrow) }
-            }
             ForEach(names.drawn) { label($0) }
             if let (name, choice) = opened {
                 Rectangle().fill(.clear).allowsHitTesting(false)
@@ -69,27 +65,6 @@ struct NamesOverlay: View {
         context.stroke(path(arrow.heads, closed: true), with: edge, style: round(2))
         context.stroke(path(arrow.lines), with: color, style: round(2.5))
         context.fill(path(arrow.heads, closed: true), with: color)
-    }
-
-    private func grip(_ key: String, _ arrow: SizeNames.Arrow) -> some View {
-        let reach = Path { $0.addLines([arrow.from, arrow.to]) }.strokedPath(StrokeStyle(lineWidth: 20, lineCap: .round))
-        return Rectangle().fill(.clear)  // not Color.clear: that goes under the window's toolbar too, and is taken as far off as that is high
-            .contentShape(reach)
-            .onContinuousHover(coordinateSpace: .named(Self.space)) { hover in
-                if case .active(let at) = hover, reach.contains(at) {
-                    names.point(key)
-                    (names.pulling == nil ? NSCursor.openHand : .closedHand).set()
-                } else if names.pointed == key {
-                    names.point(nil)
-                    NSCursor.arrow.set()
-                }
-            }
-            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
-                .onChanged { drag in
-                    if names.pulling == nil, !taken { (taken, _) = (true, names.take(key, at: drag.startLocation)) }
-                    if names.pulling == key { names.pull(to: drag.location, fine: NSEvent.modifierFlags.contains(.shift)) }
-                }
-                .onEnded { _ in taken = false; names.letGo() })
     }
 
     private func label(_ name: SizeNames.Drawn) -> some View {

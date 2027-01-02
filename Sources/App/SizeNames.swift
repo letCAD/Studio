@@ -32,7 +32,7 @@ struct Eye: Equatable {
 // browser's size-labels.js. The server finds those one by one, building a draft with each a little larger, so the names come
 // in as they are found. An arrow runs along the whole size, and is pulled to change it
 @MainActor
-final class SizeNames: ObservableObject {
+final class SizeNames: ObservableObject, Gripped {
     typealias P = SIMD3<Double>
 
     enum Kind { case variable, constant, need }  // need: a requirement that drives the shape
@@ -491,6 +491,32 @@ final class SizeNames: ObservableObject {
         return (b * simd_dot(w, d) - simd_dot(w, out)) / max(1e-6, 1 - b * b)
     }
 
+    // the arrow nearest to a point, at most 10 points from it
+    func arrow(at p: CGPoint) -> String? {
+        guard !panels.contains(where: { $0.contains(p) }), !drawn.contains(where: { $0.frame.contains(p) }) else { return nil }
+        return drawn.compactMap { name in name.arrow.map { arrow -> (key: String, far: Double) in
+            let x = arrow.to.x - arrow.from.x, y = arrow.to.y - arrow.from.y
+            let t = min(max(((p.x - arrow.from.x) * x + (p.y - arrow.from.y) * y) / max(x * x + y * y, 1e-9), 0), 1)
+            return (name.key, far(p, CGPoint(x: arrow.from.x + x * t, y: arrow.from.y + y * t)))
+        } }.filter { $0.far <= 10 }.min { $0.far < $1.far }?.key
+    }
+
+    func grips(_ at: CGPoint) -> Bool { arrow(at: at) != nil }
+
+    func hover(_ at: CGPoint?) {
+        let key = at.flatMap(arrow)
+        if let key { point(key) } else if let over, pointed == over { point(nil) }
+        over = key
+    }
+    private var over: String?  // the arrow under the pointer
+
+    func drag(from: CGPoint, to: CGPoint, isNew: Bool, _ keys: NSEvent.ModifierFlags) {
+        if isNew, let key = arrow(at: from) { _ = take(key, at: from) }  // not again after Escape
+        pull(to: to, fine: keys.contains(.shift))
+    }
+
+    func letGo() { letGo(keep: true) }
+
     // the arrow is taken there; false when it can't be now
     func take(_ key: String, at p: CGPoint) -> Bool {
         guard pull == nil, let workspace, let eye, let item = items.first(where: { $0.key == key }), let from = item.number, let spot = item.spot?.spot,
@@ -537,7 +563,7 @@ final class SizeNames: ObservableObject {
         update()
     }
 
-    func letGo(keep: Bool = true) {
+    func letGo(keep: Bool) {
         guard let was = pull else { return }
         if !keep { set(was.from) }
         escape.map(NSEvent.removeMonitor)
