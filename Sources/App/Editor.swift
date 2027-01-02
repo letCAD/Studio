@@ -146,11 +146,13 @@ struct Editor: NSViewRepresentable {
             }
             switch selector {
             case #selector(NSResponder.insertTab(_:)):
+                if (textView as? CodeTextView)?.hasLines == true { return false }  // they're indented
                 guard let next = nextPlaceholder(textView.string, after: NSMaxRange(textView.selectedRange())) else { return false }
                 textView.setSelectedRange(next)
                 textView.scrollRangeToVisible(next)
                 return true
             case #selector(NSResponder.insertBacktab(_:)):
+                if (textView as? CodeTextView)?.hasLines == true { return false }
                 guard let before = previousPlaceholder(textView.string, before: textView.selectedRange().location) else { return false }
                 textView.setSelectedRange(before)
                 return true
@@ -336,7 +338,11 @@ final class CodeTextView: NSTextView {
         super.keyDown(with: event)
     }
 
-    override func insertTab(_ sender: Any?) { insertText("    ", replacementRange: selectedRange()) }
+    // more than one line is selected, at least in part
+    var hasLines: Bool { (string as NSString).substring(with: selectedRange()).contains("\n") }
+
+    override func insertTab(_ sender: Any?) { hasLines ? indent(by: 1) : insertText("    ", replacementRange: selectedRange()) }
+    override func insertBacktab(_ sender: Any?) { indent(by: -1) }
 
     // a new line starts where the one above did, one step further after a {
     override func insertNewline(_ sender: Any?) {
@@ -355,10 +361,12 @@ final class CodeTextView: NSTextView {
         var lines = text.substring(with: range).components(separatedBy: "\n")
         let endsWithNewline = lines.last == ""
         if endsWithNewline { lines.removeLast() }
-        let new = change(lines).joined(separator: "\n") + (endsWithNewline ? "\n" : "")
-        guard shouldChangeText(in: range, replacementString: new) else { return }
+        let changed = change(lines), new = changed.joined(separator: "\n") + (endsWithNewline ? "\n" : ""), caret = selectedRange()
+        guard changed != lines, shouldChangeText(in: range, replacementString: new) else { return }
         textStorage?.replaceCharacters(in: range, with: new)
         didChangeText()
+        // a caret stays at its place in the line, as in the browser
+        if caret.length == 0 { return setSelectedRange(NSRange(location: max(range.location, caret.location + (new as NSString).length - range.length), length: 0)) }
         setSelectedRange(NSRange(location: range.location, length: (new as NSString).length - (endsWithNewline ? 1 : 0)))
     }
 
