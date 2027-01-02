@@ -49,6 +49,22 @@ extension HoldTool {
     func point(_ at: CGPoint?, freely: Bool) {}
 }
 
+// one that is pulled by something drawn over the model, such as an arrow. The model's view takes it, not a SwiftUI gesture: macOS gives
+// those the mouse far outside their `contentShape` too. Points are of the view from the top, as Eye has them
+@MainActor
+protocol Gripped: AnyObject {
+    var cursor: NSCursor { get }
+    func grips(_ at: CGPoint) -> Bool
+    func drag(from: CGPoint, to: CGPoint, isNew: Bool, _ keys: NSEvent.ModifierFlags)  // isNew: the first of this press
+    func letGo()
+    func hover(_ at: CGPoint?)  // the pointer on it, nil when it isn't
+}
+
+extension Gripped {
+    var cursor: NSCursor { .openHand }
+    func hover(_ at: CGPoint?) {}
+}
+
 // a place on the model. triangle: of the part's mesh; reach: how far from a line a click still means it
 struct ModelHit { let part: String; let point: SIMD3<Double>; let triangle: Int; let reach: Double }
 

@@ -5,7 +5,7 @@ import SwiftUI
 // Holes and cutouts made on the model, as in the browser's hole.js: a click on a surface places one, a drag moves it, and Cut
 // writes it in the code of its part. Until the model is built with it, only its outline is drawn
 @MainActor
-final class HoleTool: ObservableObject, ModelTool {
+final class HoleTool: ObservableObject, ModelTool, Gripped {
     typealias Hole = HoleEdit.Hole
     enum Deep: String, CaseIterable { case wall = "Through this wall", all = "Through everything", mm = "To a depth" }
 
@@ -173,6 +173,9 @@ final class HoleTool: ObservableObject, ModelTool {
     }
 
     // held at one point of the view, and pulled to another
+    func grips(_ at: CGPoint) -> Bool { ready && drawn?.grip.contains(at) == true }
+    func drag(from: CGPoint, to: CGPoint, isNew: Bool, _ keys: NSEvent.ModifierFlags) { drag(from: from, to: to) }
+
     func drag(from start: CGPoint, to end: CGPoint) {
         guard ready, let place = spot?.place else { return }
         if grabbed == nil, let at = under(start) { grabbed = (at.x - place.x, at.y - place.y) }
@@ -209,7 +212,7 @@ final class HoleTool: ObservableObject, ModelTool {
     }
 }
 
-// the hole over the model, to drag. Anywhere else the mouse goes through to the model
+// the hole over the model, which the model's view takes, see Gripped
 struct HoleOverlay: View {
     @ObservedObject var tool: HoleTool
     let offsets: [String: SIMD3<Float>]  // it is drawn again when the model is exploded
@@ -222,14 +225,6 @@ struct HoleOverlay: View {
                 drawn.outline.stroke(Theme.color(0xf97316, 0xf97316), lineWidth: 1.5)
             }
             .allowsHitTesting(false)
-            Rectangle().fill(.clear)
-                .contentShape(drawn.grip)
-                .onContinuousHover(coordinateSpace: .named(NamesOverlay.space)) { hover in
-                    if case .active(let at) = hover, tool.ready, drawn.grip.contains(at) { NSCursor.openHand.set() } else { NSCursor.arrow.set() }
-                }
-                .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(NamesOverlay.space))
-                    .onChanged { if $0.translation != .zero { tool.drag(from: $0.startLocation, to: $0.location) } }
-                    .onEnded { _ in tool.letGo() })
         }
     }
 }

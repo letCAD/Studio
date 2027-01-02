@@ -6,7 +6,7 @@ import SwiftUI
 // Parts moved by dragging them, as in the browser's move.js: along the surface a part is taken by, or one way by an arrow. It stops
 // where it meets another part (StudioCore's PartStops), and letting go writes it on the part's line in the assembly
 @MainActor
-final class MoveTool: ObservableObject, HoldTool {
+final class MoveTool: ObservableObject, HoldTool, Gripped {
     typealias P = SIMD3<Double>
 
     private struct Drag {
@@ -167,6 +167,9 @@ final class MoveTool: ObservableObject, HoldTool {
     // MARK: - dragging
 
     // held by an arrow at one point of the view, and pulled to another
+    func grips(_ at: CGPoint) -> Bool { drawn?.arrows.contains { $0.grip.contains(at) } == true }
+    func drag(from: CGPoint, to: CGPoint, isNew: Bool, _ keys: NSEvent.ModifierFlags) { drag(from: from, to: to, freely: keys.contains(.option)) }
+
     func drag(from start: CGPoint, to end: CGPoint, freely: Bool) {
         if drag == nil {
             guard let chosen, let arrow = drawn?.arrows.first(where: { $0.grip.contains(start) }), begin(chosen, axis: arrow.axis, plane: arrow.axis, origin: arrow.at, at: start) else { return }
@@ -261,14 +264,6 @@ struct MoveOverlay: View {
                 }
             }
             .allowsHitTesting(false)
-            Rectangle().fill(.clear)
-                .contentShape(Path { path in drawn.arrows.forEach { path.addPath($0.grip) } })
-                .onContinuousHover(coordinateSpace: .named(NamesOverlay.space)) { hover in
-                    if case .active(let at) = hover, drawn.arrows.contains(where: { $0.grip.contains(at) }) { NSCursor.openHand.set() } else { NSCursor.arrow.set() }
-                }
-                .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(NamesOverlay.space))
-                    .onChanged { if $0.translation != .zero { tool.drag(from: $0.startLocation, to: $0.location, freely: NSEvent.modifierFlags.contains(.option)) } }
-                    .onEnded { _ in tool.letGo() })
         }
     }
 }

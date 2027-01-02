@@ -187,6 +187,7 @@ struct ModelView: NSViewRepresentable {
     func updateNSView(_ view: SCNView, context: Context) {
         let coordinator = context.coordinator
         (view as? ModelSceneView)?.aside = aside
+        (view as? ModelSceneView)?.gripped = tools.compactMap { $0 as? any Gripped } + (suggested == nil && bent == nil ? [names].compactMap { $0 } : [])  // from the front to the back, as they are drawn
         coordinator.onClick = onClick
         coordinator.partMenu = menu
         (coordinator.keys, coordinator.released) = (keys, released)
@@ -679,9 +680,9 @@ struct ModelView: NSViewRepresentable {
 
         func gestureRecognizer(_ gesture: NSGestureRecognizer, shouldAttemptToRecognizeWith event: NSEvent) -> Bool {
             if event.modifierFlags.contains(.control) { return false }  // that is a right-click
-            guard let view, let tool = tool as? any HoldTool else { return true }
-            let point = view.convert(event.locationInWindow, from: nil)
-            return !tool.holds(view.place(point))
+            guard let view else { return true }
+            let at = view.place(view.convert(event.locationInWindow, from: nil))
+            return !view.gripped.contains { $0.grips(at) } && (tool as? any HoldTool)?.holds(at) != true
         }
 
         func moved(to point: CGPoint?) {
@@ -729,6 +730,9 @@ final class ModelSceneView: SCNView {
     var partMenu: (CGPoint) -> NSMenu? = { _ in nil }
     var take: (CGPoint, Bool) -> (any HoldTool)? = { _, _ in nil }  // before the camera does
     private weak var taken: (any HoldTool)?
+    var gripped: [any Gripped] = []  // taken before anything else
+    private var grip: (by: any Gripped, at: CGPoint, isNew: Bool)?
+    private var isOverGrip = false
     var aside: CGFloat = 0
     // where a point is for the tools: from the top left of what is in sight
     func place(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - aside, y: bounds.height - p.y) }
@@ -758,12 +762,20 @@ final class ModelSceneView: SCNView {
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         let at = convert(event.locationInWindow, from: nil)
-        moved(at.x >= aside && at.x <= bounds.width - aside ? at : nil)
+        over(at.x >= aside && at.x <= bounds.width - aside ? at : nil)
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        moved(nil)
+        over(nil)
+    }
+
+    private func over(_ at: CGPoint?) {
+        moved(at)
+        let grip = at.flatMap { at in gripped.first { $0.grips(place(at)) } }
+        gripped.forEach { $0.hover($0 === grip ? at.map(place) : nil) }
+        if let grip { grip.cursor.set() } else if isOverGrip { NSCursor.arrow.set() }
+        isOverGrip = grip != nil
     }
 
     // the camera moves as the browser page's: the right button slides the model along the view, as the left one does with ⌃, ⌘ or ⇧,
@@ -815,17 +827,28 @@ final class ModelSceneView: SCNView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        let at = place(convert(event.locationInWindow, from: nil))
+        grip = event.modifierFlags.contains(.control) ? nil : gripped.first { $0.grips(at) }.map { ($0, at, true) }
+        if grip != nil { return }
         taken = event.modifierFlags.contains(.control) ? nil : take(convert(event.locationInWindow, from: nil), event.modifierFlags.contains(.option))
         if taken != nil { window?.makeFirstResponder(nil) } else if !event.modifierFlags.isDisjoint(with: [.control, .command, .shift]) { rightMouseDown(with: event) } else { super.mouseDown(with: event) }
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if let grip {
+            self.grip?.isNew = false
+            return grip.by.drag(from: grip.at, to: place(convert(event.locationInWindow, from: nil)), isNew: grip.isNew, event.modifierFlags)
+        }
         guard let taken else { return held == nil ? super.mouseDragged(with: event) : rightMouseDragged(with: event) }
         let at = convert(event.locationInWindow, from: nil)
         taken.pull(to: place(at), freely: event.modifierFlags.contains(.option))
     }
 
     override func mouseUp(with event: NSEvent) {
+        if let grip {
+            self.grip = nil
+            return grip.by.letGo()
+        }
         guard let taken else { return held == nil ? super.mouseUp(with: event) : rightMouseUp(with: event) }
         self.taken = nil
         taken.letGo()
